@@ -132,10 +132,9 @@ function casaTemporadaImages(html, base) {
 }
 
 async function casaTemporadaExtraImages(html, base) {
-  const paths = [...html.matchAll(/data-modal-anuncio=["']([^"']+--picture-\d+)["']/gi)]
+  const paths = [...html.matchAll(/data-modal-anuncio=["']([^"']+--picture-\\d+)["']/gi)]
     .map(match => decodeHtml(match[1]));
   const uniquePaths = [...new Set(paths)];
-  // O modal disponibiliza as fotos que não vêm carregadas na galeria inicial.
   const known = new Set();
   const results = [];
   const addFrom = fragment => {
@@ -143,27 +142,64 @@ async function casaTemporadaExtraImages(html, base) {
       if (!known.has(url)) { known.add(url); results.push(url); }
     }
   };
+
+  // As fotos visíveis no HTML inicial são incluídas primeiro.
   addFrom(html);
-  const prefix = uniquePaths[0]?.replace(/--picture-\d+$/,'');
+  const prefix = uniquePaths[0]?.replace(/--picture-\\d+$/, '');
   if (!prefix) return results;
-  const countMatch = html.match(/data-count-remain=["'](\d+)["']/i);
-  const limit = Math.min(60, Math.max(uniquePaths.length, Number(countMatch?.[1] || 0) + 4));
-  const urls = Array.from({length:limit},(_,i)=>prefix+'--picture-'+i);
-  for (let i=0;i<urls.length;i+=6) {
-    const batch = await Promise.all(urls.slice(i,i+6).map(async path => {
-      try {
-        const endpoint = new URL(path, base);
-        if (endpoint.hostname !== new URL(base).hostname) return '';
-        const response = await fetch(endpoint, {
-          signal: AbortSignal.timeout(7000),
-          headers: {'User-Agent':'Mozilla/5.0 (compatible; BancoImobListingImporter/2.0)','Accept':'text/html,application/json'}
-        });
-        if (!response.ok) return '';
-        return (await response.text()).slice(0,300000);
-      } catch { return ''; }
-    }));
-    for (const fragment of batch) if (fragment) addFrom(fragment);
+
+  // A galeria completa é servida pelo modal AJAX e exige uma sessão PHP.
+  const listingUrl = new URL(prefix, base);
+  const browserHeaders = {
+    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36',
+    'Accept-Language': 'pt-BR',
+    'Sec-CH-UA': '"HeadlessChrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+    'Sec-CH-UA-Mobile': '?0',
+    'Sec-CH-UA-Platform': '"Linux"'
+  };
+
+  try {
+    const pageResponse = await fetch(listingUrl, {
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        ...browserHeaders,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+        'Sec-Fetch-Dest': 'document',
+        'Sec-Fetch-Mode': 'navigate',
+        'Sec-Fetch-Site': 'none',
+        'Sec-Fetch-User': '?1',
+        'Upgrade-Insecure-Requests': '1'
+      }
+    });
+    if (!pageResponse.ok) return results;
+
+    const setCookies = typeof pageResponse.headers.getSetCookie === 'function'
+      ? pageResponse.headers.getSetCookie()
+      : [pageResponse.headers.get('set-cookie') || ''];
+    const cookie = setCookies.map(value => value.split(';')[0]).filter(Boolean).join('; ');
+    if (!cookie) return results;
+
+    const modalUrl = new URL(prefix + '--picture-0', base);
+    const modalResponse = await fetch(modalUrl, {
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        ...browserHeaders,
+        'Accept': '*/*',
+        'Cookie': cookie,
+        'Referer': listingUrl.toString(),
+        'Sec-Fetch-Dest': 'empty',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Site': 'same-origin',
+        'X-Requested-With': 'XMLHttpRequest'
+      }
+    });
+    if (!modalResponse.ok) return results;
+    const fragment = (await modalResponse.text()).slice(0, 1_000_000);
+    addFrom(fragment);
+  } catch {
+    // Mantém as fotos já encontradas no HTML inicial caso o modal esteja indisponível.
   }
+
   return results;
 }
 function absoluteImage(raw, base) {
