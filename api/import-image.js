@@ -1,4 +1,4 @@
-const LISTING_HOST = /(^|\.)temporadalivre\.com$/i;
+const LISTING_HOST = /(^|\.)(temporadalivre\.com|casatemporada\.com)$/i;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 
 function decodeHtml(value = '') {
@@ -16,7 +16,7 @@ function decodeHtml(value = '') {
 function listingUrl(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !LISTING_HOST.test(url.hostname) || url.username || url.password) {
-    throw new Error('Use um link HTTPS do TemporadaLivre.');
+    throw new Error('Use um link HTTPS do TemporadaLivre ou CasaTemporada.');
   }
   return url;
 }
