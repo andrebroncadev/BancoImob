@@ -46,7 +46,8 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Informe o anúncio e a imagem.' });
     }
 
-    let currentListing = listingUrl(submittedListing);
+    const originalListing = listingUrl(submittedListing);
+    let currentListing = originalListing;
     let page;
     let pageError = null;
     try {
@@ -90,9 +91,71 @@ export default async function handler(req, res) {
         const readerUrl = 'https://r.jina.ai/http://' + currentListing.hostname + currentListing.pathname + currentListing.search;
         const reader = await fetch(readerUrl, {
           signal: AbortSignal.timeout(18000),
-          headers: { 'Accept': 'text/plain', 'User-Agent': 'BancoImob-Listing-Importer/1.0' }
+          headers: {
+            'Accept': 'text/html',
+            'X-Return-Format': 'html',
+            'User-Agent': 'BancoImob-Listing-Importer/2.0'
+          }
         });
         if (reader.ok) sourceText = await reader.text();
+      } catch {}
+    }
+
+    // Fotos adicionais do CasaTemporada ficam no fragmento AJAX da galeria, não no HTML inicial.
+    const requestedPath = decodeURIComponent(requested.pathname);
+    if (!imageMatches(sourceText) &&
+        /(^|\.)casatemporada\.com$/i.test(originalListing.hostname) &&
+        requestedPath.toLowerCase().startsWith('/uploads/anuncios/fotos/')) {
+      try {
+        const browserHeaders = {
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36',
+          'Accept-Language': 'pt-BR',
+          'Sec-CH-UA': '"HeadlessChrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+          'Sec-CH-UA-Mobile': '?0',
+          'Sec-CH-UA-Platform': '"Linux"'
+        };
+        const pageResponse = await fetch(originalListing, {
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            ...browserHeaders,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+            'Sec-Fetch-Dest': 'document',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'none',
+            'Sec-Fetch-User': '?1',
+            'Upgrade-Insecure-Requests': '1'
+          }
+        });
+        if (pageResponse.ok) {
+          const setCookies = typeof pageResponse.headers.getSetCookie === 'function'
+            ? pageResponse.headers.getSetCookie()
+            : [pageResponse.headers.get('set-cookie') || ''];
+          const cookie = setCookies.map(value => value.split(';')[0]).filter(Boolean).join('; ');
+          const modalPath = sourceText.match(/data-modal-anuncio=["']([^"']+--picture-\d+)["']/i)?.[1];
+          const modalUrl = new URL(
+            modalPath ? modalPath.replace(/--picture-\d+$/, '--picture-0') : originalListing.pathname.replace(/\/$/, '') + '--picture-0',
+            originalListing
+          );
+          if (cookie) {
+            const modalResponse = await fetch(modalUrl, {
+              signal: AbortSignal.timeout(15000),
+              headers: {
+                ...browserHeaders,
+                'Accept': '*/*',
+                'Cookie': cookie,
+                'Referer': originalListing.toString(),
+                'Sec-Fetch-Dest': 'empty',
+                'Sec-Fetch-Mode': 'cors',
+                'Sec-Fetch-Site': 'same-origin',
+                'X-Requested-With': 'XMLHttpRequest'
+              }
+            });
+            if (modalResponse.ok) {
+              const modalHtml = (await modalResponse.text()).slice(0, 1_000_000);
+              if (imageMatches(modalHtml)) sourceText += modalHtml;
+            }
+          }
+        }
       } catch {}
     }
     if (!imageMatches(sourceText)) throw new Error('A imagem não foi encontrada na página original nem na leitura alternativa do anúncio.');
