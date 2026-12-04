@@ -55,12 +55,48 @@ function readerImages(text, base) {
   return found;
 }
 
+
+function casaTemporadaImages(html, base) {
+  const groups = [];
+  const addGroup = values => {
+    const urls = [];
+    for (const raw of values || []) {
+      if (typeof raw !== 'string') continue;
+      const value = raw.replace(/\\\//g, '/').replace(/&amp;/gi, '&').trim();
+      if (!/casatemporada\.com\/uploads\/anuncios\/fotos\//i.test(value)) continue;
+      const url = absoluteImage(value, base);
+      if (url && !urls.includes(url)) urls.push(url);
+    }
+    if (urls.length) groups.push(urls);
+  };
+  const walk = value => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) { for (const item of value) walk(item); return; }
+    if (Array.isArray(value.image)) addGroup(value.image);
+    else if (typeof value.image === 'string') addGroup([value.image]);
+    for (const child of Object.values(value)) walk(child);
+  };
+  const scripts = html.match(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
+  for (const script of scripts) {
+    const raw = script.replace(/^<script\b[^>]*>|<\/script>$/gi, '');
+    try { walk(JSON.parse(decodeHtml(raw))); } catch {}
+  }
+  // Alguns anúncios expõem a galeria em um objeto JavaScript, fora do JSON-LD.
+  const imageArrays = html.matchAll(/["']image["']\s*:\s*\[([\s\S]{1,30000}?)\]/gi);
+  for (const match of imageArrays) {
+    const values = [...match[1].matchAll(/["'](https?:\\?\/\\?\/[^"']+?)["']/gi)].map(x => x[1]);
+    addGroup(values);
+  }
+  groups.sort((x,y) => y.length - x.length);
+  return groups[0] || [];
+}
+
 function absoluteImage(raw, base) {
   try {
     const url = new URL(decodeHtml(String(raw).replace(/\\\//g, '/').trim()), base);
     if (url.protocol !== 'https:' || url.href === new URL(base).href) return '';
     const path = decodeURIComponent(url.pathname + ' ' + url.search).toLowerCase();
-    const bad = /(logo|avatar|icon|sprite|placeholder|loading|pixel|flag|bandeira|keyboard|arrow|eye|password|visibility|captcha|emoji|favicon|badge|arrowkeys|country-flag|brasil)/i;
+    const bad = /(^|[\\/_-])(logo|avatar|icon|sprite|placeholder|loading|pixel|flag|bandeira|keyboard|arrow|eye|password|visibility|captcha|emoji|favicon|badge|arrowkeys|country-flag|brasil)([\\/_-]|$)/i;
     if (bad.test(path) || /\.(svg|gif|ico)(?:$|[?#])/i.test(path)) return '';
     return url.toString();
   } catch { return ''; }
@@ -186,7 +222,9 @@ export default async function handler(req, res) {
     const title = decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || meta(html, 'og:title', 'twitter:title') || readerTitle).replace(/\s+/g, ' ').trim();
     const readerDescription = readerText.match(/(?:^|\n)#{1,4}\s*(?:Descrição|Description)[^\n]*\n([\s\S]*?)(?=\n#{1,4}\s*(?:Disponibilidade|Preços?|O que tem|Características|Localização|Location|Reviews|Avaliações)|$)/i)?.[1]?.replace(/\n+/g, ' ').trim() || '';
     const description = meta(html, 'og:description', 'description', 'twitter:description') || readerDescription;
-    const images = readerText ? readerImages(readerText, current) : collectImages(html, current);
+    const isCasaTemporada = /(^|\\.)casatemporada\\.com$/i.test(current.hostname);
+    const casaGallery = isCasaTemporada && html ? casaTemporadaImages(html, current) : [];
+    const images = casaGallery.length ? casaGallery : (readerText ? readerImages(readerText, current) : collectImages(html, current));
     const videoRaw = meta(html, 'og:video:secure_url', 'og:video', 'og:video:url', 'twitter:player:stream');
     let video = '';
     if (videoRaw) {
