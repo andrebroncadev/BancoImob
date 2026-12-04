@@ -282,6 +282,44 @@ function collectImages(html, current) {
   return candidates.sort((a,b)=>b.score-a.score||a.order-b.order).map(x=>x.url);
 }
 function collectAllImages(html, current) {
+  const host = (() => { try { return new URL(current).hostname.toLowerCase(); } catch { return ''; } })();
+
+  // No TemporadaLivre, usar somente a galeria do imóvel e uma versão por foto (desktop > thumb).
+  if (host.endsWith('temporadalivre.com')) {
+    const gallery = html.match(/<section\b[^>]*class=["'][^"']*\bphotos\b[^"']*["'][^>]*>[\s\S]*?<\/section>/i)?.[0] || html;
+    const byId = new Map();
+    const tags = gallery.match(/<img\b[^>]*>/gi) || [];
+    for (const tag of tags) {
+      const candidates = [];
+      for (const name of ['src','data-src','data-original','data-lazy-src','data-image','data-full','data-zoom-image']) {
+        const value = attr(tag, name);
+        if (value) candidates.push(value);
+      }
+      for (const name of ['srcset','data-srcset']) {
+        const srcset = attr(tag, name);
+        if (srcset) for (const part of srcset.split(',')) {
+          const value = part.trim().split(/\s+/)[0];
+          if (value) candidates.push(value);
+        }
+      }
+
+      for (const raw of candidates) {
+        const url = absoluteImage(raw, current);
+        if (!url || !/(^|\.)temporadalivre\.com$/i.test(url.hostname)) continue;
+        if (!url.pathname.includes('/uploads/picture/mv_files/image/')) continue;
+        if (!/\.(?:jpe?g|png|webp|avif)$/i.test(url.pathname)) continue;
+
+        const segments = url.pathname.split('/');
+        const file = segments.at(-1) || '';
+        const id = segments.at(-2) || url.pathname;
+        const rank = /^original_/i.test(file) ? 3 : /^desktop_/i.test(file) ? 2 : /^thumb_/i.test(file) ? 1 : 0;
+        const existing = byId.get(id);
+        if (!existing || rank > existing.rank) byId.set(id, { url: url.toString(), rank });
+      }
+    }
+    if (byId.size) return [...byId.values()].map(item => item.url);
+  }
+
   const images = [];
   const seen = new Set();
   const add = raw => {
@@ -315,7 +353,6 @@ function collectAllImages(html, current) {
     }
   }
 
-  // Captura imagens em CSS inline e em strings/JSON de galerias, sem pontuar nem limitar resultados.
   const cssUrls = [...html.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gi)];
   for (const match of cssUrls) add(match[1]);
   const rawUrls = html.match(/https?:\\?\/\\?\/[^"' \t\r\n<>\\]+/gi) || [];
