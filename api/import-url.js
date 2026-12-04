@@ -79,6 +79,13 @@ function casaTemporadaImages(html, base) {
     if (!raw || typeof raw !== 'string') return;
     let value = decodeHtml(raw).replace(/\\\//g, '/').replace(/\\u0026/gi, '&').trim();
     if (!value) return;
+    // Caminhos codificados em scripts precisam virar caminhos absolutos, não URLs relativas à página.
+    if (!/^(?:https?:)?\/\//i.test(value) && !value.startsWith('/')) {
+      try {
+        const decodedPath = decodeURIComponent(value);
+        if (/^uploads\/anuncios\/fotos\//i.test(decodedPath)) value = '/' + decodedPath;
+      } catch {}
+    }
     try {
       let url = new URL(value, base);
       // CasaTemporada entrega miniaturas via timthumb; recuperar o arquivo original.
