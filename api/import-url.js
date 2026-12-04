@@ -45,7 +45,7 @@ async function readWithReaderHtml(url) {
   });
   if (!response.ok) throw new Error('O leitor alternativo não conseguiu abrir o HTML do anúncio.');
   const html = (await response.text()).slice(0, 2_000_000);
-  if (html.length < 80 || !/<(?:!doctype\\s+html|html|body|img)\\b/i.test(html)) return '';
+  if (html.length < 80 || !(/<html/i.test(html) || /<body/i.test(html) || /<img/i.test(html))) return '';
   return html;
 }
 
