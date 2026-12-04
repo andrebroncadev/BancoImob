@@ -132,7 +132,7 @@ function casaTemporadaImages(html, base) {
 }
 
 async function casaTemporadaExtraImages(html, base) {
-  const paths = [...html.matchAll(/data-modal-anuncio=["']([^"']+--picture-\\d+)["']/gi)]
+  const paths = [...html.matchAll(/data-modal-anuncio=["']([^"']+--picture-\d+)["']/gi)]
     .map(match => decodeHtml(match[1]));
   const uniquePaths = [...new Set(paths)];
   const known = new Set();
@@ -145,7 +145,7 @@ async function casaTemporadaExtraImages(html, base) {
 
   // As fotos visíveis no HTML inicial são incluídas primeiro.
   addFrom(html);
-  const prefix = uniquePaths[0]?.replace(/--picture-\\d+$/, '');
+  const prefix = uniquePaths[0]?.replace(/--picture-\d+$/, '');
   if (!prefix) return results;
 
   // A galeria completa é servida pelo modal AJAX e exige uma sessão PHP.
