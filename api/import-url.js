@@ -33,6 +33,22 @@ function validUrl(value) {
   return url;
 }
 
+async function readWithReaderHtml(url) {
+  const readerUrl = 'https://r.jina.ai/http://' + url.hostname + url.pathname + url.search;
+  const response = await fetch(readerUrl, {
+    signal: AbortSignal.timeout(25000),
+    headers: {
+      'Accept': 'text/html',
+      'X-Return-Format': 'html',
+      'User-Agent': 'BancoImob-Listing-Importer/2.0'
+    }
+  });
+  if (!response.ok) throw new Error('O leitor alternativo não conseguiu abrir o HTML do anúncio.');
+  const html = (await response.text()).slice(0, 2_000_000);
+  if (html.length < 80 || !/<(?:!doctype\\s+html|html|body|img)\\b/i.test(html)) return '';
+  return html;
+}
+
 async function readWithReader(url) {
   const readerUrl = 'https://r.jina.ai/http://' + url.hostname + url.pathname + url.search;
   const response = await fetch(readerUrl, {
@@ -257,11 +273,13 @@ export default async function handler(req, res) {
     let html = '';
     if (!response?.ok || !type.includes('text/html') || directError) {
       try {
-        readerText = await readWithReader(current);
+        // Preferir o HTML original do leitor: Markdown descarta lazy-load, atributos data-* e galerias.
+        html = await readWithReaderHtml(current);
+        if (!html) readerText = await readWithReader(current);
       } catch (readerError) {
         const status = response?.status || 0;
         if (status === 403 || status === 429) {
-          throw new Error('O TemporadaLivre bloqueou a leitura direta e o leitor alternativo também não conseguiu acessar. Use “Colar texto” como alternativa.');
+          throw new Error('O site bloqueou a leitura direta e o leitor alternativo também não conseguiu acessar. Use “Colar texto” como alternativa.');
         }
         if (directError?.name === 'TimeoutError') throw new Error('A página demorou para responder. O leitor alternativo também falhou; tente novamente ou use “Colar texto”.');
         throw new Error(readerError?.message || 'Não consegui abrir esse anúncio. Confira o link ou use “Colar texto”.');
