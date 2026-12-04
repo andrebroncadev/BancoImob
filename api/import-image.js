@@ -72,8 +72,18 @@ export default async function handler(req, res) {
       sourceText = decodeHtml((await page.text()).slice(0, 2_000_000));
     }
     const imageMatches = value => {
-      const normalized = String(value || '').replace(/\\\//g, '/');
-      return normalized.includes(requested.toString()) || normalized.includes(requested.toString().replace(/&/g, '&amp;'));
+      const normalized = decodeHtml(String(value || '')).replace(/\\\\\\//g, '/');
+      let decoded = normalized;
+      try { decoded = decodeURIComponent(normalized); } catch {}
+      const requestedPath = decodeURIComponent(requested.pathname);
+      const exactUrl = normalized.includes(requested.toString()) ||
+        normalized.includes(requested.toString().replace(/&/g, '&amp;')) ||
+        decoded.includes(requested.toString());
+      // CasaTemporada encapsula a foto original em src=%2Fuploads%2Fanuncios%2Ffotos%2F... dentro do timthumb.
+      const embeddedCasaPhoto = requested.hostname.toLowerCase() === currentListing.hostname.toLowerCase() &&
+        /\\/uploads\\/anuncios\\/fotos\\//i.test(requestedPath) &&
+        decoded.includes(requestedPath);
+      return exactUrl || embeddedCasaPhoto;
     };
     if (!imageMatches(sourceText)) {
       try {
