@@ -1,4 +1,4 @@
-const ALLOWED_HOST = /(^|\.)temporadalivre\.com$/i;
+const ALLOWED_HOST = /(^|\.)(temporadalivre\.com|casatemporada\.com)$/i;
 
 function decodeHtml(value = '') {
   return String(value)
@@ -28,7 +28,7 @@ function meta(html, ...keys) {
 function validUrl(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !ALLOWED_HOST.test(url.hostname) || url.username || url.password) {
-    throw new Error('Por segurança, use um link HTTPS do TemporadaLivre.');
+    throw new Error('Por segurança, use um link HTTPS do TemporadaLivre ou CasaTemporada.');
   }
   return url;
 }
@@ -141,7 +141,7 @@ export default async function handler(req, res) {
   try {
     const submitted = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!submitted || submitted.length > 2048) {
-      return res.status(400).json({ error: 'Informe um link válido do TemporadaLivre.' });
+      return res.status(400).json({ error: 'Informe um link válido do TemporadaLivre ou CasaTemporada.' });
     }
 
     let current = validUrl(submitted);
@@ -216,6 +216,10 @@ export default async function handler(req, res) {
       throw new Error('A página não disponibilizou dados suficientes. O site pode exigir JavaScript ou bloquear importações automáticas.');
     }
 
+    const phoneFromUrl = current.pathname.match(/(?:whats?s?app|contato)[^/]*?(1[1-9]\d{8,9})/i)?.[1] || current.pathname.match(/(?:^|[-/])(\d{10,13})(?:[-/]|$)/)?.[1] || '';
+    const phoneFromText = text.match(/(?:whats?app|telefone|contato|fone)[^\d]{0,30}(\+?55\s*)?(\(?\d{2}\)?\s*9?\d{4}[-. ]?\d{4})/i);
+    const contactPhone = phoneFromUrl || (phoneFromText ? (phoneFromText[1] || '') + phoneFromText[2] : '');
+
     return res.status(200).json({
       url: current.toString(),
       title,
@@ -223,6 +227,7 @@ export default async function handler(req, res) {
       image: images[0] || '',
       images,
       video,
+      contactPhone,
       text
     });
   } catch (error) {
