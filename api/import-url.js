@@ -304,8 +304,10 @@ function collectAllImages(html, current) {
       }
 
       for (const raw of candidates) {
-        const url = absoluteImage(raw, current);
-        if (!url || !/(^|\.)temporadalivre\.com$/i.test(url.hostname)) continue;
+        const absolute = absoluteImage(raw, current);
+        if (!absolute) continue;
+        const url = new URL(absolute);
+        if (!/(^|\.)temporadalivre\.com$/i.test(url.hostname)) continue;
         if (!url.pathname.includes('/uploads/picture/mv_files/image/')) continue;
         if (!/\.(?:jpe?g|png|webp|avif)$/i.test(url.pathname)) continue;
 
@@ -314,7 +316,7 @@ function collectAllImages(html, current) {
         const id = segments.at(-2) || url.pathname;
         const rank = /^original_/i.test(file) ? 3 : /^desktop_/i.test(file) ? 2 : /^thumb_/i.test(file) ? 1 : 0;
         const existing = byId.get(id);
-        if (!existing || rank > existing.rank) byId.set(id, { url: url.toString(), rank });
+        if (!existing || rank > existing.rank) byId.set(id, { url: absolute, rank });
       }
     }
     if (byId.size) return [...byId.values()].map(item => item.url);
