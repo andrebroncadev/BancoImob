@@ -286,7 +286,7 @@ function collectAllImages(html, current) {
   const seen = new Set();
   const add = raw => {
     if (!raw || typeof raw !== 'string') return;
-    const value = decodeHtml(raw).replace(/\\\\\\//g, '/').replace(/\\\\u0026/gi, '&').trim();
+    const value = decodeHtml(raw).replace(/\\\//g, '/').replace(/\\u0026/gi, '&').trim();
     const url = absoluteImage(value, current);
     if (!url || seen.has(url)) return;
     seen.add(url);
@@ -298,7 +298,7 @@ function collectAllImages(html, current) {
     if (value) add(value);
   }
 
-  const tags = html.match(/<(?:img|source)\\b[^>]*>/gi) || [];
+  const tags = html.match(/<(?:img|source)\b[^>]*>/gi) || [];
   for (const tag of tags) {
     for (const name of ['src','data-src','data-original','data-lazy-src','data-image','data-full','data-zoom-image','data-original-src','data-fallback-src']) {
       const value = attr(tag, name);
@@ -308,7 +308,7 @@ function collectAllImages(html, current) {
       const srcset = attr(tag, name);
       if (srcset) {
         for (const part of srcset.split(',')) {
-          const value = part.trim().split(/\\s+/)[0];
+          const value = part.trim().split(/\s+/)[0];
           if (value) add(value);
         }
       }
@@ -316,19 +316,18 @@ function collectAllImages(html, current) {
   }
 
   // Captura imagens em CSS inline e em strings/JSON de galerias, sem pontuar nem limitar resultados.
-  const cssUrls = [...html.matchAll(/url\\(\\s*['"]?([^'")]+)['"]?\\s*\\)/gi)];
+  const cssUrls = [...html.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/gi)];
   for (const match of cssUrls) add(match[1]);
-  const rawUrls = html.match(/https?:\\?\\/\\?\\/[^"' \\t\\r\\n<>\\\\]+/gi) || [];
+  const rawUrls = html.match(/https?:\\?\/\\?\/[^"' \t\r\n<>\\]+/gi) || [];
   for (const raw of rawUrls) {
-    const cleaned = raw.replace(/\\\\u0026/gi, '&').replace(/\\\\\\//g, '/').replace(/[),;]+$/, '');
-    if (/\\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(cleaned)) add(cleaned);
+    const cleaned = raw.replace(/\\u0026/gi, '&').replace(/\\\//g, '/').replace(/[),;]+$/, '');
+    if (/\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(cleaned)) add(cleaned);
   }
-  const rawPaths = html.match(/(?:%2F|\\/)\\?[^"' \\t\\r\\n<>\\\\]{1,400}\\.(?:jpe?g|png|webp|avif)(?:[?#][^"' \\t\\r\\n<>\\\\]*)?/gi) || [];
-  for (const raw of rawPaths) add(raw.replace(/\\\\u0026/gi, '&'));
+  const rawPaths = html.match(/(?:%2F|\/)[^"' \t\r\n<>\\]{1,400}\.(?:jpe?g|png|webp|avif)(?:[?#][^"' \t\r\n<>\\]*)?/gi) || [];
+  for (const raw of rawPaths) add(raw.replace(/\\u0026/gi, '&'));
 
   return images;
 }
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
