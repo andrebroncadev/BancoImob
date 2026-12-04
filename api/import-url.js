@@ -222,7 +222,7 @@ export default async function handler(req, res) {
     const title = decodeHtml(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || meta(html, 'og:title', 'twitter:title') || readerTitle).replace(/\s+/g, ' ').trim();
     const readerDescription = readerText.match(/(?:^|\n)#{1,4}\s*(?:Descrição|Description)[^\n]*\n([\s\S]*?)(?=\n#{1,4}\s*(?:Disponibilidade|Preços?|O que tem|Características|Localização|Location|Reviews|Avaliações)|$)/i)?.[1]?.replace(/\n+/g, ' ').trim() || '';
     const description = meta(html, 'og:description', 'description', 'twitter:description') || readerDescription;
-    const isCasaTemporada = /(^|\\.)casatemporada\\.com$/i.test(current.hostname);
+    const isCasaTemporada = /(^|\.)casatemporada\.com$/i.test(current.hostname);
     const casaGallery = isCasaTemporada && html ? casaTemporadaImages(html, current) : [];
     const images = casaGallery.length ? casaGallery : (readerText ? readerImages(readerText, current) : collectImages(html, current));
     const videoRaw = meta(html, 'og:video:secure_url', 'og:video', 'og:video:url', 'twitter:player:stream');
