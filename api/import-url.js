@@ -281,6 +281,54 @@ function collectImages(html, current) {
   }
   return candidates.sort((a,b)=>b.score-a.score||a.order-b.order).map(x=>x.url);
 }
+function collectAllImages(html, current) {
+  const images = [];
+  const seen = new Set();
+  const add = raw => {
+    if (!raw || typeof raw !== 'string') return;
+    const value = decodeHtml(raw).replace(/\\\\\\//g, '/').replace(/\\\\u0026/gi, '&').trim();
+    const url = absoluteImage(value, current);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    images.push(url);
+  };
+
+  for (const key of ['og:image:secure_url','og:image','twitter:image','twitter:image:src']) {
+    const value = meta(html, key);
+    if (value) add(value);
+  }
+
+  const tags = html.match(/<(?:img|source)\\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    for (const name of ['src','data-src','data-original','data-lazy-src','data-image','data-full','data-zoom-image','data-original-src','data-fallback-src']) {
+      const value = attr(tag, name);
+      if (value) add(value);
+    }
+    for (const name of ['srcset','data-srcset']) {
+      const srcset = attr(tag, name);
+      if (srcset) {
+        for (const part of srcset.split(',')) {
+          const value = part.trim().split(/\\s+/)[0];
+          if (value) add(value);
+        }
+      }
+    }
+  }
+
+  // Captura imagens em CSS inline e em strings/JSON de galerias, sem pontuar nem limitar resultados.
+  const cssUrls = [...html.matchAll(/url\\(\\s*['"]?([^'")]+)['"]?\\s*\\)/gi)];
+  for (const match of cssUrls) add(match[1]);
+  const rawUrls = html.match(/https?:\\?\\/\\?\\/[^"' \\t\\r\\n<>\\\\]+/gi) || [];
+  for (const raw of rawUrls) {
+    const cleaned = raw.replace(/\\\\u0026/gi, '&').replace(/\\\\\\//g, '/').replace(/[),;]+$/, '');
+    if (/\\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(cleaned)) add(cleaned);
+  }
+  const rawPaths = html.match(/(?:%2F|\\/)\\?[^"' \\t\\r\\n<>\\\\]{1,400}\\.(?:jpe?g|png|webp|avif)(?:[?#][^"' \\t\\r\\n<>\\\\]*)?/gi) || [];
+  for (const raw of rawPaths) add(raw.replace(/\\\\u0026/gi, '&'));
+
+  return images;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -339,7 +387,7 @@ export default async function handler(req, res) {
     const description = meta(html, 'og:description', 'description', 'twitter:description') || readerDescription;
     const isCasaTemporada = /(^|\.)casatemporada\.com$/i.test(current.hostname);
     const casaGallery = isCasaTemporada && html ? await casaTemporadaExtraImages(html, current) : [];
-    const images = casaGallery.length ? casaGallery : (readerText ? readerImages(readerText, current) : collectImages(html, current));
+    const images = casaGallery.length ? casaGallery : (html ? collectAllImages(html, current) : readerImages(readerText, current));
     const videoRaw = meta(html, 'og:video:secure_url', 'og:video', 'og:video:url', 'twitter:player:stream');
     let video = '';
     if (videoRaw) {
