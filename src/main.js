@@ -95,7 +95,6 @@ function loadTeam(){
  const host=document.querySelector('#team-list');if(!host)return;
  db.auth.getSession().then(({data})=>fetch('/api/team-users',{headers:{Authorization:'Bearer '+(data.session?.access_token||'')}})).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{if(!ok)throw new Error(j.error||'Falha ao carregar usuários');host.innerHTML=(j.users||[]).map(u=>'<div class="team-user"><b>'+safe(u.name||u.email)+'</b><span>'+safe(u.email)+'</span><small>Consulta · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleDateString('pt-BR'):'Ainda não acessou')+'</small></div>').join('')||'<p>Nenhum usuário cadastrado.</p>'}).catch(e=>{host.textContent=e.message});
 }
-wire();}
 function exportHomePdf(id){
  const p=state.homes.find(home=>home.id===id);if(!p)return;
  const media=state.photos.filter(item=>item.imovel_id===id).sort((a,b)=>(a.ordem||0)-(b.ordem||0));
