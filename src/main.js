@@ -86,8 +86,11 @@ function priceMatches(home, filters){
   }
   return start>=row.data_inicio&&end<=row.data_fim&&nights>=Number(row.noites_minimas||1);
  }).map(row=>filters.priceType==='pacote'?Number(row.valor):Number(row.valor)*nights).filter(Number.isFinite);
- if(!amounts.length)return false;
  const min=filters.minPrice===''?null:Number(filters.minPrice),max=filters.maxPrice===''?null:Number(filters.maxPrice);
+ if(!amounts.length){
+  const pendingDaily=filters.priceType==='diaria'&&min===null&&max===null&&rows.some(row=>!row.data_inicio&&!row.data_fim&&/confirmar/i.test(String(row.observacao||'')));
+  return pendingDaily;
+ }
  return amounts.some(value=>(min===null||value>=min)&&(max===null||value<=max));
 }
 function homePriceSummary(home){
@@ -102,7 +105,11 @@ function homePriceSummary(home){
  }
  if(f.priceType==='pacote')return '';
  const daily=rows.find(row=>row.tipo==='diaria'&&((row.data_inicio&&row.data_fim&&start>=row.data_inicio&&end<=row.data_fim)||(String(row.nome_periodo||'').trim().toLocaleLowerCase('pt-BR')==='diária base'&&!row.data_inicio&&!row.data_fim&&!/confirmar/i.test(String(row.observacao||'')))));
- if(!daily)return '';
+ if(!daily){
+  const pending=rows.find(row=>f.priceType==='diaria'&&!row.data_inicio&&!row.data_fim&&/confirmar/i.test(String(row.observacao||'')));
+  if(!pending)return '';
+  return '<div class="card-price-quote pending"><b>Valor importado · confirmar modalidade</b><strong>'+Number(pending.valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2})+'</strong><small>Não usado no cálculo de orçamento até a revisão do administrador.</small></div>';
+ }
  const total=Number(daily.valor)*nights;
  return '<div class="card-price-quote"><b>Diária · '+nights+' noites</b><strong>'+total.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2})+'</strong><small>'+Number(daily.valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2})+' por noite</small></div>';
 }
