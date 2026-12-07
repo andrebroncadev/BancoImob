@@ -246,33 +246,25 @@ async function startContractHandoff(imovelId,button){
  }catch(error){popup.close();say(error.message||'Falha ao abrir o gerador de contratos.',true)}
  finally{if(button){button.disabled=false;button.textContent='Gerar contrato'}}
 }
-async function openWhatsAppComposer(imovelId,button){
+/*
+ * COMPARTILHAMENTO: mensagem manual, sem dependência do Gemini.
+ * O rascunho fica salvo no navegador e separado por imóvel.
+ */
+function openWhatsAppComposer(imovelId,button){
  const p=state.homes.find(home=>home.id===imovelId);if(!p)return;
- const d=p.detalhes||{};
- const link=publicListingUrl(imovelId);
+ const link=publicListingUrl(imovelId),storageKey='bancoimob:whatsapp-draft:'+imovelId;
+ let saved='';try{saved=localStorage.getItem(storageKey)||''}catch(error){/* O editor continua funcionando sem armazenamento local. */}
  const overlay=document.createElement('div');overlay.className='backdrop';
- overlay.innerHTML='<section class="modal wa-composer" role="dialog" aria-modal="true" aria-labelledby="waComposerTitle"><div class="modal-head"><div><small class="kicker">COMPARTILHAR IMÓVEL</small><h2 id="waComposerTitle">Mensagem para o cliente</h2></div><button type="button" data-wa-close aria-label="Fechar">×</button></div><p class="field-help">A IA prepara uma apresentação curta usando somente os dados cadastrados. Revise e ajuste o texto antes de abrir o WhatsApp.</p><label for="wa-message">Mensagem</label><textarea id="wa-message" rows="9" placeholder="Gerando uma sugestão…"></textarea><div class="wa-link-preview"><small>LINK DO ANÚNCIO</small><span>'+safe(link)+'</span></div><div class="actions"><button type="button" class="btn secondary" data-wa-close>Cancelar</button><button type="button" class="btn secondary" data-wa-regenerate>Gerar novamente</button><button type="button" class="btn primary" data-wa-send disabled>Enviar no WhatsApp ↗</button></div></section>';
+ overlay.innerHTML='<section class="modal wa-composer" role="dialog" aria-modal="true" aria-labelledby="waComposerTitle"><div class="modal-head"><div><small class="kicker">COMPARTILHAR IMÓVEL</small><h2 id="waComposerTitle">Mensagem para o cliente</h2></div><button type="button" data-wa-close aria-label="Fechar">×</button></div><p class="field-help">Escreva sua mensagem. O texto será salvo automaticamente neste aparelho para este imóvel.</p><label for="wa-message">Mensagem</label><textarea id="wa-message" rows="9" placeholder="Digite sua mensagem para o cliente…">'+safe(saved)+'</textarea><div class="wa-link-preview"><small>LINK DO ANÚNCIO</small><span>'+safe(link)+'</span></div><div class="actions"><button type="button" class="btn secondary" data-wa-close>Cancelar</button><button type="button" class="btn primary" data-wa-send>Enviar no WhatsApp ↗</button></div></section>';
  document.body.append(overlay);
- const textarea=overlay.querySelector('#wa-message'),send=overlay.querySelector('[data-wa-send]'),regen=overlay.querySelector('[data-wa-regenerate]');
- const close=()=>overlay.remove();
+ const textarea=overlay.querySelector('#wa-message'),send=overlay.querySelector('[data-wa-send]');
+ const saveDraft=()=>{try{localStorage.setItem(storageKey,textarea.value)}catch(error){say('Não foi possível salvar o rascunho neste navegador.',true)}};
+ const close=()=>{saveDraft();overlay.remove()};
  overlay.querySelectorAll('[data-wa-close]').forEach(el=>el.onclick=close);
  overlay.onclick=e=>{if(e.target===overlay)close()};
- const generate=async()=>{
-  regen.disabled=true;regen.textContent='Gerando…';send.disabled=true;
-  try{
-   const session=await db.auth.getSession();
-   const property={titulo:p.titulo,bairro:p.bairro,capacidade:p.capacidade,dormitorios:p.dormitorios,suites:p.suites,distancia_praia:p.distancia_praia,comodidades:Array.isArray(p.comodidades)?p.comodidades:[],tipo_imovel:d.tipo_imovel,banheiros:d.banheiros,vagas:d.vagas,area_m2:d.area_m2,camas:Array.isArray(p.camas)?p.camas.join('; '):d.camas,checkin:d.checkin,checkout:d.checkout,regras:d.regras,observacoes:d.observacoes,ar_condicionado:d.ar_condicionado,wifi:d.wifi,pet_friendly:d.pet_friendly,piscina_privativa:d.piscina_privativa,cozinha_equipada:d.cozinha_equipada,maquina_lavar:d.maquina_lavar,sala_jogos:d.sala_jogos,berco_infantil:d.berco_infantil,varanda:d.varanda,vista_mar:d.vista_mar};
-   const response=await fetch('/api/generate-description',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({mode:'whatsapp',property})});
-   const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível gerar a mensagem.');
-   const body=String(result.message||result.description||'').trim();
-   if(!body)throw new Error('A IA não retornou uma mensagem.');
-   textarea.value=body+'\n\nVeja o anúncio completo: '+link;send.disabled=false;
-  }catch(error){textarea.value='Não foi possível gerar a mensagem automaticamente. Você pode escrever aqui e enviar o link do anúncio:\n'+link;say(error.message||'Falha ao gerar a mensagem.',true);send.disabled=false}
-  finally{regen.disabled=false;regen.textContent='Gerar novamente'}
- };
- regen.onclick=generate;
- send.onclick=()=>{const message=textarea.value.trim();if(!message){say('Escreva uma mensagem antes de abrir o WhatsApp.',true);return}window.open('https://wa.me/?text='+encodeURIComponent(message),'_blank','noopener')};
- await generate();
+ textarea.addEventListener('input',saveDraft);
+ send.onclick=()=>{const message=textarea.value.trim();if(!message){say('Escreva uma mensagem antes de abrir o WhatsApp.',true);textarea.focus();return}saveDraft();const finalMessage=message.includes(link)?message:message+'\n\n'+link;window.open('https://wa.me/?text='+encodeURIComponent(finalMessage),'_blank','noopener')};
+ textarea.focus();
 }
 function openPriceManager(imovelId){
  const p=state.homes.find(x=>x.id===imovelId);if(!p||!isAdmin())return;
