@@ -58,34 +58,41 @@ export default async function handler(req, res) {
       'Dados confirmados do imóvel:',
       JSON.stringify(facts)
     ].join('\n\n');
+    // Modelo principal e alternativa: reduz impacto de indisponibilidade temporária do provedor.
     const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    const aiResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.35, maxOutputTokens: 900 }
-      }),
-      signal: AbortSignal.timeout(55000)
-    });
-    const result = await aiResponse.json().catch(() => ({}));
-    if (!aiResponse.ok) {
-      const status = aiResponse.status;
-      const providerStatus = String(result?.error?.status || '');
-      console.error('[BancoImob Gemini]', status, providerStatus || result?.error?.message || 'API error');
-      if (status === 400) return res.status(400).json({ error: 'O Gemini rejeitou a solicitação. Confira os dados enviados e o modelo configurado.' });
-      if (status === 401 || status === 403) return res.status(status).json({ error: 'A chave da API do Gemini foi recusada ou não tem permissão para este modelo. Confira GEMINI_API_KEY na Vercel.' });
-      if (status === 404) return res.status(502).json({ error: 'O modelo configurado não foi encontrado. Confira GEMINI_MODEL na Vercel.' });
-      if (status === 429) return res.status(429).json({ error: 'O limite de uso do Gemini foi atingido. Aguarde e tente novamente.' });
-      if (status === 503 || status >= 500) return res.status(503).json({ error: 'O serviço do Gemini está temporariamente indisponível. Aguarde alguns instantes e tente novamente; sua chave não foi alterada.' });
-      return res.status(502).json({ error: 'O Gemini retornou um erro HTTP ' + status + '. Consulte os logs da função para o diagnóstico.' });
+    const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+    const requestModel = async modelName => {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens: 900 } }),
+        signal: AbortSignal.timeout(22000)
+      });
+      const result = await response.json().catch(() => ({}));
+      return { response, result, model: modelName };
+    };
+    let attempt;
+    try {
+      attempt = await requestModel(model);
+    } catch (error) {
+      const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
+      if (!timedOut || !fallbackModel || fallbackModel === model) throw error;
+      console.warn('[BancoImob Gemini] primary model timed out; trying fallback', fallbackModel);
+      attempt = await requestModel(fallbackModel);
     }
+    if (!attempt.response.ok && [404, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
+      console.warn('[BancoImob Gemini] primary model returned', attempt.response.status, '; trying fallback', fallbackModel);
+      attempt = await requestModel(fallbackModel);
+    }
+    const aiResponse = attempt.response;
+    const result = attempt.result;
+    const usedModel = attempt.model;
     const description = (result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
     if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
     return res.status(200).json(mode === 'whatsapp' ? { message: description.slice(0, 1800), model } : { description: description.slice(0, 6000), model });
   } catch (error) {
     const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
     console.error('[BancoImob description]', timedOut ? 'Gemini request timed out' : (error?.message || error));
-    return res.status(timedOut ? 504 : 502).json({ error: timedOut ? 'O Gemini demorou mais que o limite de 55 segundos. Tente novamente.' : 'Não foi possível conectar ao serviço de IA agora.' });
+    return res.status(timedOut ? 504 : 502).json({ error: timedOut ? 'O Gemini excedeu o limite de tempo nos dois modelos testados. Tente novamente em instantes.' : 'Não foi possível conectar ao serviço de IA agora.' });
   }
 }
