@@ -13,7 +13,7 @@ function respond(res, status, payload) {
   res.status(status).json(payload);
 }
 function ownerKey(name) {
-  return createHash('sha256').update(String(name || '').trim().toLocaleLowerCase('pt-BR').replace(/\\s+/g, ' ')).digest('hex');
+  return createHash('sha256').update(String(name || '').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')).digest('hex');
 }
 function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
