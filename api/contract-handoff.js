@@ -40,7 +40,10 @@ async function dbRequest(cfg, path, method = 'GET', body, prefer) {
   const raw = await response.text();
   let data = null;
   try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
-  if (!response.ok) throw new Error(data?.message || data?.error || 'Falha ao consultar o BancoImob.');
+  if (!response.ok) {
+    const detail = [data?.message, data?.details, data?.hint, data?.code].filter(Boolean).join(' · ');
+    throw new Error('Supabase HTTP ' + response.status + ': ' + (detail || data?.error || 'Falha ao consultar o BancoImob.'));
+  }
   return data;
 }
 /* Confirma a sessão pelo Supabase Auth antes de criar o token. */
