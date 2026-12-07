@@ -338,8 +338,8 @@ document.querySelectorAll('[data-price-slider]').forEach(slider=>slider.addEvent
  // Impede que os dois limites se cruzem durante o arraste do controle.
  if(otherSlider&&((isMin&&Number(slider.value)>Number(otherSlider.value))||(!isMin&&Number(slider.value)<Number(otherSlider.value)))){
   otherSlider.value=slider.value;
-  if(otherField)otherField.value=!isMin?'':slider.value;
-  state.filterDraft[otherKey]=otherField?.value||'';
+  if(otherField)otherField.value=slider.value;
+  state.filterDraft[otherKey]=slider.value;
  }
 }));
 document.querySelectorAll('[data-filter-amenity]').forEach(input=>input.onchange=()=>{const name=input.dataset.filterAmenity;state.filterDraft.amenities=input.checked?[...state.filterDraft.amenities,name]:state.filterDraft.amenities.filter(value=>value!==name)});
