@@ -99,14 +99,15 @@ export default async function handler(req, res) {
     if (!handoff) return respond(res, 401, { error: 'Este encaminhamento expirou. Volte ao BancoImob e abra o contrato novamente.' });
 
     if (req.method === 'GET' && action === 'load') {
-      const [homes, profiles] = await Promise.all([
+      const [homes, profiles, contractDetails] = await Promise.all([
         dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,capacidade,detalhes&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1'),
-        dbRequest(cfg, 'mare_owner_profiles?select=owner_name,details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1')
+        dbRequest(cfg, 'mare_owner_profiles?select=owner_name,details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
+        dbRequest(cfg, 'mare_contract_property_details?select=cep,logradouro,numero,complemento,condominio,cidade,uf&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1')
       ]);
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'O imóvel não está mais disponível no catálogo.' });
       return respond(res, 200, {
-        property: { title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {} },
+        property: { title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {}, contractAddress: contractDetails?.[0] || null },
         ownerName: handoff.owner_name,
         ownerProfile: profiles?.[0]?.details || null
       });
