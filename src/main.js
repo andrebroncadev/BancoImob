@@ -79,7 +79,7 @@ function priceMatches(home, filters){
  const nights=validDates?Math.round((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000):0;
  const rows=state.prices.filter(row=>row.imovel_id===home.id&&row.tipo===filters.priceType);
  const amounts=rows.filter(row=>{
-  if(!row.data_inicio||!row.data_fim)return filters.priceType==='diaria'&&String(row.nome_periodo||'').trim().toLocaleLowerCase('pt-BR')==='diária base'&&!/confirmar/i.test(String(row.observacao||''));
+  if(!row.data_inicio||!row.data_fim)return filters.priceType==='diaria'&&validDates&&String(row.nome_periodo||'').trim().toLocaleLowerCase('pt-BR')==='diária base'&&!/confirmar/i.test(String(row.observacao||''));
   if(filters.priceType==='pacote'){
    const packageNights=Math.round((new Date(row.data_fim+'T12:00:00')-new Date(row.data_inicio+'T12:00:00'))/86400000);
    return start>=row.data_inicio&&start<row.data_fim&&packageNights>=Number(row.noites_minimas||1);
