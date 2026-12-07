@@ -81,7 +81,7 @@ function reviewPage(){
  const dismissed=new Map(state.reviewDismissals.map(x=>[x.imovel_id,x.dismissed_updated_at]));
  const queue=state.homes.filter(p=>p.ativo!==false&&dismissed.get(p.id)!==p.updated_at);
  if(!queue.length)return '<div class="heading"><div><small class="kicker">REVISÃO RÁPIDA</small><h1>Fila zerada</h1><p>Não há imóveis pendentes nesta rodada. Quando um imóvel for atualizado, ele poderá voltar para cá.</p></div></div><section class="review-empty">Tudo em dia. <span>Novos dados ou alterações fazem o imóvel reaparecer na fila.</span></section>';
- const p=queue[0],photos=state.photos.filter(x=>x.imovel_id===p.id&&!mediaIsVideo(x)).sort((a,b)=>Number(Boolean(a.capa))-Number(Boolean(b.capa))||Number(a.ordem||0)-Number(b.ordem||0));
+ const p=queue[0],photos=state.photos.filter(x=>x.imovel_id===p.id&&!mediaIsVideo(x)).sort((a,b)=>Number(Boolean(b.capa))-Number(Boolean(a.capa))||Number(a.ordem||0)-Number(b.ordem||0));
  const d=p.detalhes||{},amenities=Array.isArray(p.comodidades)?p.comodidades:[];
  const missing=[];if(!p.proprietario)missing.push('Proprietário');if(!p.capacidade)missing.push('Hóspedes');if(!p.dormitorios)missing.push('Dormitórios');if(!p.suites)missing.push('Suítes');if(p.distancia_praia==null)missing.push('Distância do mar');if(!p.descricao)missing.push('Descrição');if(!photos.length)missing.push('Fotos');if(!d.banheiros)missing.push('Banheiros');if(!d.tipo_imovel)missing.push('Tipo de imóvel');
  const gallery=photos.length?'<div class="review-gallery-track">'+photos.map((x,i)=>'<img src="'+safe(x.url)+'" alt="Foto '+(i+1)+'" loading="'+(i<3?'eager':'lazy')+'">').join('')+'</div>':'<div class="review-no-photo">Sem fotos cadastradas</div>';
