@@ -210,7 +210,7 @@ async function startContractHandoff(imovelId,button){
   const result=await response.json();
   if(!response.ok)throw new Error(result.error||'Não foi possível preparar o contrato.');
   popup.opener=null;
-  popup.location.href='https://contrato-generator-bronca.vercel.app/?handoff='+encodeURIComponent(result.token);
+  popup.location.href='https://contrato-generator-bronca.vercel.app/locacao-temporada.html?handoff='+encodeURIComponent(result.token);
  }catch(error){popup.close();say(error.message||'Falha ao abrir o gerador de contratos.',true)}
  finally{if(button){button.disabled=false;button.textContent='Gerar contrato'}}
 }
