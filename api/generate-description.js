@@ -70,10 +70,15 @@ export default async function handler(req, res) {
     });
     const result = await aiResponse.json().catch(() => ({}));
     if (!aiResponse.ok) {
-      console.error('[BancoImob Gemini]', aiResponse.status, result?.error?.status || result?.error?.message || 'API error');
-      return res.status(aiResponse.status === 429 ? 429 : 502).json({
-        error: aiResponse.status === 429 ? 'Limite gratuito da IA atingido. Tente novamente mais tarde.' : 'O Gemini não conseguiu gerar a descrição. Confira a chave e o modelo configurados.'
-      });
+      const status = aiResponse.status;
+      const providerStatus = String(result?.error?.status || '');
+      console.error('[BancoImob Gemini]', status, providerStatus || result?.error?.message || 'API error');
+      if (status === 400) return res.status(400).json({ error: 'O Gemini rejeitou a solicitação. Confira os dados enviados e o modelo configurado.' });
+      if (status === 401 || status === 403) return res.status(status).json({ error: 'A chave da API do Gemini foi recusada ou não tem permissão para este modelo. Confira GEMINI_API_KEY na Vercel.' });
+      if (status === 404) return res.status(502).json({ error: 'O modelo configurado não foi encontrado. Confira GEMINI_MODEL na Vercel.' });
+      if (status === 429) return res.status(429).json({ error: 'O limite de uso do Gemini foi atingido. Aguarde e tente novamente.' });
+      if (status === 503 || status >= 500) return res.status(503).json({ error: 'O serviço do Gemini está temporariamente indisponível. Aguarde alguns instantes e tente novamente; sua chave não foi alterada.' });
+      return res.status(502).json({ error: 'O Gemini retornou um erro HTTP ' + status + '. Consulte os logs da função para o diagnóstico.' });
     }
     const description = (result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
     if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
