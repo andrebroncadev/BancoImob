@@ -1,3 +1,4 @@
+/* Endpoint server-side: valida a sessão Supabase e chama o Gemini sem expor a chave ao navegador. */
 const MAX_BODY = 24000;
 export const config = { maxDuration: 60 };
 const clean = value => String(value ?? '').trim().slice(0, 4000);
@@ -61,6 +62,7 @@ export default async function handler(req, res) {
     // Modelo principal e alternativa: reduz impacto de indisponibilidade temporária do provedor.
     const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
     const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+    // Cada tentativa tem timeout próprio para reservar tempo suficiente à alternativa dentro do limite da função.
     const requestModel = async modelName => {
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent', {
         method: 'POST',
