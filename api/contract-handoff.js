@@ -1,3 +1,4 @@
+/* API de handoff: autentica o corretor e emite um token temporário para o Contract Generator. */
 import { randomBytes, createHash } from 'node:crypto';
 
 const ALLOWED_ORIGINS = new Set([
@@ -42,6 +43,7 @@ async function dbRequest(cfg, path, method = 'GET', body, prefer) {
   if (!response.ok) throw new Error(data?.message || data?.error || 'Falha ao consultar o BancoImob.');
   return data;
 }
+/* Confirma a sessão pelo Supabase Auth antes de criar o token. */
 async function verifyUser(cfg, authorization) {
   if (!authorization?.startsWith('Bearer ')) return null;
   const response = await fetch(cfg.base + '/auth/v1/user', {
@@ -50,6 +52,7 @@ async function verifyUser(cfg, authorization) {
   if (!response.ok) return null;
   return response.json();
 }
+/* O token puro nunca é armazenado: a consulta usa seu hash e exige validade vigente. */
 async function getHandoff(cfg, token) {
   if (!token || token.length < 30) return null;
   const rows = await dbRequest(cfg, 'mare_contract_handoffs?select=*&token_hash=eq.' + encodeURIComponent(tokenHash(token)) + '&expires_at=gt.' + encodeURIComponent(new Date().toISOString()) + '&limit=1');
