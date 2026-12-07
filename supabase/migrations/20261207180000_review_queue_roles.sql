@@ -25,6 +25,9 @@ create policy mare_review_dismissals_insert_own on public.mare_review_dismissals
 create policy mare_review_dismissals_update_own on public.mare_review_dismissals for update to authenticated using(user_id=(select auth.uid())) with check(user_id=(select auth.uid()));
 create policy mare_review_dismissals_delete_own on public.mare_review_dismissals for delete to authenticated using(user_id=(select auth.uid()));
 
+drop policy if exists mare_fotos_shared_access on public.mare_fotos_imovel;
+drop policy if exists mare_precos_shared_access on public.mare_precos_imovel;
+
 create or replace function public.mare_is_admin()
 returns boolean language sql stable set search_path = ''
 as $$ select lower(coalesce(auth.jwt()->>'email',''))='andrebronca60@gmail.com'; $$;
