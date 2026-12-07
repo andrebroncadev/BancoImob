@@ -1,4 +1,5 @@
 const MAX_BODY = 24000;
+export const config = { maxDuration: 60 };
 const clean = value => String(value ?? '').trim().slice(0, 4000);
 
 export default async function handler(req, res) {
@@ -65,7 +66,7 @@ export default async function handler(req, res) {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0.35, maxOutputTokens: 900 }
       }),
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(55000)
     });
     const result = await aiResponse.json().catch(() => ({}));
     if (!aiResponse.ok) {
@@ -78,7 +79,8 @@ export default async function handler(req, res) {
     if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
     return res.status(200).json(mode === 'whatsapp' ? { message: description.slice(0, 1800), model } : { description: description.slice(0, 6000), model });
   } catch (error) {
-    console.error('[BancoImob description]', error?.message || error);
-    return res.status(502).json({ error: 'Não foi possível conectar ao serviço de IA agora.' });
+    const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
+    console.error('[BancoImob description]', timedOut ? 'Gemini request timed out' : (error?.message || error));
+    return res.status(timedOut ? 504 : 502).json({ error: timedOut ? 'O Gemini demorou mais que o limite de 55 segundos. Tente novamente.' : 'Não foi possível conectar ao serviço de IA agora.' });
   }
 }
