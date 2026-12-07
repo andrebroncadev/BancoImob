@@ -316,7 +316,7 @@ function openReservationCalendar(imovelId){
 /* EVENT BINDINGS: conecta os controles renderizados às ações da aplicação. */
 function wire(){document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>startContractHandoff(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');button.disabled=true;button.textContent='Criando…';try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de consulta criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();const swipe=document.querySelector('[data-review-swipe]');if(swipe){let x=0,y=0;swipe.addEventListener('pointerdown',e=>{x=e.clientX;y=e.clientY;swipe.setPointerCapture(e.pointerId)});swipe.addEventListener('pointerup',e=>{const dx=e.clientX-x,dy=e.clientY-y;if(Math.abs(dx)>100&&Math.abs(dx)>Math.abs(dy)*1.3){if(dx<0)dismissReview(swipe.dataset.reviewSwipe);else if(isAdmin())homeModal(state.homes.find(p=>p.id===swipe.dataset.reviewSwipe))}})}document.querySelectorAll('.review-gallery-track').forEach(track=>{if(track.children.length<2)return;let index=0;track._timer=setInterval(()=>{if(!track.isConnected){clearInterval(track._timer);return}index=(index+1)%track.children.length;track.children[index].scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'})},4200)});// Os filtros são rascunhos até o clique explícito em Pesquisar.
 const searchInput=document.querySelector('#search');
-if(searchInput)searchInput.oninput=()=>{state.searchDraft=searchInput.value};
+if(searchInput){searchInput.oninput=()=>{state.searchDraft=searchInput.value};searchInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();document.querySelector('#apply-search')?.click()}}}
 document.querySelectorAll('[data-filter]').forEach(input=>{
  const key=input.dataset.filter;
  input.addEventListener('change',()=>{
@@ -331,9 +331,16 @@ document.querySelectorAll('[data-filter]').forEach(input=>{
  });
 });
 document.querySelectorAll('[data-price-slider]').forEach(slider=>slider.addEventListener('input',()=>{
- const key=slider.dataset.priceSlider==='min'?'minPrice':'maxPrice',field=document.querySelector('[data-filter="'+key+'"]');
- if(field)field.value=slider.dataset.priceSlider==='max'&&Number(slider.value)===200000?'':slider.value;
+ const isMin=slider.dataset.priceSlider==='min',key=isMin?'minPrice':'maxPrice',otherKey=isMin?'maxPrice':'minPrice';
+ const field=document.querySelector('[data-filter="'+key+'"]'),otherField=document.querySelector('[data-filter="'+otherKey+'"]'),otherSlider=document.querySelector('[data-price-slider="'+(isMin?'max':'min')+'"]');
+ if(field)field.value=!isMin&&Number(slider.value)===200000?'':slider.value;
  state.filterDraft[key]=field?.value||'';
+ // Impede que os dois limites se cruzem durante o arraste do controle.
+ if(otherSlider&&((isMin&&Number(slider.value)>Number(otherSlider.value))||(!isMin&&Number(slider.value)<Number(otherSlider.value)))){
+  otherSlider.value=slider.value;
+  if(otherField)otherField.value=!isMin?'':slider.value;
+  state.filterDraft[otherKey]=otherField?.value||'';
+ }
 }));
 document.querySelectorAll('[data-filter-amenity]').forEach(input=>input.onchange=()=>{const name=input.dataset.filterAmenity;state.filterDraft.amenities=input.checked?[...state.filterDraft.amenities,name]:state.filterDraft.amenities.filter(value=>value!==name)});
 const clearFilters=document.querySelector('#clear-filters');
