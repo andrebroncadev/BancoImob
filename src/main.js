@@ -78,7 +78,7 @@ function shell(){app.innerHTML=`<div class="layout"><aside class="sidebar"><a cl
  * Registros antigos ambíguos não entram no cálculo.
  */
 function normalizeSearchText(value){
- return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('pt-BR');
+ return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
 }
 function homeAmenitySet(home){
  const d=home.detalhes||{},items=new Set();
