@@ -418,3 +418,32 @@ html[data-theme="dark"] .home-card .card-description{
 .wa-link-preview span{font-size:11px;color:var(--text,#333)}
 .wa-composer .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
 @media(max-width:560px){.wa-composer .actions{display:grid;grid-template-columns:1fr 1fr}.wa-composer .actions [data-wa-send]{grid-column:1/-1}}
+
+
+/* Calendário compacto de disponibilidade por imóvel */
+.reservation-modal{width:min(720px,calc(100vw - 24px));max-height:90vh;overflow:auto}
+.reservation-month{display:flex;align-items:center;justify-content:space-between;margin:4px 0 12px}
+.reservation-month button{width:34px;height:34px;border:1px solid var(--line,#dedbd3);border-radius:9px;background:var(--surface,#fff);font-size:22px;color:var(--text,#333)}
+.reservation-month b{text-transform:capitalize}
+.reservation-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}
+.reservation-grid>b{padding:6px 0;color:var(--muted,#777);font-size:11px}
+.reservation-day{display:grid;place-items:center;min-height:35px;border-radius:9px;background:var(--surface2,#f4f4f1);font-size:12px}
+.reservation-day.empty{background:transparent}
+.reservation-day.busy{background:#f4d9d6;color:#8b302b;font-weight:750}
+.reservation-legend{display:flex;gap:15px;margin:10px 0 20px;color:var(--muted,#777);font-size:11px}
+.reservation-legend span{display:flex;align-items:center;gap:6px}
+.reservation-legend i{width:9px;height:9px;border-radius:50%;background:#e6e8e5}
+.reservation-legend i.busy{background:#d98980}
+.reservation-list{display:grid;gap:7px;margin:8px 0 16px}
+.reservation-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--line,#dedbd3);border-radius:10px}
+.reservation-row>div:first-child{display:grid;gap:4px;min-width:0}
+.reservation-row small{font-size:11px;color:var(--muted,#777);overflow-wrap:anywhere}
+.reservation-row-actions{display:flex;gap:5px;flex-shrink:0}
+.reservation-row-actions button{border:1px solid var(--line,#dedbd3);border-radius:7px;background:var(--surface,#fff);padding:6px 8px;font-size:11px}
+.reservation-status{font-weight:700}
+.reservation-status.bloqueado{color:#9a542b}.reservation-status.reservado{color:#8b6b27}.reservation-status.confirmado{color:#26734d}.reservation-status.cancelado,.reservation-status.concluido{color:var(--muted,#777)}
+.reservation-form{border-top:1px solid var(--line,#dedbd3);padding-top:15px;margin-top:12px}
+.reservation-form h3{margin:0 0 12px;font-size:15px}
+.reservation-form .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.reservation-summary{font-size:11px;color:var(--muted,#777);margin:6px 0}
+@media(max-width:560px){.reservation-row{align-items:flex-start;flex-direction:column}.reservation-form .row{grid-template-columns:1fr}.reservation-grid{gap:3px}.reservation-day{min-height:32px}}
