@@ -75,8 +75,8 @@ function priceMatches(home, filters){
  if(!active)return true;
  if(!filters.priceType)return false;
  const start=filters.startDate,end=filters.endDate,validDates=Boolean(start&&end&&end>start);
- if(!validDates)return false;
- const nights=Math.round((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000);
+ if(!start)return false;
+ const nights=validDates?Math.round((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000):0;
  const rows=state.prices.filter(row=>row.imovel_id===home.id&&row.tipo===filters.priceType);
  const amounts=rows.filter(row=>{
   if(!row.data_inicio||!row.data_fim)return filters.priceType==='diaria'&&String(row.nome_periodo||'').trim().toLocaleLowerCase('pt-BR')==='diária base'&&!/confirmar/i.test(String(row.observacao||''));
@@ -84,7 +84,7 @@ function priceMatches(home, filters){
    const packageNights=Math.round((new Date(row.data_fim+'T12:00:00')-new Date(row.data_inicio+'T12:00:00'))/86400000);
    return start>=row.data_inicio&&start<row.data_fim&&packageNights>=Number(row.noites_minimas||1);
   }
-  return start>=row.data_inicio&&end<=row.data_fim&&nights>=Number(row.noites_minimas||1);
+  return validDates&&start>=row.data_inicio&&end<=row.data_fim&&nights>=Number(row.noites_minimas||1);
  }).map(row=>filters.priceType==='pacote'?Number(row.valor):Number(row.valor)*nights).filter(Number.isFinite);
  const min=filters.minPrice===''?null:Number(filters.minPrice),max=filters.maxPrice===''?null:Number(filters.maxPrice);
  if(!amounts.length){
@@ -95,8 +95,9 @@ function priceMatches(home, filters){
 }
 function homePriceSummary(home){
  const f=state.filters,start=f.startDate,end=f.endDate;
- if(!start||!end||end<=start)return '';
- const nights=Math.round((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000);
+ if(!start)return '';
+ const validDates=Boolean(end&&end>start);
+ const nights=validDates?Math.round((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000):0;
  const rows=state.prices.filter(row=>row.imovel_id===home.id);
  const pkg=rows.find(row=>row.tipo==='pacote'&&row.data_inicio&&row.data_fim&&start>=row.data_inicio&&start<row.data_fim);
  if((!f.priceType||f.priceType==='pacote')&&pkg){
@@ -104,7 +105,7 @@ function homePriceSummary(home){
   return '<div class="card-price-quote"><b>Pacote fechado · '+packageNights+' noites</b><strong>'+Number(pkg.valor).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2})+'</strong><small>'+date(pkg.data_inicio)+' a '+date(pkg.data_fim)+'</small></div>';
  }
  if(f.priceType==='pacote')return '';
- const daily=rows.find(row=>row.tipo==='diaria'&&((row.data_inicio&&row.data_fim&&start>=row.data_inicio&&end<=row.data_fim)||(String(row.nome_periodo||'').trim().toLocaleLowerCase('pt-BR')==='diária base'&&!row.data_inicio&&!row.data_fim&&!/confirmar/i.test(String(row.observacao||'')))));
+ const daily=validDates?rows.find(row=>row.tipo==='diaria'&&((row.data_inicio&&row.data_fim&&start>=row.data_inicio&&end<=row.data_fim)||(String(row.nome_periodo||'').trim().toLocaleLowerCase('pt-BR')==='diária base'&&!row.data_inicio&&!row.data_fim&&!/confirmar/i.test(String(row.observacao||''))))):null;
  if(!daily){
   const pending=rows.find(row=>f.priceType==='diaria'&&!row.data_inicio&&!row.data_fim&&/confirmar/i.test(String(row.observacao||'')));
   if(!pending)return '';
