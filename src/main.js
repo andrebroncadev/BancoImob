@@ -79,7 +79,7 @@ if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><smal
 wire();}
 function reviewPage(){
  const dismissed=new Map(state.reviewDismissals.map(x=>[x.imovel_id,x.dismissed_updated_at]));
- const queue=state.homes.filter(p=>p.ativo!==false&&dismissed.get(p.id)!==p.updated_at);
+ const queue=state.homes.filter(p=>p.ativo!==false&&(!dismissed.has(p.id)||new Date(dismissed.get(p.id)).getTime()!==new Date(p.updated_at).getTime()));
  if(!queue.length)return '<div class="heading"><div><small class="kicker">REVISÃO RÁPIDA</small><h1>Fila zerada</h1><p>Não há imóveis pendentes nesta rodada. Quando um imóvel for atualizado, ele poderá voltar para cá.</p></div></div><section class="review-empty">Tudo em dia. <span>Novos dados ou alterações fazem o imóvel reaparecer na fila.</span></section>';
  const p=queue[0],photos=state.photos.filter(x=>x.imovel_id===p.id&&!mediaIsVideo(x)).sort((a,b)=>Number(Boolean(b.capa))-Number(Boolean(a.capa))||Number(a.ordem||0)-Number(b.ordem||0));
  const d=p.detalhes||{},amenities=Array.isArray(p.comodidades)?p.comodidades:[];
