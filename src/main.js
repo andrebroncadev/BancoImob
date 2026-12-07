@@ -231,8 +231,8 @@ async function readContractHandoffResponse(response){
  if(!response.ok)throw new Error(data?.error||data?.message||'A API do BancoImob retornou HTTP '+response.status+'.');
  return data;
 }
-async /* CONTRATO: abre uma referência temporária e autenticada do imóvel; não transfere dados pessoais do contrato. */
-function startContractHandoff(imovelId,button){
+/* CONTRATO: abre uma referência temporária e autenticada do imóvel; não transfere dados pessoais do contrato. */
+async function startContractHandoff(imovelId,button){
  const popup=window.open('about:blank','_blank');
  if(!popup){say('Permita abrir uma nova janela para gerar o contrato.',true);return}
  if(button){button.disabled=true;button.textContent='Preparando…'}
