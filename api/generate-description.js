@@ -35,7 +35,18 @@ export default async function handler(req, res) {
     if (!facts.nome && !facts.bairro && !facts.comodidades.length && !facts.dormitorios && !facts.observacoes) {
       return res.status(400).json({ error: 'Preencha algumas características antes de gerar a descrição.' });
     }
-    const prompt = [
+    const mode = body.mode === 'whatsapp' ? 'whatsapp' : 'description';
+    const prompt = mode === 'whatsapp' ? [
+      'Escreva uma mensagem curta em português brasileiro para um corretor apresentar este imóvel a um cliente pelo WhatsApp.',
+      'Use tom natural, seguro, cordial e profissional, sem parecer publicidade exagerada ou texto automático.',
+      'Apresente os principais diferenciais confirmados em 2 a 4 frases curtas.',
+      'Use exclusivamente os fatos do JSON. Não invente preço, disponibilidade, localização exata, vista, equipamentos, serviços, regras ou capacidade.',
+      'Não mencione informações ausentes. Não inclua saudações com nome, pois o nome do cliente não foi informado.',
+      'Não inclua link, telefone, emojis em excesso, título, aspas ou markdown; o aplicativo acrescentará o link do anúncio.',
+      'Retorne somente a mensagem pronta para revisão.',
+      'Dados confirmados do imóvel:',
+      JSON.stringify(facts)
+    ].join('\\n\\n') : [
       'Escreva uma descrição comercial em português brasileiro para um anúncio de locação por temporada.',
       'Use exclusivamente os fatos do JSON. Não invente, não deduza e não prometa nada que não esteja informado.',
       'Não invente localização exata, distância, vista, equipamentos, serviços, regras ou capacidade.',
@@ -65,7 +76,7 @@ export default async function handler(req, res) {
     }
     const description = (result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
     if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
-    return res.status(200).json({ description: description.slice(0, 6000), model });
+    return res.status(200).json(mode === 'whatsapp' ? { message: description.slice(0, 1800), model } : { description: description.slice(0, 6000), model });
   } catch (error) {
     console.error('[BancoImob description]', error?.message || error);
     return res.status(502).json({ error: 'Não foi possível conectar ao serviço de IA agora.' });
