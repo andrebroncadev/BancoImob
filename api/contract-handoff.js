@@ -20,7 +20,7 @@ function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
 }
 function config() {
-  const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\\/$/, '');
+  const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
   const publicKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
   if (!base || !secret || !publicKey) throw new Error('Configure SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY e SUPABASE_SERVICE_ROLE_KEY no Vercel.');
@@ -75,13 +75,16 @@ export default async function handler(req, res) {
   try { cfg = config(); }
   catch (error) { return respond(res, 503, { error: error.message }); }
 
+  let stage = 'validating request';
   try {
     const action = String(req.query?.action || req.body?.action || '');
     if (req.method === 'POST' && action === 'create') {
+      stage = 'validating BancoImob session';
       const user = await verifyUser(cfg, req.headers.authorization);
       if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
       const imovelId = String(req.body?.imovelId || '');
       if (!/^[0-9a-f-]{36}$/i.test(imovelId)) return respond(res, 400, { error: 'Imóvel inválido.' });
+      stage = 'loading property from BancoImob';
       const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,proprietario,capacidade,detalhes&id=eq.' + encodeURIComponent(imovelId) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'Imóvel não encontrado.' });
@@ -90,6 +93,7 @@ export default async function handler(req, res) {
       const token = randomBytes(32).toString('hex');
       const key = ownerKey(name);
       const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+      stage = 'creating temporary contract handoff';
       await dbRequest(cfg, 'mare_contract_handoffs', 'POST', {
         token_hash: tokenHash(token), user_id: user.id, imovel_id: home.id,
         owner_key: key, owner_name: name, expires_at: expiresAt
@@ -102,6 +106,7 @@ export default async function handler(req, res) {
     if (!handoff) return respond(res, 401, { error: 'Este encaminhamento expirou. Volte ao BancoImob e abra o contrato novamente.' });
 
     if (req.method === 'GET' && action === 'load') {
+      stage = 'loading property reference for Contract Generator';
       const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,capacidade,detalhes,proprietario&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'O imóvel não está mais disponível no catálogo.' });
@@ -117,6 +122,8 @@ export default async function handler(req, res) {
 
     return respond(res, 400, { error: 'Ação inválida.' });
   } catch (error) {
-    return respond(res, 500, { error: error.message || 'Erro interno ao processar o contrato.' });
+    // Registra a etapa da falha sem expor chaves ou tokens no log.
+    console.error('[BancoImob contract handoff]', stage, error?.message || error);
+    return respond(res, 500, { error: 'Falha ao ' + stage + '. ' + (error.message || 'Erro interno ao processar o contrato.'), stage });
   }
 }
