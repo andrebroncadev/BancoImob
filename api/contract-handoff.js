@@ -99,42 +99,17 @@ export default async function handler(req, res) {
     if (!handoff) return respond(res, 401, { error: 'Este encaminhamento expirou. Volte ao BancoImob e abra o contrato novamente.' });
 
     if (req.method === 'GET' && action === 'load') {
-      const [homes, profiles, contractDetails] = await Promise.all([
-        dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,capacidade,detalhes&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1'),
-        dbRequest(cfg, 'mare_owner_profiles?select=owner_name,details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
-        dbRequest(cfg, 'mare_contract_property_details?select=cep,logradouro,numero,complemento,condominio,cidade,uf&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1')
-      ]);
+      const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,capacidade,detalhes,proprietario&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'O imóvel não está mais disponível no catálogo.' });
       return respond(res, 200, {
-        property: { title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {}, contractAddress: contractDetails?.[0] || null },
-        ownerName: handoff.owner_name,
-        ownerProfile: profiles?.[0]?.details || null
+        source: 'BancoImob',
+        property: { id: home.id, title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {} },
+        ownerName: home.proprietario || handoff.owner_name || ''
       });
     }
-
     if (req.method === 'POST' && action === 'save-owner') {
-      const details = req.body?.details;
-      const ownerType = req.body?.ownerType === 'pj' ? 'pj' : 'pf';
-      if (!details || typeof details !== 'object' || Array.isArray(details)) return respond(res, 400, { error: 'Dados do proprietário inválidos.' });
-      const allowed = [
-        'ownerPfName','ownerPfJob','ownerPfCivil','ownerPfRg','ownerPfCpf',
-        'ownerName','ownerCnpj','ownerRep','ownerRg','ownerCpf',
-        'ownerCep','ownerStreet','ownerNumber','ownerComp','ownerBairro','ownerCity','ownerUf',
-        'ownerBankCode','ownerAgency','ownerAccountType','ownerAccount','ownerPix'
-      ];
-      const clean = Object.fromEntries(allowed.map(key => [key, String(details[key] ?? '').trim()]));
-      const name = ownerType === 'pf' ? clean.ownerPfName : clean.ownerName;
-      if (!name) return respond(res, 422, { error: 'Preencha o nome do proprietário antes de salvar.' });
-      const record = {
-        owner_key: handoff.owner_key,
-        owner_name: handoff.owner_name,
-        details: { ownerType, ...clean },
-        updated_by: handoff.user_id,
-        updated_at: new Date().toISOString()
-      };
-      await dbRequest(cfg, 'mare_owner_profiles?on_conflict=owner_key', 'POST', record, 'resolution=merge-duplicates,return=minimal');
-      return respond(res, 200, { success: true, message: 'Cadastro do proprietário salvo no BancoImob.' });
+      return respond(res, 410, { error: 'Os dados contratuais agora pertencem ao Contract Generator e não são mais gravados no BancoImob.' });
     }
 
     return respond(res, 400, { error: 'Ação inválida.' });
