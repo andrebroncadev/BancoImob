@@ -407,3 +407,14 @@ html[data-theme="dark"] .home-card .card-description{
 .team-user span{font-size:13px;color:var(--muted,#73777d)}
 .team-user small{grid-column:1/-1;color:var(--muted,#888);font-size:11px}
 @media(max-width:650px){.review-gallery-track img{flex-basis:84%;width:84%;height:225px}.review-card-content{padding:17px}.review-title-row{flex-direction:column}.review-title-row h2{font-size:21px}.review-actions{flex-direction:column}.review-counter{margin-top:8px}.team-user{grid-template-columns:1fr}}
+
+
+/* Compositor compacto para compartilhar um imóvel pelo WhatsApp */
+.wa-composer{width:min(620px,calc(100vw - 28px));max-height:min(88vh,820px);overflow:auto}
+.wa-composer>p{margin:0 0 14px}
+.wa-composer textarea{width:100%;min-height:170px;resize:vertical;border:1px solid var(--line,#dedbd3);border-radius:11px;padding:12px;background:var(--surface,#fff);color:var(--text,#222);line-height:1.55}
+.wa-link-preview{display:grid;gap:5px;padding:10px 12px;margin-top:10px;border:1px solid var(--line,#dedbd3);border-radius:10px;background:var(--surface2,#f4f4f1);overflow-wrap:anywhere}
+.wa-link-preview small{font-size:9px;letter-spacing:.12em;font-weight:800;color:var(--muted,#777)}
+.wa-link-preview span{font-size:11px;color:var(--text,#333)}
+.wa-composer .actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
+@media(max-width:560px){.wa-composer .actions{display:grid;grid-template-columns:1fr 1fr}.wa-composer .actions [data-wa-send]{grid-column:1/-1}}
