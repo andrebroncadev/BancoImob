@@ -160,6 +160,15 @@ function cards(list){
   return '<article class="home-card"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+safe(titleLine)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+ownerLine+'<div class="card-foot"><div class="card-actions"><button data-copy-public-link="'+p.id+'">Copiar link</button>'+ (isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<button data-open-public="'+p.id+'">Abrir anúncio</button><button data-send-whatsapp="'+p.id+'">Enviar no WhatsApp</button><button data-open-calendar="'+p.id+'">Calendário'+(state.reservations.some(r=>r.imovel_id===p.id&&r.data_fim>=new Date().toISOString().slice(0,10)&&['bloqueado','reservado','confirmado'].includes(r.status))?' · '+state.reservations.filter(r=>r.imovel_id===p.id&&r.data_fim>=new Date().toISOString().slice(0,10)&&['bloqueado','reservado','confirmado'].includes(r.status)).length:'')+'</button><button data-generate-contract="'+p.id+'">Gerar contrato</button>'+ (isAdmin()?'<button class="danger-text" data-delete-home="'+p.id+'">Excluir</button>':'')+'</div></div></div></article>';
  }).join('')+'</div>';
 }
+async function readContractHandoffResponse(response){
+ const raw=await response.text();let data=null;
+ try{data=raw?JSON.parse(raw):{}}catch{
+  const excerpt=raw.replace(/\s+/g,' ').slice(0,220);
+  throw new Error('A API do BancoImob respondeu em formato inesperado (HTTP '+response.status+'). '+(excerpt||'Resposta vazia.'));
+ }
+ if(!response.ok)throw new Error(data?.error||data?.message||'A API do BancoImob retornou HTTP '+response.status+'.');
+ return data;
+}
 async function startContractHandoff(imovelId,button){
  const popup=window.open('about:blank','_blank');
  if(!popup){say('Permita abrir uma nova janela para gerar o contrato.',true);return}
@@ -169,7 +178,7 @@ async function startContractHandoff(imovelId,button){
   const accessToken=session.data.session?.access_token;
   if(!accessToken)throw new Error('Sua sessão expirou. Entre novamente no BancoImob.');
   const response=await fetch('/api/contract-handoff',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+accessToken},body:JSON.stringify({action:'create',imovelId})});
-  const result=await response.json();
+  const result=await readContractHandoffResponse(response);
   if(!response.ok)throw new Error(result.error||'Não foi possível preparar o contrato.');
   popup.opener=null;
   popup.location.href='https://contrato-generator-bronca.vercel.app/locacao-temporada.html?handoff='+encodeURIComponent(result.token);
