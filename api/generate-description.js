@@ -1,0 +1,73 @@
+const MAX_BODY = 24000;
+const clean = value => String(value ?? '').trim().slice(0, 4000);
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
+  const supabaseUrl = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').replace(/\/$/, '');
+  const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '';
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  if (!supabaseUrl || !supabaseKey) return res.status(503).json({ error: 'A autenticação do serviço não está configurada.' });
+  if (!geminiKey) return res.status(503).json({ error: 'Configure GEMINI_API_KEY nas variáveis de ambiente da Vercel.' });
+
+  const authorization = String(req.headers.authorization || '');
+  if (!/^Bearer\s+\S+/i.test(authorization)) return res.status(401).json({ error: 'Entre novamente no BancoImob para usar a IA.' });
+  try {
+    const authResponse = await fetch(supabaseUrl + '/auth/v1/user', {
+      headers: { apikey: supabaseKey, Authorization: authorization }
+    });
+    if (!authResponse.ok) return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' });
+    const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
+    if (raw.length > MAX_BODY) return res.status(413).json({ error: 'Os dados enviados ultrapassam o limite permitido.' });
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    const p = body.property && typeof body.property === 'object' ? body.property : {};
+    const facts = {
+      nome: clean(p.titulo), bairro: clean(p.bairro), tipo: clean(p.tipo_imovel),
+      hospedes: clean(p.capacidade), dormitorios: clean(p.dormitorios), suites: clean(p.suites),
+      banheiros: clean(p.banheiros), vagas: clean(p.vagas), area_util_m2: clean(p.area_m2),
+      distancia_mar_m: clean(p.distancia_praia), camas: clean(p.camas),
+      comodidades: Array.isArray(p.comodidades) ? p.comodidades.map(clean).filter(Boolean).slice(0, 40) : [],
+      checkin: clean(p.checkin), checkout: clean(p.checkout), regras: clean(p.regras),
+      observacoes: clean(p.observacoes),
+      caracteristicas: Object.entries(p).filter(([k,v]) => /^(ar_condicionado|wifi|pet_friendly|piscina_privativa|cozinha_equipada|maquina_lavar|sala_jogos|berco_infantil|varanda|vista_mar)$/.test(k) && v === true).map(([k]) => k)
+    };
+    if (!facts.nome && !facts.bairro && !facts.comodidades.length && !facts.dormitorios && !facts.observacoes) {
+      return res.status(400).json({ error: 'Preencha algumas características antes de gerar a descrição.' });
+    }
+    const prompt = [
+      'Escreva uma descrição comercial em português brasileiro para um anúncio de locação por temporada.',
+      'Use exclusivamente os fatos do JSON. Não invente, não deduza e não prometa nada que não esteja informado.',
+      'Não invente localização exata, distância, vista, equipamentos, serviços, regras ou capacidade.',
+      'Não use superlativos vazios, emojis, preço, disponibilidade ou dados de contato.',
+      'Se um dado estiver ausente, simplesmente não o mencione. Não fale que está ausente.',
+      'Organize em parágrafos curtos, com tom profissional, acolhedor e objetivo. Valorize comodidades confirmadas.',
+      'Retorne somente o texto final da descrição, sem título, aspas ou markdown.',
+      'Dados confirmados do imóvel:',
+      JSON.stringify(facts)
+    ].join('\n\n');
+    const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+    const aiResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.35, maxOutputTokens: 900 }
+      }),
+      signal: AbortSignal.timeout(30000)
+    });
+    const result = await aiResponse.json().catch(() => ({}));
+    if (!aiResponse.ok) {
+      console.error('[BancoImob Gemini]', aiResponse.status, result?.error?.status || result?.error?.message || 'API error');
+      return res.status(aiResponse.status === 429 ? 429 : 502).json({
+        error: aiResponse.status === 429 ? 'Limite gratuito da IA atingido. Tente novamente mais tarde.' : 'O Gemini não conseguiu gerar a descrição. Confira a chave e o modelo configurados.'
+      });
+    }
+    const description = (result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
+    if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
+    return res.status(200).json({ description: description.slice(0, 6000), model });
+  } catch (error) {
+    console.error('[BancoImob description]', error?.message || error);
+    return res.status(502).json({ error: 'Não foi possível conectar ao serviço de IA agora.' });
+  }
+}
