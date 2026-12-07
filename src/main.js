@@ -231,7 +231,8 @@ async function readContractHandoffResponse(response){
  if(!response.ok)throw new Error(data?.error||data?.message||'A API do BancoImob retornou HTTP '+response.status+'.');
  return data;
 }
-async function startContractHandoff(imovelId,button){
+async /* CONTRATO: abre uma referência temporária e autenticada do imóvel; não transfere dados pessoais do contrato. */
+function startContractHandoff(imovelId,button){
  const popup=window.open('about:blank','_blank');
  if(!popup){say('Permita abrir uma nova janela para gerar o contrato.',true);return}
  if(button){button.disabled=true;button.textContent='Preparando…'}
@@ -267,6 +268,7 @@ function openWhatsAppComposer(imovelId,button){
  send.onclick=()=>{const message=textarea.value.trim();if(!message){say('Escreva uma mensagem antes de abrir o WhatsApp.',true);textarea.focus();return}saveDraft();const finalMessage=message.includes(link)?message:message+'\n\n'+link;window.open('https://wa.me/?text='+encodeURIComponent(finalMessage),'_blank','noopener')};
  textarea.focus();
 }
+/* TARIFAS: cadastro e edição sem alterar registros legados não classificados. */
 function openPriceManager(imovelId){
  const p=state.homes.find(x=>x.id===imovelId);if(!p||!isAdmin())return;
  const overlay=document.createElement('div');overlay.className='backdrop';
@@ -287,6 +289,7 @@ function openPriceManager(imovelId){
  overlay.innerHTML='<section class="modal price-manager-modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">PREÇOS E TEMPORADAS</small><h2>'+safe(p.titulo)+'</h2><p class="field-help">Gestão de valores do imóvel</p></div><button type="button" data-price-close aria-label="Fechar">×</button></div><div class="price-manager-body"></div></section>';
  document.body.append(overlay);overlay.querySelector('[data-price-close]').onclick=()=>overlay.remove();overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};render();
 }
+/* CALENDÁRIO ADMINISTRATIVO: mantém reservas e bloqueios existentes. */
 function openReservationCalendar(imovelId){
  const p=state.homes.find(home=>home.id===imovelId);if(!p)return;
  let month=new Date();month.setDate(1);
@@ -390,6 +393,7 @@ document.querySelectorAll('#apply-search,#apply-search-panel').forEach(button=>b
 }
 if(videoEmbedUrl(importedVideo)){const videoInsert=await db.from('mare_fotos_imovel').insert({user_id:state.user.id,imovel_id:homeId,url:importedVideo,legenda:'VIDEO',ordem:1,capa:false});if(videoInsert.error)warnings.push('O vídeo não pôde ser vinculado: '+videoInsert.error.message)}
 const imported=await db.from('mare_importacoes').insert({user_id:state.user.id,origem_tipo:importedUrl?'url':'texto',url_origem:importedUrl||null,texto_original:text,status:'concluida'});if(imported.error)warnings.push('O imóvel foi salvo, mas o histórico da importação não foi registrado: '+imported.error.message);state.page='imoveis';await load();say(warnings.length?'Imóvel salvo, com avisos: '+warnings.join(' · '):'Imóvel salvo com sucesso.');}catch(error){say(error?.message||'Não foi possível salvar a importação. Tente novamente.',true);if(saveButton){saveButton.disabled=false;saveButton.textContent='Salvar imóvel'}}};};}
+/* FORMULÁRIO DO IMÓVEL: guarda dados de anúncio, características e mídia. */
 function homeModal(p=null){
 const ov=document.createElement('div');ov.className='backdrop';
 let photoItems=state.photos.filter(f=>f.imovel_id===p?.id).map(f=>({kind:'saved',...f}));
