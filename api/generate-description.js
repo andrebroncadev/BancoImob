@@ -65,7 +65,7 @@ export default async function handler(req, res) {
       const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens: 900 } }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 900 } }),
         signal: AbortSignal.timeout(22000)
       });
       const result = await response.json().catch(() => ({}));
@@ -89,7 +89,7 @@ export default async function handler(req, res) {
     const usedModel = attempt.model;
     const description = (result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
     if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
-    return res.status(200).json(mode === 'whatsapp' ? { message: description.slice(0, 1800), model } : { description: description.slice(0, 6000), model });
+    return res.status(200).json(mode === 'whatsapp' ? { message: description.slice(0, 1800), model: usedModel } : { description: description.slice(0, 6000), model: usedModel });
   } catch (error) {
     const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
     console.error('[BancoImob description]', timedOut ? 'Gemini request timed out' : (error?.message || error));
