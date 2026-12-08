@@ -426,14 +426,6 @@ export default async function handler(req, res) {
     const isCasaTemporada = /(^|\.)casatemporada\.com$/i.test(current.hostname);
     const casaGallery = isCasaTemporada && html ? await casaTemporadaExtraImages(html, current) : [];
     const images = casaGallery.length ? casaGallery : (html ? collectAllImages(html, current) : readerImages(readerText, current));
-    const videoRaw = meta(html, 'og:video:secure_url', 'og:video', 'og:video:url', 'twitter:player:stream');
-    let video = '';
-    if (videoRaw) {
-      try {
-        const candidate = new URL(videoRaw, current);
-        if (candidate.protocol === 'https:') video = candidate.toString();
-      } catch {}
-    }
     // Remove interface chrome before extracting text so the importer receives listing details, not page controls.
     let cleanedHtml = html
       .replace(/<(script|style|noscript|svg|iframe|template)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
@@ -465,7 +457,6 @@ export default async function handler(req, res) {
       description,
       image: images[0] || '',
       images,
-      video,
       contactPhone,
       text
     });
