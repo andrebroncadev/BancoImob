@@ -82,15 +82,27 @@ export default async function handler(req, res) {
       console.warn('[BancoImob Gemini] primary model timed out; trying fallback', fallbackModel);
       attempt = await requestModel(fallbackModel);
     }
-    if (!attempt.response.ok && [404, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
+    if (!attempt.response.ok && [404, 429, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
       console.warn('[BancoImob Gemini] primary model returned', attempt.response.status, '; trying fallback', fallbackModel);
       attempt = await requestModel(fallbackModel);
     }
     const aiResponse = attempt.response;
     const result = attempt.result;
     const usedModel = attempt.model;
+    // Erro do provedor não pode ser mascarado como "descrição vazia": sem
+    // candidates não há o que ler — devolve o motivo real (chave, cota, modelo).
+    if (!aiResponse.ok) {
+      const providerMessage = result?.error?.message || result?.error?.status || ('HTTP ' + aiResponse.status);
+      return res.status(502).json({ error: 'O Gemini recusou a chamada (' + aiResponse.status + '): ' + providerMessage });
+    }
+    const blockReason = result.promptFeedback?.blockReason;
+    const finishReason = result.candidates?.[0]?.finishReason;
     const description = (result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
-    if (!description) return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
+    if (!description) {
+      if (blockReason) return res.status(502).json({ error: 'O Gemini bloqueou a geração pelo filtro de segurança (' + blockReason + '). Ajuste o texto e tente novamente.' });
+      if (finishReason && finishReason !== 'STOP') return res.status(502).json({ error: 'O Gemini interrompeu a geração (' + finishReason + '). Tente novamente.' });
+      return res.status(502).json({ error: 'O Gemini retornou uma descrição vazia. Tente novamente.' });
+    }
     return res.status(200).json(mode === 'whatsapp' ? { message: description.slice(0, 1800), model: usedModel } : { description: description.slice(0, 6000), model: usedModel });
   } catch (error) {
     const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
