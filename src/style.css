@@ -541,9 +541,6 @@ html[data-theme="dark"] .card-status.status-disponivel{color:#7cc79b}
 .imoveis-heading h1{font-size:26px;margin:4px 0}
 .status-hint{margin:6px 0 0;font-size:12px;color:var(--theme-muted,#6f7075)}
 .status-filter button:disabled{opacity:.45;cursor:not-allowed}
-.search-suggestions{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
-.search-suggestions button{border:1px solid var(--theme-line,#e4e4e0);border-radius:999px;background:var(--theme-surface,#fff);padding:7px 12px;font-size:12px;color:var(--theme-text,#28292d);cursor:pointer}
-.search-suggestions button:hover{background:var(--theme-surface-2,#f2f2f0)}
 .distance-chips{grid-column:1/-1;display:grid;gap:8px}
 .distance-chips>span{font-size:12px;font-weight:650;color:var(--muted,#73777d)}
 .distance-chips>div{display:flex;gap:8px;flex-wrap:wrap}
