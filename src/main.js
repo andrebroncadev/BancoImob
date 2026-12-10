@@ -23,7 +23,7 @@ const brlFormat = value => Number(value||0).toLocaleString('pt-BR',{style:'curre
 const brlInputText = value => value===''||value===null||value===undefined?'':brlFormat(value);
 const safe = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeHttpUrl = raw => {try{const u=new URL(String(raw||'').trim());return ['http:','https:'].includes(u.protocol)?u.href:''}catch{return ''}};
-const PUBLIC_PREVIEW_VERSION = '20261120-1';
+const PUBLIC_PREVIEW_VERSION = '20261210-1';
 const publicListingUrl = id => location.origin + '/imovel/' + encodeURIComponent(String(id || '')) + '?v=' + PUBLIC_PREVIEW_VERSION;
 function videoEmbedUrl(raw){
  try{const u=new URL(String(raw||'').trim());if(!['https:','http:'].includes(u.protocol))return '';const host=u.hostname.toLowerCase().replace(/^www\./,'');
