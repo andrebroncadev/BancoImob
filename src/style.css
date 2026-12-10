@@ -616,3 +616,5 @@ html[data-theme="dark"] .card-price-quote strong{color:var(--theme-text)}
 html[data-theme="dark"] .card-price-quote small{color:var(--theme-muted)}
 html[data-theme="dark"] .filter-price-note{background:var(--theme-surface-2);color:var(--theme-muted)}
 html[data-theme="dark"] .reservation-day.busy{background:#4a2b28;color:#f2b8b2}
+
+.sync-line{margin-top:8px;font-size:12px;color:var(--theme-muted,#6f7075)}
