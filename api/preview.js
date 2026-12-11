@@ -37,6 +37,13 @@ async function getListing(id) {
   return Array.isArray(payload) ? (payload[0] || null) : payload;
 }
 
+// Legenda real da foto, quando existe. Nunca inventa rótulo: sem legenda, é só "Foto N".
+function photoCaption(photo, index) {
+  const raw = String(photo?.legenda || '').trim();
+  if (raw && !/^video(?::|$)/i.test(raw)) return raw.slice(0, 80);
+  return 'Foto ' + (index + 1);
+}
+
 function pageHtml({ id, listing, canonical, version }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
@@ -44,23 +51,36 @@ function pageHtml({ id, listing, canonical, version }) {
     .filter(isPublicImage)
     .sort((a, b) => Number(a.ordem ?? 999999) - Number(b.ordem ?? 999999));
   const cover = photos.find(photo => photo.capa) || photos[0] || null;
-  const gallery = cover
-    ? [cover, ...photos.filter(photo => photo.url !== cover.url)]
-    : photos;
+  const ordered = cover ? [cover, ...photos.filter(photo => photo.url !== cover.url)] : photos;
+  const rest = ordered.slice(1);
   const location = [listing?.bairro, listing?.cidade].filter(Boolean).join(' · ');
+  const d = (listing?.detalhes && typeof listing.detalhes === 'object') ? listing.detalhes : {};
   const facts = [
     listing?.dormitorios != null ? [listing.dormitorios, 'dormitórios'].join(' ') : '',
     listing?.suites ? [listing.suites, 'suítes'].join(' ') : '',
+    d.banheiros ? [d.banheiros, 'banheiros'].join(' ') : '',
     listing?.capacidade ? 'Acomoda ' + listing.capacidade + ' hóspedes' : '',
+    d.area_m2 ? d.area_m2 + ' m²' : '',
+    d.vagas ? [d.vagas, 'vagas'].join(' ') : '',
     listing?.distancia_praia === 0 ? 'Pé na areia' :
-      listing?.distancia_praia != null ? listing.distancia_praia + ' m da praia' : ''
+      listing?.distancia_praia != null ? listing.distancia_praia + ' m da praia' : '',
+    d.tipo_imovel ? d.tipo_imovel : '',
+    d.checkin ? 'Check-in ' + d.checkin : '',
+    d.checkout ? 'Check-out ' + d.checkout : ''
   ].filter(Boolean);
+  const detailFlags = [
+    [d.ar_condicionado, 'Ar-condicionado'], [d.wifi, 'Wi-Fi'], [d.pet_friendly, 'Pet friendly'],
+    [d.piscina_privativa, 'Piscina privativa'], [d.cozinha_equipada, 'Cozinha equipada'],
+    [d.maquina_lavar, 'Máquina de lavar'], [d.sala_jogos, 'Sala de jogos'],
+    [d.berco_infantil, 'Berço infantil'], [d.varanda, 'Varanda'], [d.vista_mar, 'Vista para o mar']
+  ].filter(([on]) => on).map(([, label]) => label);
   const amenities = [...new Set([
     ...(Array.isArray(listing?.comodidades) ? listing.comodidades : []),
     listing?.piscina ? 'Piscina' : '',
     listing?.churrasqueira ? 'Churrasqueira' : '',
     listing?.area_gourmet ? 'Área gourmet' : '',
-    listing?.servico_praia ? 'Serviço de praia' : ''
+    listing?.servico_praia ? 'Serviço de praia' : '',
+    ...detailFlags
   ].filter(Boolean).map(value => String(value).trim()).filter(Boolean))];
   const description = String(listing?.descricao || '').trim();
   const summary = [
@@ -81,21 +101,29 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
 <meta name="twitter:image" content="${escapeHtml(socialImage)}">` : '';
 
   const hero = cover
-    ? '<img class="hero-image" src="' + escapeHtml(cover.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high">'
+    ? '<img class="hero-image" src="' + escapeHtml(cover.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async">'
     : '<div class="hero-placeholder">Fotos em breve</div>';
-  const galleryHtml = gallery.length > 1
-    ? '<section class="section"><h2>Fotos do imóvel</h2><div class="gallery">' +
-      gallery.slice(1).map((photo, index) =>
-        '<figure><img src="' + escapeHtml(photo.url) + '" alt="' + escapeHtml(photo.legenda || ('Foto ' + (index + 2))) + '" loading="lazy"></figure>'
-      ).join('') + '</div></section>'
+  const figureHtml = (photo, index) => {
+    const caption = photoCaption(photo, index);
+    const hasCaption = caption !== 'Foto ' + (index + 1);
+    return '<figure data-lb="' + index + '"><img src="' + escapeHtml(photo.url) + '" alt="' + escapeHtml(caption) + '" loading="lazy" decoding="async">' +
+      (hasCaption ? '<figcaption>' + escapeHtml(caption) + '</figcaption>' : '') + '</figure>';
+  };
+  const galleryHtml = rest.length
+    ? '<section class="section"><div class="section-head"><span class="kicker">Ambientes e espaços</span><h2>Fotos do imóvel</h2></div>' +
+      '<div class="mosaic">' + rest.map(figureHtml).join('') + '</div>' +
+      '<div class="strip">' + rest.map(figureHtml).join('') + '</div></section>'
     : '';
   const factsHtml = facts.map(fact => '<span class="fact">' + escapeHtml(fact) + '</span>').join('');
   const amenitiesHtml = amenities.length
-    ? '<section class="section"><h2>Comodidades</h2><div class="tags">' + amenities.map(item => '<span>' + escapeHtml(item) + '</span>').join('') + '</div></section>'
+    ? '<section class="section"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map(item => '<span>' + escapeHtml(item) + '</span>').join('') + '</div></section>'
     : '';
   const descriptionHtml = description
-    ? '<section class="section"><h2>Sobre o imóvel</h2><p class="description">' + escapeHtml(description).replace(/\r?\n/g, '<br>') + '</p></section>'
+    ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
+      description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\n/g, '<br>') + '</p>').join('') +
+      '</div></section>'
     : '';
+  const lightboxData = JSON.stringify(ordered.map((photo, index) => ({ url: photo.url, caption: photoCaption(photo, index) }))).replace(/</g, '\\u003c');
 
   return `<!doctype html>
 <html lang="pt-BR">
@@ -117,20 +145,97 @@ ${imageTags}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escapeHtml(title)}">
 <meta name="twitter:description" content="${escapeHtml(summary)}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;font-family:Arial,Helvetica,sans-serif;color:#252a32;background:#f6f4ef;--navy:#17345b;--gold:#b49350;--line:#e7e1d6}
-*{box-sizing:border-box}body{margin:0;min-width:320px}.site-header{height:68px;display:flex;align-items:center;justify-content:space-between;padding:0 max(18px,calc((100vw - 1120px)/2));background:#fffefa;border-bottom:1px solid var(--line)}.brand{font-size:19px;font-weight:800;color:var(--navy);text-decoration:none}.header-note{font-size:11px;color:#777}.container{width:min(1120px,calc(100% - 32px));margin:26px auto 52px}.hero{position:relative;min-height:370px;border-radius:20px;overflow:hidden;background:#d8d6d0;display:flex;align-items:flex-end;color:white;isolation:isolate}.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(8,19,34,.82),rgba(8,19,34,.08) 78%);z-index:-1}.hero-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}.hero-placeholder{display:grid;place-items:center;width:100%;min-height:370px;background:#273d5b;color:white}.hero-copy{padding:clamp(22px,5vw,48px);max-width:840px}.kicker{font-size:10px;font-weight:800;letter-spacing:2px;text-transform:uppercase;color:#ead7a9}.hero h1{font-size:clamp(29px,5vw,49px);line-height:1.08;letter-spacing:-1px;margin:12px 0}.location{font-size:14px;margin:0;color:#f5f3ee}.facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}.fact{font-size:12px;font-weight:650;padding:9px 12px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}.section{margin-top:30px}.section h2{font-size:20px;color:var(--navy);margin:0 0 13px}.gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.gallery figure{margin:0;border-radius:13px;overflow:hidden;background:#e9e5dc;min-height:170px}.gallery img{display:block;width:100%;height:220px;object-fit:cover}.tags{display:flex;flex-wrap:wrap;gap:8px}.tags span{padding:8px 12px;border:1px solid #e5dcc9;background:#fbf8f0;color:#6f5a32;border-radius:30px;font-size:12px}.description{margin:0;padding:20px;background:#fffefa;border:1px solid var(--line);border-radius:14px;color:#50555c;font-size:14px;line-height:1.8;overflow-wrap:anywhere}.contact{display:inline-flex;align-items:center;justify-content:center;margin-top:30px;padding:14px 22px;border-radius:10px;background:var(--navy);color:white;text-decoration:none;font-weight:700}.footer{padding:22px 0;border-top:1px solid var(--line);margin-top:38px;color:#777;font-size:11px}@media(max-width:700px){.container{margin-top:15px}.hero{min-height:320px;border-radius:15px}.hero-placeholder{min-height:320px}.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery img{height:170px}.section{margin-top:24px}}@media(max-width:430px){.gallery{grid-template-columns:1fr}.gallery img{height:220px}.header-note{font-size:9px}}
+:root{color-scheme:light;font-family:Arial,Helvetica,sans-serif;color:#22303f;background:#faf7f1;--navy:#17345b;--gold:#a98d4f;--gold-deep:#8a7440;--muted:#6f7377;--line:#e8e2d5}
+*{box-sizing:border-box}body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
+.site-header{height:66px;display:flex;align-items:center;justify-content:space-between;padding:0 max(18px,calc((100vw - 1120px)/2));background:#fffefa;border-bottom:1px solid var(--line)}
+.brand{font-size:19px;font-weight:800;color:var(--navy);text-decoration:none}
+.header-note{font-size:11px;color:#777}
+.container{width:min(1120px,calc(100% - 32px));margin:26px auto 52px}
+.hero{position:relative;min-height:540px;border-radius:18px;overflow:hidden;background:#d8d6d0;display:flex;align-items:flex-end;color:white;isolation:isolate;cursor:pointer}
+.hero:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(8,19,34,.78),rgba(8,19,34,.08) 62%),linear-gradient(90deg,rgba(8,19,34,.22),transparent 60%);z-index:1}
+.hero-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.hero-placeholder{display:grid;place-items:center;width:100%;min-height:540px;background:#273d5b;color:white}
+.hero-copy{position:relative;z-index:2;padding:clamp(24px,5vw,50px);max-width:840px}
+.kicker{font-size:10px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;color:#e8d6aa}
+.hero h1{font-family:'Lora',Georgia,'Times New Roman',serif;font-weight:600;font-size:clamp(34px,5.4vw,56px);line-height:1.08;letter-spacing:-.5px;margin:14px 0 10px;text-wrap:balance}
+.location{font-size:15px;margin:0;color:#f5f3ee}
+.facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
+.fact{font-size:12px;font-weight:600;padding:9px 13px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}
+.photo-count{position:absolute;z-index:3;right:18px;bottom:18px;display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border:1px solid #ffffff55;background:rgba(10,20,34,.55);color:#fff;border-radius:30px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.section{margin-top:44px}
+.section-head{margin-bottom:18px}
+.section-head .kicker{color:var(--gold-deep)}
+.section h2{font-family:'Lora',Georgia,'Times New Roman',serif;font-weight:600;font-size:28px;color:var(--navy);margin:6px 0 0;letter-spacing:-.3px}
+.mosaic{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.mosaic figure{margin:0;overflow:hidden;border-radius:12px;background:#e9e5dc;cursor:pointer;position:relative}
+.mosaic figure:first-child{grid-column:span 2;grid-row:span 2}
+.mosaic img{display:block;width:100%;height:100%;aspect-ratio:4/3;object-fit:cover}
+.mosaic figure:first-child img{aspect-ratio:auto}
+.mosaic figcaption,.strip figcaption{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 9px;background:linear-gradient(0deg,rgba(8,19,34,.72),transparent);color:#fff;font-size:11px}
+.strip{display:none}
+.tags{display:flex;flex-wrap:wrap;gap:8px}
+.tags span{padding:9px 14px;border:1px solid #e5dcc9;background:#fbf8f0;color:#6f5a32;border-radius:30px;font-size:12px}
+.description{margin:0;padding:clamp(22px,4vw,36px);background:#fffefa;border:1px solid var(--line);border-radius:14px}
+.description p{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:18px;line-height:1.95;color:#33383e;max-width:62ch;margin:0 0 1.1em}
+.description p:last-child{margin-bottom:0}
+.footer{padding:24px 0;border-top:1px solid var(--line);margin-top:52px;color:#777;font-size:11px}
+.lightbox{position:fixed;inset:0;z-index:100;background:rgba(9,15,23,.94);display:none;align-items:center;justify-content:center;flex-direction:column}
+.lightbox.open{display:flex}
+.lightbox img{max-width:min(94vw,1100px);max-height:78vh;object-fit:contain;border-radius:8px;background:#111}
+.lightbox-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;width:min(94vw,1100px);margin-top:14px;color:#e8e6e1;font-size:13px}
+.lightbox-bar button{background:transparent;border:1px solid #ffffff44;color:#fff;border-radius:30px;padding:9px 16px;font-size:13px;cursor:pointer;font-family:inherit}
+.lightbox-close{position:absolute;top:16px;right:16px;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:transparent;color:#fff;font-size:20px;cursor:pointer;line-height:1}
+@media(max-width:700px){
+.container{margin-top:15px}
+.hero{min-height:430px;border-radius:14px}
+.hero-placeholder{min-height:430px}
+.mosaic{display:none}
+.strip{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:6px;scrollbar-width:none}
+.strip::-webkit-scrollbar{display:none}
+.strip figure{margin:0;flex:0 0 78%;scroll-snap-align:start;overflow:hidden;border-radius:12px;background:#e9e5dc;position:relative;cursor:pointer}
+.strip img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.section{margin-top:34px}
+.description p{font-size:17px}
+.photo-count{right:12px;bottom:12px}
+.header-note{font-size:9px}
+}
 </style>
 </head>
 <body>
 <header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>
 <main class="container">
-<section class="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
-${amenitiesHtml}
+<section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div>${ordered.length > 1 ? '<button type="button" class="photo-count" id="photo-count">▦ ' + ordered.length + ' fotos</button>' : ''}</section>
 ${galleryHtml}
+${amenitiesHtml}
 ${descriptionHtml}
 <footer class="footer">BancoImob · Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</footer>
 </main>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Fotos do imóvel" aria-hidden="true">
+<button class="lightbox-close" id="lightbox-close" aria-label="Fechar">×</button>
+<img id="lightbox-img" src="" alt="">
+<div class="lightbox-bar"><button id="lightbox-prev" type="button">‹ Anterior</button><span id="lightbox-caption"></span><button id="lightbox-next" type="button">Próxima ›</button></div>
+</div>
+<script>
+(function(){
+var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;
+function show(n){if(!LB.length)return;i=(n+LB.length)%LB.length;img.src=LB[i].url;img.alt=LB[i].caption;cap.textContent=LB[i].caption+' · '+(i+1)+' / '+LB.length;box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
+function hide(){box.classList.remove('open');box.setAttribute('aria-hidden','true');document.body.style.overflow='';}
+document.getElementById('hero').addEventListener('click',function(){show(0);});
+var pc=document.getElementById('photo-count');if(pc)pc.addEventListener('click',function(e){e.stopPropagation();show(0);});
+document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){show(Number(f.dataset.lb));});});
+document.getElementById('lightbox-close').addEventListener('click',hide);
+box.addEventListener('click',function(e){if(e.target===box)hide();});
+document.getElementById('lightbox-prev').addEventListener('click',function(e){e.stopPropagation();show(i-1);});
+document.getElementById('lightbox-next').addEventListener('click',function(e){e.stopPropagation();show(i+1);});
+box.addEventListener('touchstart',function(e){sx=e.touches[0].clientX;},{passive:true});
+box.addEventListener('touchend',function(e){if(sx==null)return;var dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>40)show(i+(dx<0?1:-1));sx=null;},{passive:true});
+document.addEventListener('keydown',function(e){if(!box.classList.contains('open'))return;if(e.key==='Escape')hide();if(e.key==='ArrowLeft')show(i-1);if(e.key==='ArrowRight')show(i+1);});
+})();
+</script>
 </body>
 </html>`;
 }
