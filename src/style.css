@@ -750,7 +750,7 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 
 /* Índice alfabético Android — seletores de Preços e datas. */
 .cal-home-list-indexed{scroll-behavior:smooth;overscroll-behavior:contain}
-.cal-alpha-rail{position:fixed;right:max(3px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;width:36px;max-height:min(76vh,620px);padding:5px 2px;border-radius:18px;background:color-mix(in srgb,var(--theme-surface,#fff) 90%,transparent);backdrop-filter:blur(9px);touch-action:none;user-select:none}
+.cal-alpha-rail{position:fixed;right:max(3px,env(safe-area-inset-right));top:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:none;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;width:36px;max-height:none;padding:5px 2px;border-radius:18px;background:color-mix(in srgb,var(--theme-surface,#fff) 90%,transparent);backdrop-filter:blur(9px);touch-action:none;user-select:none}
 .cal-alpha-letters{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-height:0;width:100%}
 .cal-alpha-letters button{display:grid;place-items:center;flex:1 1 0;min-height:18px;width:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--theme-muted,#858585);font:700 10px/1 system-ui,sans-serif;cursor:pointer}
 .cal-alpha-letters button.is-empty{opacity:.45}
@@ -767,10 +767,11 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .cal-home-picker:has(.cal-alpha-rail.is-collapsed){padding-right:56px}
 .cal-home-picker{position:relative;padding-right:42px}
 .cal-home-picker .cal-home-list{max-height:min(65vh,620px);overflow-y:auto;overscroll-behavior:contain}
-@media(max-width:600px){.cal-alpha-rail{right:max(1px,env(safe-area-inset-right));width:38px;max-height:78vh;padding:7px 2px}.cal-alpha-rail.is-collapsed{width:48px;height:48px;bottom:230px}.cal-alpha-letters button{width:34px;min-height:20px;font-size:11px}.cal-select-panel{padding-right:38px}.cal-home-picker{padding-right:40px}.view-switch{display:none}}
+@media(max-width:600px){.cal-alpha-rail{right:max(1px,env(safe-area-inset-right));width:38px;max-height:none;padding:7px 2px}.cal-alpha-rail.is-collapsed{width:48px;height:48px;bottom:230px}.cal-alpha-letters button{width:34px;min-height:20px;font-size:11px}.cal-select-panel{padding-right:38px}.cal-home-picker{padding-right:40px}.view-switch{display:none}}
 
 /* O índice da página Imóveis respeita os botões flutuantes inferiores. */
-.cal-alpha-rail[data-alpha-rail="homes"]{top:10vh;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:none;max-height:none}
+.cal-alpha-rail[data-alpha-rail="homes"]{top:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:none;max-height:none}
 .cal-alpha-rail[data-alpha-rail="homes"] .cal-alpha-letters button{min-height:14px}
 .cal-alpha-rail.is-collapsed[data-alpha-rail="homes"]{top:auto;bottom:230px;transform:none;max-height:48px}
-@media(max-width:600px){.cal-alpha-rail[data-alpha-rail="homes"]{top:8vh;bottom:calc(150px + env(safe-area-inset-bottom,0px));width:38px}.cal-alpha-rail[data-alpha-rail="homes"] .cal-alpha-letters button{min-height:14px;font-size:10px}}
+@media(max-width:600px){.cal-alpha-rail[data-alpha-rail="homes"]{top:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));width:38px}.cal-alpha-rail[data-alpha-rail="homes"] .cal-alpha-letters button{min-height:14px;font-size:10px}}
+.cal-alpha-rail:not(.is-collapsed) .cal-alpha-letters button{min-height:0}
