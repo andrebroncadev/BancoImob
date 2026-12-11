@@ -733,3 +733,17 @@ html[data-theme="dark"] .card-actions .original-listing-link{background:var(--th
 .owner-row small{color:var(--theme-muted)}
 html[data-theme="dark"] .owner-row{background:var(--theme-surface);border-color:var(--theme-line)}
 html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
+
+/* Índice alfabético Android — seletores de Preços e datas. */
+.cal-home-list-indexed{scroll-behavior:smooth;overscroll-behavior:contain}
+.cal-alpha-rail{position:fixed;right:max(3px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;width:36px;max-height:min(76vh,620px);padding:5px 2px;border-radius:18px;background:color-mix(in srgb,var(--theme-surface,#fff) 90%,transparent);backdrop-filter:blur(9px);touch-action:none;user-select:none}
+.cal-alpha-rail button{display:grid;place-items:center;flex:1 1 0;min-height:18px;width:32px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--theme-muted,#858585);font:700 10px/1 system-ui,sans-serif;cursor:pointer}
+.cal-alpha-rail button:disabled{opacity:.16;cursor:default}
+.cal-alpha-rail button.is-current{background:var(--theme-navy,#17324f);color:#fff}
+.cal-alpha-rail button.is-active{background:var(--theme-gold,#d4ad59);color:#17202a;transform:scale(1.18)}
+.cal-alpha-preview{position:fixed;left:50%;top:50%;z-index:120;display:grid;place-items:center;width:86px;height:86px;border-radius:22px;background:var(--theme-navy,#17324f);color:#fff;font:800 42px/1 Manrope,system-ui,sans-serif;opacity:0;pointer-events:none;transform:translate(-50%,-50%) scale(.8);transition:opacity .12s,transform .12s}
+.cal-alpha-preview.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.cal-select-panel{position:relative;padding-right:40px}
+.cal-home-picker{position:relative;padding-right:42px}
+.cal-home-picker .cal-home-list{max-height:min(65vh,620px);overflow-y:auto;overscroll-behavior:contain}
+@media(max-width:600px){.cal-alpha-rail{right:max(1px,env(safe-area-inset-right));width:38px;max-height:78vh;padding:7px 2px}.cal-alpha-rail button{width:34px;min-height:20px;font-size:11px}.cal-select-panel{padding-right:38px}.cal-home-picker{padding-right:40px}}
