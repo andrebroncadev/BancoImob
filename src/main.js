@@ -222,7 +222,7 @@ function calSelRange(){if(!cal.selStart)return null;return {start:cal.selStart,e
 
 const ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 function homeSortName(home){return String(home.apelido_privado||home.titulo||'').trim()}
-function homeInitial(home){return homeSortName(home).normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').charAt(0).toLocaleUpperCase('pt-BR').replace(/[^A-Z]/,'#')}
+function homeInitial(home){return homeSortName(home).normalize('NFD').replace(/\p{M}/gu,'').charAt(0).toLocaleUpperCase('pt-BR').replace(/[^A-Z]/,'#')}
 function sortHomesAlphabetically(homes){return [...homes].sort((a,b)=>homeSortName(a).localeCompare(homeSortName(b),'pt-BR',{sensitivity:'base',ignorePunctuation:true})||String(a.id).localeCompare(String(b.id)))}
 function alphabetRailHtml(homes,scope){const available=new Set(homes.map(homeInitial));return '<nav class="cal-alpha-rail" data-alpha-rail="'+scope+'" aria-label="Índice alfabético">'+ALPHABET.map(letter=>'<button type="button" data-alpha-letter="'+letter+'" data-alpha-scope="'+scope+'" '+(available.has(letter)?'':'disabled')+'>'+letter+'</button>').join('')+'</nav><div class="cal-alpha-preview" data-alpha-preview="'+scope+'" aria-hidden="true"></div>'}
 function pricesAndDatesPage(){
@@ -553,7 +553,7 @@ function setupAlphabetRails(){
   rail.addEventListener('pointermove',e=>{if(dragging){const l=letterAt(e);if(l)choose(l);e.preventDefault()}});
   const end=()=>{dragging=false;const p=document.querySelector('[data-alpha-preview="'+scope+'"]');if(p)setTimeout(()=>p.classList.remove('show'),350);rail.querySelectorAll('.is-active').forEach(b=>b.classList.remove('is-active'))};
   rail.addEventListener('pointerup',end);rail.addEventListener('pointercancel',end);
-  const update=()=>{const items=[...list.querySelectorAll('button[data-cal-home-pick-inline],button[data-cal-home-pick]')];if(!items.length)return;const top=list.getBoundingClientRect().top;const current=items.reduce((best,x)=>Math.abs(x.getBoundingClientRect().top-top)<Math.abs(best.getBoundingClientRect().top-top)?x:best);const initial=(current.querySelector('b')?.textContent||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').charAt(0).toUpperCase();rail.querySelectorAll('[data-alpha-letter]').forEach(b=>b.classList.toggle('is-current',b.dataset.alphaLetter===initial))};
+  const update=()=>{const items=[...list.querySelectorAll('button[data-cal-home-pick-inline],button[data-cal-home-pick]')];if(!items.length)return;const top=list.getBoundingClientRect().top;const current=items.reduce((best,x)=>Math.abs(x.getBoundingClientRect().top-top)<Math.abs(best.getBoundingClientRect().top-top)?x:best);const initial=(current.querySelector('b')?.textContent||'').normalize('NFD').replace(/\p{M}/gu,'').charAt(0).toUpperCase();rail.querySelectorAll('[data-alpha-letter]').forEach(b=>b.classList.toggle('is-current',b.dataset.alphaLetter===initial))};
   list.addEventListener('scroll',update,{passive:true});window.addEventListener('scroll',update,{passive:true});update();
  });
 }
