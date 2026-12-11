@@ -30,6 +30,50 @@ function cleanOwnerDetails(input) {
   }
   return out;
 }
+/* Chaves do endereço contratual do imóvel (mare_contract_property_details). */
+const PROPERTY_DETAIL_KEYS = ['cep', 'logradouro', 'numero', 'complemento', 'condominio', 'cidade', 'uf'];
+function cleanPropertyDetails(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const k of PROPERTY_DETAIL_KEYS) {
+    let v = String(input[k] ?? '').trim().slice(0, 200);
+    if (k === 'uf') v = v.toUpperCase();
+    if (v) out[k] = v;
+  }
+  return out;
+}
+/* Chaves dos dados bancários da imobiliária (mare_agency_profile, registro único). */
+const AGENCY_DETAIL_KEYS = ['bankCode', 'bankName', 'agency', 'accountType', 'account', 'pix'];
+function cleanAgencyDetails(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const k of AGENCY_DETAIL_KEYS) {
+    const v = String(input[k] ?? '').trim().slice(0, 200);
+    if (v) out[k] = v;
+  }
+  return out;
+}
+/* Grava (ou vincula) o perfil do locador. Vincular não apaga o que já estava
+ * salvo: mescla os dados novos por cima dos antigos. */
+async function saveOwnerProfile(cfg, handoff, owner, linkKey) {
+  let key, name, details;
+  if (linkKey) {
+    const existing = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details&owner_key=eq.' + encodeURIComponent(linkKey) + '&limit=1');
+    if (!existing?.[0]) throw new Error('Proprietário não encontrado no BancoImob.');
+    key = existing[0].owner_key;
+    name = existing[0].owner_name;
+    details = { ...(existing[0].details || {}), ...cleanOwnerDetails(owner) };
+  } else {
+    name = String(owner.name || '').trim();
+    if (!name) throw new Error('Informe o nome do proprietário.');
+    key = ownerKey(name);
+    details = cleanOwnerDetails(owner);
+  }
+  await dbRequest(cfg, 'mare_owner_profiles', 'POST', {
+    owner_key: key, owner_name: name, details, updated_by: handoff.user_id, updated_at: new Date().toISOString()
+  }, 'resolution=merge-duplicates,return=minimal');
+  return { ownerKey: key, ownerName: name, linked: Boolean(linkKey) };
+}
 function config() {
   const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -129,12 +173,20 @@ export default async function handler(req, res) {
         dbRequest(cfg, 'mare_owner_profiles?select=details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
         dbRequest(cfg, 'mare_contract_property_details?select=*&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1')
       ]);
+      /* Dados bancários da imobiliária (registro único). A tabela pode ainda
+       * não existir no banco — nesse caso só não pré-preenche, sem quebrar o load. */
+      let agencyProfile = null;
+      try {
+        const agencyRows = await dbRequest(cfg, 'mare_agency_profile?select=details&limit=1');
+        agencyProfile = agencyRows?.[0]?.details || null;
+      } catch { agencyProfile = null; }
       return respond(res, 200, {
         source: 'BancoImob',
         property: { id: home.id, title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {} },
         ownerName: home.proprietario || handoff.owner_name || '',
         ownerProfile: profiles?.[0]?.details || null,
-        propertyDetails: propertyDetailsRows?.[0] || null
+        propertyDetails: propertyDetailsRows?.[0] || null,
+        agencyProfile
       });
     }
     if (req.method === 'GET' && action === 'owners') {
@@ -146,24 +198,67 @@ export default async function handler(req, res) {
       stage = 'saving owner profile from Contract Generator';
       const owner = req.body?.owner || {};
       const linkKey = String(req.body?.linkOwnerKey || '').trim();
-      let key, name, details;
-      if (linkKey) {
-        const existing = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details&owner_key=eq.' + encodeURIComponent(linkKey) + '&limit=1');
-        if (!existing?.[0]) return respond(res, 404, { error: 'Proprietário não encontrado no BancoImob.' });
-        key = existing[0].owner_key;
-        name = existing[0].owner_name;
-        /* Vincular não apaga o que já estava salvo: mescla os dados novos por cima dos antigos. */
-        details = { ...(existing[0].details || {}), ...cleanOwnerDetails(owner) };
-      } else {
-        name = String(owner.name || '').trim();
-        if (!name) return respond(res, 400, { error: 'Informe o nome do proprietário.' });
-        key = ownerKey(name);
-        details = cleanOwnerDetails(owner);
+      try {
+        const saved = await saveOwnerProfile(cfg, handoff, owner, linkKey);
+        return respond(res, 200, saved);
+      } catch (error) {
+        return respond(res, error.message === 'Proprietário não encontrado no BancoImob.' ? 404 : 400, { error: error.message });
       }
-      await dbRequest(cfg, 'mare_owner_profiles', 'POST', {
-        owner_key: key, owner_name: name, details, updated_by: handoff.user_id, updated_at: new Date().toISOString()
-      }, 'resolution=merge-duplicates,return=minimal');
-      return respond(res, 200, { ownerKey: key, ownerName: name, linked: Boolean(linkKey) });
+    }
+    if (req.method === 'POST' && action === 'save-contract') {
+      /* Salva tudo do contrato atual, EXCETO locatário, valores e datas (que
+       * mudam a cada contrato): locador, endereço contratual do imóvel e
+       * dados bancários da imobiliária. Falhas parciais viram avisos — o
+       * contrato é gerado mesmo assim. */
+      stage = 'saving contract data from Contract Generator';
+      const warnings = [];
+      const saved = { owner: false, propertyDetails: false, agency: false };
+      let ownerResult = null;
+      const owner = req.body?.owner || {};
+      const linkKey = String(req.body?.linkOwnerKey || '').trim();
+      const hasOwner = Boolean(linkKey) || Boolean(String(owner.name || '').trim());
+      if (hasOwner) {
+        try {
+          ownerResult = await saveOwnerProfile(cfg, handoff, owner, linkKey);
+          saved.owner = true;
+        } catch (error) {
+          warnings.push('Os dados do locador não foram salvos: ' + (error.message || 'erro ao gravar.'));
+        }
+      }
+      /* Endereço contratual do imóvel. Se veio tudo vazio, apaga o registro
+       * para não pré-preencher dado velho no próximo contrato. */
+      if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'propertyDetails')) {
+        try {
+          const details = cleanPropertyDetails(req.body.propertyDetails);
+          if (Object.keys(details).length) {
+            await dbRequest(cfg, 'mare_contract_property_details', 'POST', {
+              imovel_id: handoff.imovel_id, ...details, updated_by: handoff.user_id, updated_at: new Date().toISOString()
+            }, 'resolution=merge-duplicates,return=minimal');
+          } else {
+            await dbRequest(cfg, 'mare_contract_property_details?imovel_id=eq.' + encodeURIComponent(handoff.imovel_id), 'DELETE');
+          }
+          saved.propertyDetails = true;
+        } catch (error) {
+          warnings.push('O endereço contratual do imóvel não foi salvo: ' + (error.message || 'erro ao gravar.'));
+        }
+      }
+      /* Dados bancários da imobiliária (registro único, mesclado com o salvo). */
+      if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'agency')) {
+        try {
+          const agency = cleanAgencyDetails(req.body.agency);
+          if (Object.keys(agency).length) {
+            const existing = await dbRequest(cfg, 'mare_agency_profile?select=details&limit=1').catch(() => null);
+            const merged = { ...((existing?.[0]?.details) || {}), ...agency };
+            await dbRequest(cfg, 'mare_agency_profile', 'POST', {
+              id: 'imobiliaria', details: merged, updated_by: handoff.user_id, updated_at: new Date().toISOString()
+            }, 'resolution=merge-duplicates,return=minimal');
+            saved.agency = true;
+          }
+        } catch (error) {
+          warnings.push('Os dados bancários da imobiliária não foram salvos: ' + (error.message || 'erro ao gravar.'));
+        }
+      }
+      return respond(res, 200, { ownerKey: ownerResult?.ownerKey || null, ownerName: ownerResult?.ownerName || null, linked: Boolean(ownerResult?.linked), saved, warnings });
     }
 
     return respond(res, 400, { error: 'Ação inválida.' });
