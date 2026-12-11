@@ -640,3 +640,83 @@ html[data-theme="dark"] .filter-price-note{background:var(--theme-surface-2);col
 html[data-theme="dark"] .reservation-day.busy{background:#4a2b28;color:#f2b8b2}
 
 .sync-line{margin-top:8px;font-size:12px;color:var(--theme-muted,#6f7075)}
+
+/* Item 11 — contraste do modo escuro (auditoria 2026-12-10).
+   O tema claro usa azul-marinho, verde-escuro e vermelho-escuro como cor de
+   texto sobre fundo claro; no escuro esses tons somem sobre #2d2f33 (1–3:1).
+   Abaixo, cada um vira o tom claro do mesmo matiz (4,5:1 ou mais, medido).
+   Blocos que ficavam brancos/claros no escuro ganham o fundo do tema. */
+html[data-theme="dark"] .text-btn{color:var(--theme-gold)}
+html[data-theme="dark"] .card-foot{color:var(--theme-text)}
+html[data-theme="dark"] .breadcrumb button{color:var(--theme-gold)}
+html[data-theme="dark"] .bottom-nav .nav.active{color:var(--theme-gold)}
+html[data-theme="dark"] .user,html[data-theme="dark"] .logo i{color:var(--theme-text)}
+html[data-theme="dark"] .modal-head h2{color:var(--theme-text)}
+html[data-theme="dark"] .modal-head>button{background:var(--theme-surface-2);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .panel textarea[readonly]{background:var(--theme-surface-2);color:var(--theme-text)}
+html[data-theme="dark"] .menu .danger-text,html[data-theme="dark"] .profile-menu .danger-text,html[data-theme="dark"] .card-actions .danger-text{color:#ff8a80}
+html[data-theme="dark"] .btn.danger{background:#c93a48}
+html[data-theme="dark"] .btn.danger-outline{border-color:#ff8a80;color:#ff8a80}
+html[data-theme="dark"] .delete-confirm h3{color:#ff8a80}
+html[data-theme="dark"] .load-error b{color:#ff8a80}
+html[data-theme="dark"] .toast.bad{background:#c93a48}
+html[data-theme="dark"] .form .success{color:#7cc79b}
+html[data-theme="dark"] .form .error{color:#ff8a80}
+html[data-theme="dark"] .auth-kicker{color:#ff8a80}
+html[data-theme="dark"] .auth-feedback.bad{color:#ff8a80}
+html[data-theme="dark"] .auth-feedback.ok{color:#7cc79b}
+html[data-theme="dark"] .status-filter button[aria-pressed="true"]{border-bottom-color:var(--theme-text)}
+html[data-theme="dark"] .tabs button{color:var(--theme-muted)}
+html[data-theme="dark"] .tabs button.selected{background:var(--theme-surface-3);color:var(--theme-text)}
+html[data-theme="dark"] .home-card .cover{background:var(--theme-surface-2)}
+html[data-theme="dark"] .sensitive-cover{background:var(--theme-surface-2)}
+html[data-theme="dark"] .home-card>.private-alias{background:#3d3220;color:#f0d48a!important;border-color:#6b5a2e}
+html[data-theme="dark"] .photo-manager-head b{color:var(--theme-text)}
+html[data-theme="dark"] .photo-manager-head span{background:#3a3122;color:#d8b96e}
+html[data-theme="dark"] .photo-manager>p{color:var(--theme-muted)}
+html[data-theme="dark"] .photo-controls button{background:var(--theme-surface-2);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .photo-controls .remove-photo{color:#ff8a80}
+html[data-theme="dark"] .photo-empty{color:var(--theme-gold);border-color:#6b5a2e}
+html[data-theme="dark"] .photo-empty span{color:var(--theme-muted)}
+html[data-theme="dark"] .upload-zone{background:var(--theme-surface);color:var(--theme-gold)!important;border-color:#6b5a2e}
+html[data-theme="dark"] .upload-zone small{color:var(--theme-muted)}
+html[data-theme="dark"] .import-gallery-preview{background:var(--theme-surface);border-color:var(--theme-line)}
+html[data-theme="dark"] .import-gallery-preview>b{color:var(--theme-text)}
+html[data-theme="dark"] .import-gallery-preview figcaption{color:var(--theme-muted)}
+html[data-theme="dark"] .import-gallery-preview .image-unavailable{background:var(--theme-surface-2)}
+html[data-theme="dark"] .import-gallery-empty{background:var(--theme-surface-2);color:var(--theme-muted)}
+html[data-theme="dark"] .amenity-editor{background:var(--theme-surface);border-color:var(--theme-line)}
+html[data-theme="dark"] .amenity-editor>label{color:var(--theme-text)}
+html[data-theme="dark"] .amenity-editor>p{color:var(--theme-muted)}
+html[data-theme="dark"] .amenity-checks label{border-color:var(--theme-line);color:var(--theme-text)}
+html[data-theme="dark"] .amenity-order-item{background:var(--theme-surface-2);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .amenity-order-item button{background:var(--theme-surface);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .draft-preview-title{background:var(--theme-surface-2);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .draft-preview-title:hover{background:var(--theme-surface-3)}
+html[data-theme="dark"] .crop-dialog{background:var(--theme-surface);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .crop-dialog-head b{color:var(--theme-text)}
+html[data-theme="dark"] .crop-dialog-head small{color:var(--theme-muted)}
+html[data-theme="dark"] .crop-dialog-head>button{background:var(--theme-surface-2);color:var(--theme-text);border-color:var(--theme-line)}
+html[data-theme="dark"] .crop-dialog>label{color:var(--theme-text)}
+html[data-theme="dark"] .crop-dialog output{color:var(--theme-gold)}
+html[data-theme="dark"] .crop-pan-hint{color:var(--theme-muted)}
+html[data-theme="dark"] .selected-home-banner b{color:var(--theme-text)}
+html[data-theme="dark"] .selected-home-banner small{color:var(--theme-gold)}
+html[data-theme="dark"] .selected-home-banner span{color:var(--theme-muted)}
+html[data-theme="dark"] .cal-day.is-in-range{background:#33445a}
+html[data-theme="dark"] .cal-day.is-today{border-color:var(--theme-gold)}
+html[data-theme="dark"] .reservation-status.bloqueado{color:#e8a87c}
+html[data-theme="dark"] .reservation-status.reservado{color:var(--theme-gold)}
+html[data-theme="dark"] .reservation-status.confirmado{color:#7cc79b}
+html[data-theme="dark"] .price-record strong{color:var(--theme-text)}
+html[data-theme="dark"] .price-pending{color:#e0b96a}
+html[data-theme="dark"] .card-price-quote.pending b{color:#e0b96a}
+html[data-theme="dark"] .checklist>div{color:#7cc79b}
+html[data-theme="dark"] .checklist b{color:var(--theme-text)}
+html[data-theme="dark"] .checklist small{color:var(--theme-muted)}
+html[data-theme="dark"] .setup aside,html[data-theme="dark"] .notice{background:var(--theme-surface-2);border-color:var(--theme-line)}
+html[data-theme="dark"] .setup aside b,html[data-theme="dark"] .notice b{color:var(--theme-text)}
+html[data-theme="dark"] .setup aside p,html[data-theme="dark"] .notice p{color:var(--theme-muted)}
+html[data-theme="dark"] .setup code{background:var(--theme-surface-2);color:var(--theme-text)}
+html[data-theme="dark"] .logo small{color:var(--theme-muted)}
+html[data-theme="dark"] .card-actions .original-listing-link{background:var(--theme-surface-2);color:var(--theme-text);border-color:var(--theme-line)}
