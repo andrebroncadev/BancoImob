@@ -553,7 +553,7 @@ function setupAlphabetRails(){
   rail.addEventListener('pointermove',e=>{if(dragging){const l=letterAt(e);if(l)choose(l);e.preventDefault()}});
   const end=()=>{dragging=false;const p=document.querySelector('[data-alpha-preview="'+scope+'"]');if(p)setTimeout(()=>p.classList.remove('show'),350);rail.querySelectorAll('.is-active').forEach(b=>b.classList.remove('is-active'))};
   rail.addEventListener('pointerup',end);rail.addEventListener('pointercancel',end);
-  const update=()=>{const items=[...list.querySelectorAll('button[data-cal-home-pick-inline],button[data-cal-home-pick]')];if(!items.length)return;const top=list.getBoundingClientRect().top;const current=items.reduce((best,x)=>Math.abs(x.getBoundingClientRect().top-top)<Math.abs(best.getBoundingClientRect().top-top)?x:best);const initial=(current.querySelector('b')?.textContent||'').normalize('NFD').replace(/\p{M}/gu,'').charAt(0).toUpperCase();rail.querySelectorAll('[data-alpha-letter]').forEach(b=>b.classList.toggle('is-current',b.dataset.alphaLetter===initial))};
+  const update=()=>{const items=[...list.querySelectorAll('button[data-cal-home-pick-inline],button[data-cal-home-pick]')];if(!items.length)return;const top=scope==='page'?0:list.getBoundingClientRect().top;const current=items.reduce((best,x)=>Math.abs(x.getBoundingClientRect().top-top)<Math.abs(best.getBoundingClientRect().top-top)?x:best);const initial=(current.querySelector('b')?.textContent||'').normalize('NFD').replace(/\p{M}/gu,'').charAt(0).toUpperCase();rail.querySelectorAll('[data-alpha-letter]').forEach(b=>b.classList.toggle('is-current',b.dataset.alphaLetter===initial))};
   list.addEventListener('scroll',update,{passive:true});window.addEventListener('scroll',update,{passive:true});update();
  });
 }
