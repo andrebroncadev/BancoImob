@@ -19,6 +19,17 @@ function ownerKey(name) {
 function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
 }
+/* Só entram as chaves conhecidas dos dados contratuais; nada além disso é gravado. */
+const OWNER_DETAIL_KEYS = ['kind', 'rg', 'cpf', 'cnpj', 'repName', 'repRg', 'repCpf', 'civil', 'job', 'cep', 'street', 'number', 'comp', 'bairro', 'city', 'uf', 'bankCode', 'bankName', 'agency', 'accountType', 'account', 'pix'];
+function cleanOwnerDetails(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const k of OWNER_DETAIL_KEYS) {
+    const v = String(input[k] ?? '').trim().slice(0, 200);
+    if (v) out[k] = v;
+  }
+  return out;
+}
 function config() {
   const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -113,14 +124,46 @@ export default async function handler(req, res) {
       const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,capacidade,detalhes,proprietario&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'O imóvel não está mais disponível no catálogo.' });
+      /* Dados contratuais do proprietário e endereço contratual do imóvel, quando já cadastrados no BancoImob. */
+      const [profiles, propertyDetailsRows] = await Promise.all([
+        dbRequest(cfg, 'mare_owner_profiles?select=details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
+        dbRequest(cfg, 'mare_contract_property_details?select=*&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1')
+      ]);
       return respond(res, 200, {
         source: 'BancoImob',
         property: { id: home.id, title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {} },
-        ownerName: home.proprietario || handoff.owner_name || ''
+        ownerName: home.proprietario || handoff.owner_name || '',
+        ownerProfile: profiles?.[0]?.details || null,
+        propertyDetails: propertyDetailsRows?.[0] || null
       });
     }
+    if (req.method === 'GET' && action === 'owners') {
+      stage = 'loading BancoImob owners';
+      const rows = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name&order=owner_name.asc');
+      return respond(res, 200, { owners: (rows || []).map(r => ({ ownerKey: r.owner_key, ownerName: r.owner_name })) });
+    }
     if (req.method === 'POST' && action === 'save-owner') {
-      return respond(res, 410, { error: 'Os dados contratuais agora pertencem ao Contract Generator e não são mais gravados no BancoImob.' });
+      stage = 'saving owner profile from Contract Generator';
+      const owner = req.body?.owner || {};
+      const linkKey = String(req.body?.linkOwnerKey || '').trim();
+      let key, name, details;
+      if (linkKey) {
+        const existing = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details&owner_key=eq.' + encodeURIComponent(linkKey) + '&limit=1');
+        if (!existing?.[0]) return respond(res, 404, { error: 'Proprietário não encontrado no BancoImob.' });
+        key = existing[0].owner_key;
+        name = existing[0].owner_name;
+        /* Vincular não apaga o que já estava salvo: mescla os dados novos por cima dos antigos. */
+        details = { ...(existing[0].details || {}), ...cleanOwnerDetails(owner) };
+      } else {
+        name = String(owner.name || '').trim();
+        if (!name) return respond(res, 400, { error: 'Informe o nome do proprietário.' });
+        key = ownerKey(name);
+        details = cleanOwnerDetails(owner);
+      }
+      await dbRequest(cfg, 'mare_owner_profiles', 'POST', {
+        owner_key: key, owner_name: name, details, updated_by: handoff.user_id, updated_at: new Date().toISOString()
+      }, 'resolution=merge-duplicates,return=minimal');
+      return respond(res, 200, { ownerKey: key, ownerName: name, linked: Boolean(linkKey) });
     }
 
     return respond(res, 400, { error: 'Ação inválida.' });
