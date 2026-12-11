@@ -49,12 +49,14 @@ export default async function handler(req, res) {
       'Dados confirmados do imóvel:',
       JSON.stringify(facts)
     ].join('\\n\\n') : [
-      'Escreva uma descrição comercial em português brasileiro para um anúncio de locação por temporada.',
+      'Você está escrevendo o texto de um anúncio de locação por temporada na região de Juquehy e São Sebastião, no Litoral Norte de São Paulo. Quem lê está imaginando as férias dele: escreva para essa pessoa.',
+      'Escreva em português brasileiro, com palavras naturais e confortáveis, como quem recebe um hóspede em casa: convidativo e sensorial, sem exagero.',
       'Use exclusivamente os fatos do JSON. Não invente, não deduza e não prometa nada que não esteja informado.',
-      'Não invente localização exata, distância, vista, equipamentos, serviços, regras ou capacidade.',
-      'Não use superlativos vazios, emojis, preço, disponibilidade ou dados de contato.',
+      'Não invente localização exata, distância, vista, equipamentos, serviços, regras ou capacidade — use apenas o bairro informado no JSON.',
+      'Não use clichês de anúncio nem frases prontas de texto automático, como "refúgio paradisíaco", "um verdadeiro paraíso", "momentos inesquecíveis", "não perca essa oportunidade" ou "perfeito para relaxar". Não use superlativos vazios nem adjetivos em excesso: no máximo um adjetivo por ideia, e deixe os fatos e as sensações concretas falarem.',
+      'Não use emojis, preço, disponibilidade ou dados de contato.',
       'Se um dado estiver ausente, simplesmente não o mencione. Não fale que está ausente.',
-      'Organize em parágrafos curtos, com tom profissional, acolhedor e objetivo. Valorize comodidades confirmadas.',
+      'Organize em 2 a 4 parágrafos curtos, com ritmo confortável de leitura. Comece pelo que o hóspede sente ao chegar, depois apresente a casa e os espaços.',
       'Retorne somente o texto final da descrição, sem título, aspas ou markdown.',
       'Dados confirmados do imóvel:',
       JSON.stringify(facts)

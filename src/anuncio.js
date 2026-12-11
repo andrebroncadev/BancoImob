@@ -30,6 +30,8 @@ const videoUrl = raw => {
   } catch {}
   return '';
 };
+// Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
+// galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 function setMeta(name, content, property = false) {
   if (!content) return;
   const selector = property ? 'meta[property="' + name + '"]' : 'meta[name="' + name + '"]';
@@ -40,13 +42,66 @@ function setMeta(name, content, property = false) {
 function unavailable(message) {
   app.innerHTML = '<section class="error"><b>Anúncio não disponível</b><p>' + esc(message) + '</p><a href="/">Voltar ao BancoImob</a></section>';
 }
+
+// Lightbox: abre a foto em tela cheia, com contador, setas e deslize no celular.
+let lightboxImages = [];
+let lightboxIndex = 0;
+let touchStartX = null;
+function lightboxShow(index) {
+  const box = document.querySelector('#lightbox');
+  const img = document.querySelector('#lightbox-img');
+  const caption = document.querySelector('#lightbox-caption');
+  if (!box || !img || !lightboxImages.length) return;
+  lightboxIndex = (index + lightboxImages.length) % lightboxImages.length;
+  const item = lightboxImages[lightboxIndex];
+  img.src = item.url;
+  img.alt = 'Foto do imóvel';
+  caption.textContent = (lightboxIndex + 1) + ' / ' + lightboxImages.length;
+  const fill = document.querySelector('#lightbox-bar-fill');
+  if (fill) fill.style.width = ((lightboxIndex + 1) / lightboxImages.length * 100) + '%';
+  box.classList.add('open');
+  box.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+}
+function lightboxHide() {
+  const box = document.querySelector('#lightbox');
+  if (!box) return;
+  box.classList.remove('open');
+  box.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+function lightboxWire() {
+  const box = document.querySelector('#lightbox');
+  if (!box || box.dataset.wired) return;
+  box.dataset.wired = '1';
+  document.querySelector('#lightbox-close')?.addEventListener('click', lightboxHide);
+  box.addEventListener('click', event => { if (event.target === box) lightboxHide(); });
+  document.querySelector('#lightbox-prev')?.addEventListener('click', event => { event.stopPropagation(); lightboxShow(lightboxIndex - 1); });
+  document.querySelector('#lightbox-next')?.addEventListener('click', event => { event.stopPropagation(); lightboxShow(lightboxIndex + 1); });
+  box.addEventListener('touchstart', event => { touchStartX = event.touches[0].clientX; }, { passive: true });
+  box.addEventListener('touchend', event => {
+    if (touchStartX == null) return;
+    const delta = event.changedTouches[0].clientX - touchStartX;
+    if (Math.abs(delta) > 40) lightboxShow(lightboxIndex + (delta < 0 ? 1 : -1));
+    touchStartX = null;
+  }, { passive: true });
+  document.addEventListener('keydown', event => {
+    if (!box.classList.contains('open')) return;
+    if (event.key === 'Escape') lightboxHide();
+    if (event.key === 'ArrowLeft') lightboxShow(lightboxIndex - 1);
+    if (event.key === 'ArrowRight') lightboxShow(lightboxIndex + 1);
+  });
+}
+
 async function render() {
   if (!id) return unavailable('Não foi informado um imóvel para apresentar.');
   if (!db) return unavailable('A configuração do BancoImob não está disponível.');
   const { data: sessionData } = await db.auth.getSession();
   if (!sessionData.session) return unavailable('Entre no BancoImob para visualizar este anúncio interno.');
+  // Segurança: a página pública/interna só recebe as colunas que realmente exibe.
+  // Nada de proprietário, apelido privado, link de origem ou notas internas.
   const [{ data: home, error: homeError }, { data: media, error: mediaError }] = await Promise.all([
-    db.from('mare_imoveis').select('*').eq('id', id).single(),
+    db.from('mare_imoveis').select('id,nome_anuncio,titulo,descricao,bairro,dormitorios,suites,capacidade,distancia_praia,comodidades,piscina,churrasqueira,area_gourmet,servico_praia,detalhes').eq('id', id).single(),
     db.from('mare_fotos_imovel').select('*').eq('imovel_id', id).order('ordem', { ascending: true })
   ]);
   if (homeError || !home) return unavailable('O imóvel não foi encontrado ou sua conta não tem acesso a ele.');
@@ -55,21 +110,36 @@ async function render() {
   const images = photos.filter(item => !isVideo(item));
   const videos = photos.filter(isVideo);
   const cover = images.find(item => item.capa) || images[0] || null;
+  const ordered = cover ? [cover, ...images.filter(item => item !== cover)] : images;
   const title = String(home.nome_anuncio || home.titulo || 'Imóvel para temporada').trim();
   const description = String(home.descricao || 'Descrição não cadastrada.');
   const neighborhood = String(home.bairro || 'Litoral Norte');
+  const d = (home.detalhes && typeof home.detalhes === 'object') ? home.detalhes : {};
   const facts = [
-    ['Dormitórios', home.dormitorios == null ? 'Não informado' : home.dormitorios],
-    ['Suítes', home.suites == null ? 'Não informado' : home.suites],
-    ['Capacidade', home.capacidade ? home.capacidade + ' hóspedes' : 'Não informada'],
-    ['Distância do mar', home.distancia_praia === 0 ? 'Pé na areia' : home.distancia_praia == null ? 'Não informada' : home.distancia_praia + ' m']
-  ];
+    ['Dormitórios', home.dormitorios == null ? '' : home.dormitorios],
+    ['Suítes', home.suites == null ? '' : home.suites],
+    ['Banheiros', d.banheiros ? d.banheiros : ''],
+    ['Hóspedes', home.capacidade ? home.capacidade : ''],
+    ['Área útil', d.area_m2 ? d.area_m2 + ' m²' : ''],
+    ['Vagas', d.vagas ? d.vagas : ''],
+    ['Distância do mar', home.distancia_praia === 0 ? 'Pé na areia' : home.distancia_praia == null ? '' : home.distancia_praia + ' m'],
+    ['Tipo', d.tipo_imovel ? d.tipo_imovel : ''],
+    ['Check-in', d.checkin ? d.checkin : ''],
+    ['Check-out', d.checkout ? d.checkout : '']
+  ].filter(([, value]) => value !== '' && value != null);
+  const detailFlags = [
+    [d.ar_condicionado, 'Ar-condicionado'], [d.wifi, 'Wi-Fi'], [d.pet_friendly, 'Pet friendly'],
+    [d.piscina_privativa, 'Piscina privativa'], [d.cozinha_equipada, 'Cozinha equipada'],
+    [d.maquina_lavar, 'Máquina de lavar'], [d.sala_jogos, 'Sala de jogos'],
+    [d.berco_infantil, 'Berço infantil'], [d.varanda, 'Varanda'], [d.vista_mar, 'Vista para o mar']
+  ].filter(([on]) => on).map(([, label]) => label);
   const amenities = [...new Set([
     ...(Array.isArray(home.comodidades) ? home.comodidades : []),
     home.piscina ? 'Piscina' : '',
     home.churrasqueira ? 'Churrasqueira' : '',
     home.area_gourmet ? 'Área gourmet' : '',
-    home.servico_praia ? 'Serviço de praia' : ''
+    home.servico_praia ? 'Serviço de praia' : '',
+    ...detailFlags
   ].filter(Boolean))];
   const imageUrls = images.map(item => item.url);
   document.title = title + ' | BancoImob';
@@ -96,34 +166,87 @@ async function render() {
   let jsonLd = document.querySelector('#listing-jsonld');
   if (!jsonLd) { jsonLd = document.createElement('script'); jsonLd.id = 'listing-jsonld'; jsonLd.type = 'application/ld+json'; document.head.append(jsonLd); }
   jsonLd.textContent = JSON.stringify(schema);
-  const hero = cover
-    ? '<img class="hero-photo" src="' + esc(cover.url) + '" alt="Foto de capa de ' + esc(title) + '">'
-    : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
-  const gallery = images.filter(item => item !== cover).map((item, index) =>
-    '<figure><img src="' + esc(item.url) + '" alt="' + esc(title) + ' — foto ' + (index + 2) + '" loading="lazy"><figcaption>Foto ' + (index + 2) + '</figcaption></figure>'
-  ).join('');
-  const videoGallery = videos.map((item, index) => {
-    const embed = videoUrl(item.url);
-    return '<figure>' + (embed
-      ? '<iframe src="' + esc(embed) + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
-      : '<video src="' + esc(item.url) + '" controls preload="metadata"></video>') +
-      '<figcaption>Vídeo ' + (index + 1) + '</figcaption></figure>';
-  }).join('');
-  const tags = [
-    'Locação por temporada',
-    neighborhood,
+
+  lightboxImages = ordered.map(item => ({ url: item.url }));
+  const heroFacts = [
     home.dormitorios != null ? home.dormitorios + ' dormitórios' : '',
-    home.distancia_praia === 0 ? 'Pé na areia' : home.distancia_praia != null ? home.distancia_praia + ' m do mar' : '',
-    ...amenities
+    home.suites ? home.suites + ' suítes' : '',
+    home.capacidade ? 'Acomoda ' + home.capacidade + ' hóspedes' : '',
+    home.distancia_praia === 0 ? 'Pé na areia' : home.distancia_praia != null ? home.distancia_praia + ' m do mar' : ''
   ].filter(Boolean);
+  const hero = cover
+    ? '<img class="hero-photo" src="' + esc(cover.url) + '" alt="Foto de capa de ' + esc(title) + '" fetchpriority="high" decoding="async">'
+    : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
+  const rest = ordered.slice(1);
+  // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
+  // dentro de `ordered` (a capa é 0), não dentro de `rest`.
+  const figureHtml = (item, index) =>
+    '<figure data-lb="' + index + '"><img src="' + esc(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
+  const gallery = rest.length
+    ? '<section class="section"><div class="section-head gallery-head"><div><div class="section-kicker">Ambientes e espaços</div><h2>Galeria de fotos</h2></div><button type="button" class="gallery-btn" id="gallery-open">▦ Galeria</button></div>' +
+      '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
+      '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
+    : '';
+  const videoGallery = videos.length
+    ? '<section class="section"><div class="section-head"><div class="section-kicker">Em vídeo</div><h2>Vídeos do imóvel</h2></div><div class="videos">' + videos.map((item, index) => {
+      const embed = videoUrl(item.url);
+      return '<figure>' + (embed
+        ? '<iframe src="' + esc(embed) + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
+        : '<video src="' + esc(item.url) + '" controls preload="metadata"></video>') +
+        '<figcaption>Vídeo ' + (index + 1) + '</figcaption></figure>';
+    }).join('') + '</div></section>'
+    : '';
+  const descriptionHtml = description.split(/\n\s*\n/).map(block =>
+    '<p>' + esc(block.trim()).replace(/\n/g, '<br>') + '</p>').join('');
   app.innerHTML = '<div class="page">' +
-    '<header class="topbar"><div class="brand"><span class="brand-mark">≈</span>BancoImob</div></header>' +
-    '<section class="hero">' + hero + '<div class="hero-content"><div class="eyebrow">Locação por temporada</div><h1>' + esc(title) + '</h1><p class="hero-location">⌖ ' + esc(neighborhood) + '</p></div></section>' +
-    ((gallery || videoGallery) ? '<section class="section"><div class="section-head"><div><div class="section-kicker">AMBIENTES E ESPAÇOS</div><h2>Galeria de fotos</h2></div></div><div class="gallery">' + gallery + videoGallery + '</div></section>' : '') +
-    '<section class="section"><div class="section-head"><div><div class="section-kicker">CARACTERÍSTICAS</div><h2>Detalhes do imóvel</h2></div></div><div class="facts">' + facts.map(item => '<article class="fact"><small>' + esc(item[0]) + '</small><strong>' + esc(item[1]) + '</strong></article>').join('') + '</div></section>' +
-    (amenities.length ? '<section class="section"><div class="section-kicker">CONFORTO E LAZER</div><h2>Comodidades</h2><div class="amenities">' + amenities.map(item => '<span>' + esc(item) + '</span>').join('') + '</div></section>' : '') +
-    '<section class="section"><div class="section-head"><div><div class="section-kicker">APRESENTAÇÃO</div><h2>Sobre o imóvel</h2></div></div><div class="description">' + esc(description) + '</div></section>' +
-    '<footer class="footer"><div class="footer-top"><span class="footer-brand">BancoImob</span><small>Material de consulta comercial · Disponibilidade sujeita à confirmação</small></div><div class="meta-block"><b>Metadados do anúncio</b><div class="meta-tags">' + tags.map(tag => '<span>' + esc(tag) + '</span>').join('') + '</div></div></footer>' +
+    '<header class="topbar"><div class="brand"><span class="brand-mark">≈</span>BancoImob</div><span class="internal">ANÚNCIO INTERNO</span></header>' +
+    '<section class="hero" id="hero">' + hero +
+      '<div class="hero-content"><div class="eyebrow">Locação por temporada</div><h1>' + esc(title) + '</h1><p class="hero-location">⌖ ' + esc(neighborhood) + '</p>' +
+      (heroFacts.length ? '<div class="quickfacts">' + heroFacts.map(f => '<span>' + esc(f) + '</span>').join('') + '</div>' : '') + '</div>' +
+      (images.length > 1 ? '<button type="button" class="photo-count" id="photo-count"><span>▦ 1 / ' + images.length + '</span><span class="pc-bar"><i style="width:' + (100 / images.length) + '%"></i></span></button>' : '') +
+    '</section>' +
+    gallery + videoGallery +
+    (facts.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Características</div><h2>Detalhes do imóvel</h2></div><div class="facts">' + facts.map(item => '<article class="fact"><small>' + esc(item[0]) + '</small><strong>' + esc(item[1]) + '</strong></article>').join('') + '</div></section>' : '') +
+    '<section class="section"><div class="section-head"><div class="section-kicker">Apresentação</div><h2>Sobre o imóvel</h2></div><div class="description">' + descriptionHtml + '</div></section>' +
+    (amenities.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Conforto e lazer</div><h2>Comodidades</h2></div><div class="amenities">' + amenities.map(item => '<span>' + esc(item) + '</span>').join('') + '</div></section>' : '') +
+    '<footer class="footer"><div class="footer-top"><span class="footer-brand">BancoImob</span><small>Material de consulta comercial · Disponibilidade sujeita à confirmação</small></div></footer>' +
     '</div>';
+  lightboxWire();
+  document.querySelector('#hero')?.addEventListener('click', () => lightboxShow(0));
+  document.querySelector('#photo-count')?.addEventListener('click', event => { event.stopPropagation(); lightboxShow(0); });
+  // Grade "Galeria": 3 fotos por linha com todas as fotos; tocar numa foto
+  // abre só ela no mesmo lightbox. Fechar volta à posição de rolagem.
+  let gridScrollY = 0;
+  const grid = document.querySelector('#photo-grid');
+  const gridBody = document.querySelector('#photo-grid-body');
+  const gridTitle = document.querySelector('#photo-grid-title');
+  if (gridTitle) gridTitle.textContent = 'Galeria · ' + ordered.length + ' fotos';
+  const gridClose = restoreScroll => {
+    if (!grid) return;
+    grid.classList.remove('open');
+    grid.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    if (restoreScroll) window.scrollTo(0, gridScrollY);
+  };
+  const gridOpen = () => {
+    if (!grid || !gridBody || !ordered.length) return;
+    if (!gridBody.children.length) {
+      gridBody.innerHTML = ordered.map((item, index) =>
+        '<figure data-grid-lb="' + index + '"><img src="' + esc(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>').join('');
+      gridBody.querySelectorAll('[data-grid-lb]').forEach(figure =>
+        figure.addEventListener('click', () => { gridClose(false); lightboxShow(Number(figure.dataset.gridLb)); }));
+    }
+    gridScrollY = window.scrollY;
+    grid.classList.add('open');
+    grid.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  };
+  document.querySelector('#gallery-open')?.addEventListener('click', gridOpen);
+  document.querySelector('#photo-grid-close')?.addEventListener('click', () => gridClose(true));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && grid?.classList.contains('open') && !document.querySelector('#lightbox')?.classList.contains('open')) gridClose(true);
+  });
+  app.querySelectorAll('[data-lb]').forEach(figure =>
+    figure.addEventListener('click', () => lightboxShow(Number(figure.dataset.lb))));
 }
 render().catch(error => unavailable(error?.message || 'Ocorreu um erro ao abrir o anúncio.'));
