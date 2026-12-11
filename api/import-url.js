@@ -1,4 +1,4 @@
-const ALLOWED_HOST = /(^|\.)(temporadalivre\.com|casatemporada\.com)$/i;
+const ALLOWED_HOST = /(^|\.)(temporadalivre\.com|casatemporada\.com|airbnb\.com|airbnb\.com\.br)$/i;
 
 function decodeHtml(value = '') {
   return String(value)
@@ -28,7 +28,7 @@ function meta(html, ...keys) {
 function validUrl(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !ALLOWED_HOST.test(url.hostname) || url.username || url.password) {
-    throw new Error('Por segurança, use um link HTTPS do TemporadaLivre ou CasaTemporada.');
+    throw new Error('Por segurança, use um link HTTPS do TemporadaLivre, CasaTemporada ou Airbnb.');
   }
   return url;
 }
@@ -376,7 +376,7 @@ export default async function handler(req, res) {
   try {
     const submitted = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!submitted || submitted.length > 2048) {
-      return res.status(400).json({ error: 'Informe um link válido do TemporadaLivre ou CasaTemporada.' });
+      return res.status(400).json({ error: 'Informe um link válido do TemporadaLivre, CasaTemporada ou Airbnb.' });
     }
 
     let current = validUrl(submitted);
@@ -405,6 +405,7 @@ export default async function handler(req, res) {
     if (!response?.ok || !type.includes('text/html') || directError) {
       try {
         // Preferir o HTML original do leitor: Markdown descarta lazy-load, atributos data-* e galerias.
+        // O Airbnb pode bloquear a leitura direta; o leitor alternativo tenta obter os metadados públicos.
         html = await readWithReaderHtml(current);
         if (!html) readerText = await readWithReader(current);
       } catch (readerError) {
