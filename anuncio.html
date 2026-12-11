@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17345b">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101820">
   <meta name="robots" content="noindex,nofollow">
   <title>Anúncio interno | BancoImob</title>
   <meta name="description" content="Apresentação interna de imóvel para locação por temporada.">
@@ -27,7 +28,9 @@
     .hero-location{font-size:15px;color:#f0eee9;margin:0}
     .quickfacts{display:flex;gap:9px;flex-wrap:wrap;margin-top:22px}
     .quickfacts span{padding:9px 13px;border:1px solid #ffffff55;background:#ffffff18;backdrop-filter:blur(8px);border-radius:30px;font-size:12px;font-weight:500}
-    .photo-count{position:absolute;z-index:3;right:18px;bottom:18px;display:inline-flex;align-items:center;gap:8px;padding:10px 15px;border:1px solid #ffffff55;background:rgba(10,20,34,.55);backdrop-filter:blur(8px);color:#fff;border-radius:30px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+    .photo-count{position:absolute;z-index:3;right:18px;bottom:18px;display:inline-flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px 15px;border:1px solid #ffffff55;background:rgba(10,20,34,.55);backdrop-filter:blur(8px);color:#fff;border-radius:30px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+    .photo-count .pc-bar{display:block;height:3px;border-radius:2px;background:#ffffff44;overflow:hidden}
+    .photo-count .pc-bar i{display:block;height:100%;background:#e8d6aa;border-radius:2px}
     .photo-count:hover{background:rgba(10,20,34,.7)}
     .empty-photo{display:grid;place-items:center;min-height:540px;color:#fff;background:linear-gradient(135deg,#44556b,#182e4d);font-weight:700;font-size:15px}
     .section{margin-top:44px}
@@ -39,9 +42,20 @@
     .mosaic figure:first-child{grid-column:span 2;grid-row:span 2}
     .mosaic img,.mosaic video,.mosaic iframe{display:block;width:100%;height:100%;aspect-ratio:4/3;object-fit:cover;border:0;background:#e9e5dc}
     .mosaic figure:first-child img,.mosaic figure:first-child video,.mosaic figure:first-child iframe{aspect-ratio:auto}
-    .mosaic figcaption{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 9px;background:linear-gradient(0deg,rgba(8,19,34,.72),transparent);color:#fff;font-size:11px}
     .strip{display:none}
-    .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+    .gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .gallery-btn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--navy);border-radius:30px;padding:10px 18px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+    .gallery-btn:hover{border-color:var(--gold)}
+    .photo-grid{position:fixed;inset:0;z-index:90;background:rgba(9,15,23,.97);display:none;flex-direction:column;color:#e8e6e1}
+    .photo-grid.open{display:flex}
+    .photo-grid-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;font-size:15px;font-weight:700}
+    .photo-grid-close{width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:transparent;color:#fff;font-size:20px;cursor:pointer;line-height:1}
+    .photo-grid-body{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 12px 22px;align-content:start}
+    .photo-grid-body figure{margin:0;overflow:hidden;border-radius:8px;cursor:pointer;background:#1a2433}
+    .photo-grid-body img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+    .lb-progress{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:96px}
+    .lb-bar{display:block;width:110px;height:3px;border-radius:2px;background:#ffffff2e;overflow:hidden}
+    .lb-bar i{display:block;height:100%;background:#e8d6aa}    .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
     .fact{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px}
     .fact small{display:block;color:var(--muted);font-size:10px;letter-spacing:1.4px;text-transform:uppercase;font-weight:700}
     .fact strong{display:block;color:var(--navy);font-family:'Lora',Georgia,'Times New Roman',serif;font-weight:600;font-size:20px;margin-top:8px}
@@ -76,12 +90,24 @@
       .strip::-webkit-scrollbar{display:none}
       .strip figure{margin:0;flex:0 0 78%;scroll-snap-align:start;overflow:hidden;border-radius:12px;background:#e9e5dc;position:relative}
       .strip img,.strip video,.strip iframe{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border:0}
-      .strip figcaption{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 9px;background:linear-gradient(0deg,rgba(8,19,34,.72),transparent);color:#fff;font-size:11px}
       .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
       .videos{grid-template-columns:1fr}
       .section{margin-top:34px}
       .description p{font-size:17px}
       .photo-count{right:12px;bottom:12px}
+    }
+    @media (prefers-color-scheme: dark){
+      :root{color-scheme:dark;color:#e9e4d8;background:#101820;--navy:#d9c9a3;--gold:#c2a869;--gold-deep:#c2a869;--muted:#9aa3ad;--line:#263242;--sand:#182230;--surface:#182230}
+      .brand-mark{background:#2a3648;color:#e8d6aa}
+      .internal{color:#c2a869;border-color:#3a3325;background:#1c2430}
+      .hero{background:#1a2433}
+      .hero-photo{background:#1a2433}
+      .description p{color:#d5d0c4}
+      .amenities span{border-color:#3a3325;background:#1c2430;color:#cbbd93}
+      .videos figure{background:#1a2433}
+      .videos figcaption{color:#9aa3ad}
+      .mosaic figure,.strip figure{background:#1a2433}
+      .footer{color:#8b939c}
     }
   </style>
 </head>
@@ -92,9 +118,13 @@
     <img id="lightbox-img" src="" alt="">
     <div class="lightbox-bar">
       <button id="lightbox-prev" type="button">‹ Anterior</button>
-      <span id="lightbox-caption"></span>
+      <span class="lb-progress"><span id="lightbox-caption"></span><span class="lb-bar"><i id="lightbox-bar-fill"></i></span></span>
       <button id="lightbox-next" type="button">Próxima ›</button>
     </div>
+  </div>
+  <div class="photo-grid" id="photo-grid" role="dialog" aria-label="Galeria de fotos" aria-hidden="true">
+    <div class="photo-grid-head"><span id="photo-grid-title">Galeria</span><button class="photo-grid-close" id="photo-grid-close" aria-label="Fechar galeria">×</button></div>
+    <div class="photo-grid-body" id="photo-grid-body"></div>
   </div>
   <script type="module" src="/src/anuncio.js"></script>
 </body>

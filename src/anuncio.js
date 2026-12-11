@@ -30,12 +30,8 @@ const videoUrl = raw => {
   } catch {}
   return '';
 };
-// Legenda real da foto, quando existe. Nunca inventa rótulo: sem legenda, é só "Foto N".
-const photoCaption = (item, index) => {
-  const raw = String(item?.legenda || '').trim();
-  if (raw && !/^video(?::|$)/i.test(raw)) return raw.slice(0, 80);
-  return 'Foto ' + (index + 1);
-};
+// Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
+// galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 function setMeta(name, content, property = false) {
   if (!content) return;
   const selector = property ? 'meta[property="' + name + '"]' : 'meta[name="' + name + '"]';
@@ -59,8 +55,10 @@ function lightboxShow(index) {
   lightboxIndex = (index + lightboxImages.length) % lightboxImages.length;
   const item = lightboxImages[lightboxIndex];
   img.src = item.url;
-  img.alt = item.caption;
-  caption.textContent = item.caption + ' · ' + (lightboxIndex + 1) + ' / ' + lightboxImages.length;
+  img.alt = 'Foto do imóvel';
+  caption.textContent = (lightboxIndex + 1) + ' / ' + lightboxImages.length;
+  const fill = document.querySelector('#lightbox-bar-fill');
+  if (fill) fill.style.width = ((lightboxIndex + 1) / lightboxImages.length * 100) + '%';
   box.classList.add('open');
   box.setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
@@ -169,7 +167,7 @@ async function render() {
   if (!jsonLd) { jsonLd = document.createElement('script'); jsonLd.id = 'listing-jsonld'; jsonLd.type = 'application/ld+json'; document.head.append(jsonLd); }
   jsonLd.textContent = JSON.stringify(schema);
 
-  lightboxImages = ordered.map((item, index) => ({ url: item.url, caption: photoCaption(item, index) }));
+  lightboxImages = ordered.map(item => ({ url: item.url }));
   const heroFacts = [
     home.dormitorios != null ? home.dormitorios + ' dormitórios' : '',
     home.suites ? home.suites + ' suítes' : '',
@@ -180,16 +178,14 @@ async function render() {
     ? '<img class="hero-photo" src="' + esc(cover.url) + '" alt="Foto de capa de ' + esc(title) + '" fetchpriority="high" decoding="async">'
     : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
   const rest = ordered.slice(1);
-  const figureHtml = (item, index) => {
-    const caption = photoCaption(item, index);
-    const hasCaption = caption !== 'Foto ' + (index + 1);
-    return '<figure data-lb="' + index + '"><img src="' + esc(item.url) + '" alt="' + esc(caption) + '" loading="lazy" decoding="async">' +
-      (hasCaption ? '<figcaption>' + esc(caption) + '</figcaption>' : '') + '</figure>';
-  };
+  // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
+  // dentro de `ordered` (a capa é 0), não dentro de `rest`.
+  const figureHtml = (item, index) =>
+    '<figure data-lb="' + index + '"><img src="' + esc(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
   const gallery = rest.length
-    ? '<section class="section"><div class="section-head"><div class="section-kicker">Ambientes e espaços</div><h2>Galeria de fotos</h2></div>' +
-      '<div class="mosaic">' + rest.map(figureHtml).join('') + '</div>' +
-      '<div class="strip">' + rest.map(figureHtml).join('') + '</div></section>'
+    ? '<section class="section"><div class="section-head gallery-head"><div><div class="section-kicker">Ambientes e espaços</div><h2>Galeria de fotos</h2></div><button type="button" class="gallery-btn" id="gallery-open">▦ Galeria</button></div>' +
+      '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
+      '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
     : '';
   const videoGallery = videos.length
     ? '<section class="section"><div class="section-head"><div class="section-kicker">Em vídeo</div><h2>Vídeos do imóvel</h2></div><div class="videos">' + videos.map((item, index) => {
@@ -207,7 +203,7 @@ async function render() {
     '<section class="hero" id="hero">' + hero +
       '<div class="hero-content"><div class="eyebrow">Locação por temporada</div><h1>' + esc(title) + '</h1><p class="hero-location">⌖ ' + esc(neighborhood) + '</p>' +
       (heroFacts.length ? '<div class="quickfacts">' + heroFacts.map(f => '<span>' + esc(f) + '</span>').join('') + '</div>' : '') + '</div>' +
-      (images.length > 1 ? '<button type="button" class="photo-count" id="photo-count">▦ ' + images.length + ' fotos</button>' : '') +
+      (images.length > 1 ? '<button type="button" class="photo-count" id="photo-count"><span>▦ 1 / ' + images.length + '</span><span class="pc-bar"><i style="width:' + (100 / images.length) + '%"></i></span></button>' : '') +
     '</section>' +
     gallery + videoGallery +
     (facts.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Características</div><h2>Detalhes do imóvel</h2></div><div class="facts">' + facts.map(item => '<article class="fact"><small>' + esc(item[0]) + '</small><strong>' + esc(item[1]) + '</strong></article>').join('') + '</div></section>' : '') +
@@ -218,6 +214,38 @@ async function render() {
   lightboxWire();
   document.querySelector('#hero')?.addEventListener('click', () => lightboxShow(0));
   document.querySelector('#photo-count')?.addEventListener('click', event => { event.stopPropagation(); lightboxShow(0); });
+  // Grade "Galeria": 3 fotos por linha com todas as fotos; tocar numa foto
+  // abre só ela no mesmo lightbox. Fechar volta à posição de rolagem.
+  let gridScrollY = 0;
+  const grid = document.querySelector('#photo-grid');
+  const gridBody = document.querySelector('#photo-grid-body');
+  const gridTitle = document.querySelector('#photo-grid-title');
+  if (gridTitle) gridTitle.textContent = 'Galeria · ' + ordered.length + ' fotos';
+  const gridClose = restoreScroll => {
+    if (!grid) return;
+    grid.classList.remove('open');
+    grid.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    if (restoreScroll) window.scrollTo(0, gridScrollY);
+  };
+  const gridOpen = () => {
+    if (!grid || !gridBody || !ordered.length) return;
+    if (!gridBody.children.length) {
+      gridBody.innerHTML = ordered.map((item, index) =>
+        '<figure data-grid-lb="' + index + '"><img src="' + esc(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>').join('');
+      gridBody.querySelectorAll('[data-grid-lb]').forEach(figure =>
+        figure.addEventListener('click', () => { gridClose(false); lightboxShow(Number(figure.dataset.gridLb)); }));
+    }
+    gridScrollY = window.scrollY;
+    grid.classList.add('open');
+    grid.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  };
+  document.querySelector('#gallery-open')?.addEventListener('click', gridOpen);
+  document.querySelector('#photo-grid-close')?.addEventListener('click', () => gridClose(true));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && grid?.classList.contains('open') && !document.querySelector('#lightbox')?.classList.contains('open')) gridClose(true);
+  });
   app.querySelectorAll('[data-lb]').forEach(figure =>
     figure.addEventListener('click', () => lightboxShow(Number(figure.dataset.lb))));
 }
