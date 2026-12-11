@@ -747,3 +747,8 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .cal-home-picker{position:relative;padding-right:42px}
 .cal-home-picker .cal-home-list{max-height:min(65vh,620px);overflow-y:auto;overscroll-behavior:contain}
 @media(max-width:600px){.cal-alpha-rail{right:max(1px,env(safe-area-inset-right));width:38px;max-height:78vh;padding:7px 2px}.cal-alpha-rail button{width:34px;min-height:20px;font-size:11px}.cal-select-panel{padding-right:38px}.cal-home-picker{padding-right:40px}}
+
+/* O índice da página Imóveis respeita os botões flutuantes inferiores. */
+.cal-alpha-rail[data-alpha-rail="homes"]{top:10vh;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:none;max-height:none}
+.cal-alpha-rail[data-alpha-rail="homes"] button{min-height:14px}
+@media(max-width:600px){.cal-alpha-rail[data-alpha-rail="homes"]{top:8vh;bottom:calc(150px + env(safe-area-inset-bottom,0px));width:38px}.cal-alpha-rail[data-alpha-rail="homes"] button{min-height:14px;font-size:10px}}
