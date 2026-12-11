@@ -69,7 +69,7 @@ async function askGemini(cfg, prompt) {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.gemini },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.35, maxOutputTokens: 800, responseMimeType: 'application/json' }
+        generationConfig: { temperature: 0.35, maxOutputTokens: 1400, responseMimeType: 'application/json' }
       }),
       signal: AbortSignal.timeout(25000)
     }
@@ -85,6 +85,288 @@ async function askGemini(cfg, prompt) {
 function parseJson(raw) {
   const text = String(raw || '').trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
   try { return JSON.parse(text); } catch { return null; }
+}
+
+// ---------------------------------------------------------------------------
+// Sincronização WhatsApp -> BancoLead (best-effort, nunca bloqueia a resposta).
+// Funções puras exportadas para teste local; syncToBancoLead tem try/catch
+// próprio e qualquer erro só é logado.
+// ---------------------------------------------------------------------------
+
+// Só dígitos. Ex.: '5511998887766@c.us' -> '5511998887766'.
+export function normalizePhoneDigits(value) {
+  return digits(value);
+}
+
+// Chave canônica de identidade do lead: últimos 11 dígitos quando houver 11+
+// dígitos. O JID traz 55+DDD+número (13 dígitos) e o cadastro manual pode ter
+// só DDD+número (11 dígitos); os últimos 11 casam os dois.
+export function canonicalPhoneKey(value) {
+  const d = digits(value);
+  if (!d) return '';
+  return d.length >= 11 ? d.slice(-11) : d;
+}
+
+// Telefone com DDI para gravar em bancolead_leads.phone. Ex.: '+5511998887766'.
+export function formatPhoneWithDdi(value) {
+  const d = digits(value);
+  if (!d) return '';
+  if (d.length >= 12 && d.startsWith('55')) return '+' + d;
+  return '+55' + d;
+}
+
+// Nome placeholder de telefone, nunca nome de pessoa: 'WhatsApp +5511...'.
+export function isPlaceholderLeadName(name, phoneValue) {
+  const n = String(name || '').trim();
+  if (!n) return false;
+  if (/^whatsapp\s+\+?[\d\s().-]+$/i.test(n)) return true;
+  const phone = formatPhoneWithDdi(phoneValue);
+  return phone ? n === 'WhatsApp ' + phone : false;
+}
+
+const COMODIDADE_KEYS = ['piscina', 'churrasqueira', 'area_gourmet', 'servico_praia', 'pet', 'acessibilidade'];
+
+function qualificationDate(value) {
+  const text = String(value == null ? '' : value).trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
+}
+
+function qualificationNumber(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function qualificationBool(value) {
+  if (value === true) return true;
+  if (value === false) return false;
+  return null;
+}
+
+// Normaliza a "qualificacao" do Gemini: só campos conhecidos, ausentes = null.
+// Nunca inventa: qualquer valor fora do formato esperado vira null.
+export function sanitizeQualification(raw) {
+  const q = raw && typeof raw === 'object' ? raw : {};
+  const comodidades = q.comodidades && typeof q.comodidades === 'object' ? q.comodidades : {};
+  const cleanedComodidades = {};
+  COMODIDADE_KEYS.forEach(key => { cleanedComodidades[key] = qualificationBool(comodidades[key]); });
+  const localizacoes = (Array.isArray(q.localizacoes) ? q.localizacoes : [])
+    .map(item => String(item == null ? '' : item).trim())
+    .filter(Boolean)
+    .filter((item, index, list) => list.findIndex(other => other.toLowerCase() === item.toLowerCase()) === index);
+  return {
+    nome: typeof q.nome === 'string' && q.nome.trim() ? q.nome.trim().slice(0, 180) : null,
+    checkin: qualificationDate(q.checkin),
+    checkout: qualificationDate(q.checkout),
+    hospedes: qualificationNumber(q.hospedes),
+    adultos: qualificationNumber(q.adultos),
+    criancas: qualificationNumber(q.criancas),
+    dormitorios_min: qualificationNumber(q.dormitorios_min),
+    suites_min: qualificationNumber(q.suites_min),
+    orcamento_valor: qualificationNumber(q.orcamento_valor),
+    orcamento_tipo: ['diaria', 'total', 'pacote'].includes(q.orcamento_tipo) ? q.orcamento_tipo : null,
+    localizacoes,
+    distancia_praia_max_m: qualificationNumber(q.distancia_praia_max_m),
+    comodidades: cleanedComodidades,
+    observacoes: typeof q.observacoes === 'string' && q.observacoes.trim()
+      ? q.observacoes.trim().slice(0, 500)
+      : null
+  };
+}
+
+// Decisão de orçamento: 'total'/'pacote' é valor do período e vira
+// orcamento_max; 'diaria' NUNCA vira orcamento_max (valor por noite não é
+// teto do período) e fica só registrado em regras.
+export function decideBudget(qualification) {
+  const q = sanitizeQualification(qualification);
+  if (q.orcamento_valor == null) return { orcamento_max: null };
+  if (q.orcamento_tipo === 'total' || q.orcamento_tipo === 'pacote') {
+    return { orcamento_max: q.orcamento_valor };
+  }
+  return { orcamento_max: null };
+}
+
+// Monta o patch do lead_search_profiles a partir da qualificação.
+// Regra central: campo não informado NÃO apaga o que já existe.
+// localizacoes = união sem duplicar; comodidades = merge (só true soma);
+// observacoes = acrescenta sem apagar a anterior (máx. ~1000 caracteres).
+export function mergeSearchProfile(existing, qualification) {
+  const q = sanitizeQualification(qualification);
+  const prev = existing && typeof existing === 'object' ? existing : {};
+  const patch = {};
+  if (q.checkin) patch.data_checkin = q.checkin;
+  if (q.checkout) patch.data_checkout = q.checkout;
+  if (q.hospedes != null) patch.hospedes = q.hospedes;
+  if (q.dormitorios_min != null) patch.dormitorios_min = q.dormitorios_min;
+  if (q.suites_min != null) patch.suites_min = q.suites_min;
+  if (q.distancia_praia_max_m != null) patch.distancia_praia_max_m = q.distancia_praia_max_m;
+  const budget = decideBudget(q);
+  if (budget.orcamento_max != null) patch.orcamento_max = budget.orcamento_max;
+  if (Array.isArray(q.localizacoes) && q.localizacoes.length) {
+    const prevLocs = Array.isArray(prev.localizacoes) ? prev.localizacoes : [];
+    const seen = new Set(prevLocs.map(item => String(item).trim().toLowerCase()));
+    const merged = [...prevLocs];
+    q.localizacoes.forEach(loc => {
+      if (!seen.has(loc.toLowerCase())) { seen.add(loc.toLowerCase()); merged.push(loc); }
+    });
+    patch.localizacoes = merged;
+  }
+  const prevComodidades = prev.comodidades && typeof prev.comodidades === 'object' ? prev.comodidades : {};
+  const newComodidades = {};
+  let hasComodidade = false;
+  COMODIDADE_KEYS.forEach(key => {
+    if (q.comodidades[key] === true) { newComodidades[key] = true; hasComodidade = true; }
+  });
+  if (hasComodidade) patch.comodidades = { ...prevComodidades, ...newComodidades };
+  if (q.observacoes) {
+    const prevObs = typeof prev.observacoes === 'string' ? prev.observacoes : '';
+    if (!prevObs.includes(q.observacoes)) {
+      patch.observacoes = (prevObs ? prevObs + '\n' + q.observacoes : q.observacoes).slice(0, 1000);
+    }
+  }
+  return patch;
+}
+
+// Regras (jsonb) do perfil: rastreabilidade da origem WhatsApp + dados que
+// não têm coluna própria (ou que não podem virar teto de orçamento).
+export function buildBancoLeadRegras({ qualification, conversationKey, phoneDigits, nowIso, lastMessages }) {
+  const q = sanitizeQualification(qualification);
+  return {
+    origem: 'whatsapp',
+    whatsapp_conversation_key: conversationKey || null,
+    whatsapp_phone: formatPhoneWithDdi(phoneDigits) || null,
+    whatsapp_atualizado_em: nowIso || new Date().toISOString(),
+    nome_confirmado: q.nome != null,
+    orcamento_tipo: q.orcamento_tipo,
+    orcamento_valor: q.orcamento_valor,
+    adultos: q.adultos,
+    criancas: q.criancas,
+    pet: q.comodidades.pet,
+    acessibilidade: q.comodidades.acessibilidade,
+    whatsapp_ultimas_mensagens: (Array.isArray(lastMessages) ? lastMessages : [])
+      .slice(-3)
+      .map(item => ({ role: item.role, message: item.message }))
+  };
+}
+
+async function resolveBancoLeadWorkspaceId(cfg) {
+  const fromEnv = String(process.env.BANCOLEAD_WORKSPACE_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  const members = await db(cfg, 'crm_workspace_members?select=workspace_id&limit=1000');
+  const distinct = [...new Set((Array.isArray(members) ? members : [])
+    .map(row => row.workspace_id)
+    .filter(Boolean))];
+  if (distinct.length !== 1) {
+    console.log('[BancoLead sync] workspace não determinado: ' + distinct.length +
+      ' workspace(s) distinto(s) em crm_workspace_members e BANCOLEAD_WORKSPACE_ID não definido. Sincronização abortada.');
+    return null;
+  }
+  return distinct[0];
+}
+
+// Sincroniza a conversa qualificada com o BancoLead (mesmo projeto Supabase).
+// Best-effort: qualquer erro é logado e retorna null; nunca lança.
+export async function syncToBancoLead(cfg, { phoneDigits, senderName, conversationKey, qualification, history }) {
+  try {
+    const key = canonicalPhoneKey(phoneDigits);
+    if (!key) {
+      console.log('[BancoLead sync] sem telefone identificável, sincronização abortada.');
+      return null;
+    }
+    const q = sanitizeQualification(qualification);
+    const workspaceId = await resolveBancoLeadWorkspaceId(cfg);
+    if (!workspaceId) return null;
+
+    // 1) Buscar lead pelo telefone (casamento local pela chave canônica).
+    const leads = await db(cfg, 'bancolead_leads?select=id,name,phone,source&limit=300');
+    const list = Array.isArray(leads) ? leads : [];
+    const phoneFormatted = formatPhoneWithDdi(phoneDigits);
+    let lead = list.find(row => {
+      const rowKey = canonicalPhoneKey(row.phone);
+      return rowKey && (rowKey === key || digits(row.phone) === digits(phoneDigits));
+    });
+
+    // Nome real = informado na conversa, ou o sender se parecer nome (com
+    // letras). Um sender só com dígitos é telefone, não nome.
+    const senderLooksLikeName = typeof senderName === 'string' && /[A-Za-zÀ-ÿ]/.test(senderName);
+    const realName = q.nome || (senderLooksLikeName ? senderName.trim() : null);
+    const nowIso = new Date().toISOString();
+
+    if (!lead) {
+      const created = await db(
+        cfg,
+        'bancolead_leads',
+        'POST',
+        {
+          workspace_id: workspaceId,
+          name: realName || ('WhatsApp ' + phoneFormatted),
+          phone: phoneFormatted,
+          source: 'whatsapp',
+          ...(realName ? {} : { notes: 'Lead qualificado pelo WhatsApp (AutoResponder). Nome não confirmado.' })
+        },
+        'return=representation'
+      );
+      lead = Array.isArray(created) ? created[0] : created;
+      if (!lead || !lead.id) throw new Error('Could not create BancoLead lead.');
+    } else if (realName && isPlaceholderLeadName(lead.name, lead.phone)) {
+      // Nome real chegou depois: substitui o placeholder, nunca o contrário.
+      await db(
+        cfg,
+        'bancolead_leads?id=eq.' + encodeURIComponent(lead.id),
+        'PATCH',
+        { name: realName },
+        'return=minimal'
+      );
+      lead = { ...lead, name: realName };
+    }
+
+    // 2) Buscar perfil ativo de temporada do lead.
+    const profiles = await db(
+      cfg,
+      'lead_search_profiles?lead_id=eq.' + encodeURIComponent(lead.id) +
+        '&modalidade=eq.temporada&status=eq.ativo&order=updated_at.desc&limit=1'
+    );
+    const existing = Array.isArray(profiles) ? profiles[0] : null;
+    const lastMessages = (Array.isArray(history) ? history : []).slice(-3);
+    const regras = buildBancoLeadRegras({ qualification: q, conversationKey, phoneDigits, nowIso, lastMessages });
+
+    if (!existing) {
+      const patch = mergeSearchProfile({}, q);
+      const createdProfile = await db(
+        cfg,
+        'lead_search_profiles',
+        'POST',
+        {
+          workspace_id: workspaceId,
+          lead_id: lead.id,
+          modalidade: 'temporada',
+          status: 'ativo',
+          regras,
+          ...patch
+        },
+        'return=representation'
+      );
+      const profile = Array.isArray(createdProfile) ? createdProfile[0] : createdProfile;
+      console.log('[BancoLead sync] lead ' + lead.id + ' criado/atualizado, perfil ' +
+        (profile && profile.id ? profile.id : '?') + ' criado.');
+      return { leadId: lead.id, profileId: profile && profile.id ? profile.id : null, createdLead: true };
+    }
+
+    const patch = mergeSearchProfile(existing, q);
+    const prevRegras = existing.regras && typeof existing.regras === 'object' ? existing.regras : {};
+    await db(
+      cfg,
+      'lead_search_profiles?id=eq.' + encodeURIComponent(existing.id),
+      'PATCH',
+      { ...patch, regras: { ...prevRegras, ...regras }, updated_at: nowIso },
+      'return=minimal'
+    );
+    console.log('[BancoLead sync] lead ' + lead.id + ' atualizado, perfil ' + existing.id + ' atualizado.');
+    return { leadId: lead.id, profileId: existing.id, createdLead: false };
+  } catch (error) {
+    console.error('[BancoLead sync] falha (best-effort, resposta ao WhatsApp não afetada):',
+      error && error.message ? error.message : 'Unknown error');
+    return null;
+  }
 }
 
 function mapProperty(p, prices, reservations) {
@@ -145,11 +427,12 @@ function promptFor(history, catalog, message) {
     'CONDUÇÃO: faça SOMENTE uma pergunta objetiva por mensagem. Comece pelo dado mais importante que ainda falta para avançar. Se o cliente responder parcialmente, reconheça a resposta e pergunte apenas o próximo dado ausente. Se ele já informar datas e hóspedes na mesma mensagem, não repita essas perguntas: avance para quartos, orçamento ou preferências. Se o cliente fizer uma pergunta específica, responda primeiro com os dados confirmados e depois retome a qualificação com uma única pergunta.',
     'APÓS QUALIFICAR: quando tiver pelo menos período, quantidade de hóspedes e uma noção de orçamento ou configuração desejada, filtre o catálogo e apresente poucas opções realmente compatíveis, explicando diferenças relevantes. Se não houver correspondência segura ou faltarem dados de disponibilidade/preço, diga que vai confirmar com a equipe. Não invente opções nem prometa retorno em prazo que não controla.',
     'TOM: não comece todas as mensagens com saudação; não repita frases prontas; varie naturalmente as confirmações; seja cordial, consultivo e conciso. Evite pedir vários dados em uma única pergunta e não transforme a conversa em checklist.',
-    'Faça uma pergunta por vez quando faltar informação. Priorize datas de entrada/saída e quantidade de hóspedes. Não pressione o cliente.'
+    'Faça uma pergunta por vez quando faltar informação. Priorize datas de entrada/saída e quantidade de hóspedes. Não pressione o cliente.',
     'Não confirme reserva, pagamento ou contrato. A confirmação final é humana.',
     'Responda de forma concisa para WhatsApp. Pode dividir em até 3 mensagens usando ||.',
     'Se o cliente pedir atendimento humano, demonstrar irritação ou a conversa exigir negociação humana, informe cordialmente que a equipe continuará e retorne pause_bot=true.',
-    'Retorne SOMENTE JSON válido neste formato: {"reply":"texto para WhatsApp","pause_bot":false}.',
+    'EXTRAÇÃO DE QUALIFICAÇÃO (uso interno, nunca mostre ao cliente e nunca mencione na resposta): além de reply e pause_bot, retorne "qualificacao" com os dados que o cliente JÁ informou nesta conversa, usando o histórico completo. Regras obrigatórias: só inclua o que foi informado de fato; campo não informado = null, nunca invente, nunca deduza, nunca complete com dados do catálogo; datas sempre em YYYY-MM-DD (converta "dia 20 de dezembro" para a data correspondente, usando o ano da conversa quando o cliente não disser o ano); orcamento_tipo é exatamente como o cliente informou — "diaria" se falou por dia/noite, "total" ou "pacote" se falou valor total do período — sem converter um no outro; localizacoes é um array com as praias/bairros citados; comodidades só com true/false quando o cliente mencionou, senão null.',
+    'Retorne SOMENTE JSON válido neste formato: {"reply":"texto para WhatsApp","pause_bot":false,"qualificacao":{"nome":null,"checkin":null,"checkout":null,"hospedes":null,"adultos":null,"criancas":null,"dormitorios_min":null,"suites_min":null,"orcamento_valor":null,"orcamento_tipo":null,"localizacoes":[],"distancia_praia_max_m":null,"comodidades":{"piscina":null,"churrasqueira":null,"area_gourmet":null,"servico_praia":null,"pet":null,"acessibilidade":null},"observacoes":null}}.',
     'Histórico recente:',
     JSON.stringify(history),
     'Catálogo atual de imóveis, preços e reservas:',
@@ -255,6 +538,9 @@ export default async function handler(req, res) {
       'Recebi sua mensagem! Vou conferir as informações e já retorno.';
     const balloons = reply.split('||').map(part => clean(part, 900)).filter(Boolean).slice(0, 3);
     const pause = Boolean(parsed && parsed.pause_bot === true);
+    // A extração nunca pode quebrar a resposta: se falhar, segue sem sync.
+    let qualification = null;
+    try { qualification = sanitizeQualification(parsed && parsed.qualificacao); } catch { qualification = null; }
 
     stage = 'saving response';
     await db(cfg, 'whatsapp_bot_messages', 'POST', {
@@ -271,6 +557,21 @@ export default async function handler(req, res) {
         { bot_paused: true, last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() },
         'return=minimal'
       );
+    }
+
+    // Sincronização BancoLead (best-effort): a resposta ao cliente já está
+    // pronta; o sync nunca altera o payload de retorno e tem teto de 8s
+    // para não segurar o webhook. Erros só são logados dentro do sync.
+    stage = 'syncing BancoLead';
+    try {
+      const phoneDigits = digits(chatId) || digits(sender);
+      await Promise.race([
+        syncToBancoLead(cfg, { phoneDigits, senderName: sender, conversationKey, qualification, history }),
+        new Promise(resolve => setTimeout(() => resolve(null), 8000))
+      ]);
+    } catch (error) {
+      console.error('[BancoLead sync] erro fora do sync (ignorado):',
+        error && error.message ? error.message : 'Unknown error');
     }
     return res.status(200).json({
       replies: balloons.map((text, index) => Object.assign({ message: text }, index > 0 ? { delay: 2 } : {}))
