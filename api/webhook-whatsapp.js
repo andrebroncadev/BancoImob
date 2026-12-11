@@ -1,0 +1,287 @@
+/* Webhook do agente de WhatsApp do BancoImob via Evolution API v2.
+ *
+ * Fluxo: a Evolution API (instância conectada ao número do Andre por QR Code)
+ * dispara POST aqui a cada messages.upsert. O código consulta o Supabase
+ * (imóveis, preços, reservas, histórico), pergunta ao Gemini o que responder
+ * e devolve a resposta em balões curtos pela Evolution.
+ *
+ * Formato confirmado na documentação da Evolution API v2 (dez/2026):
+ *  - evento: { event: 'messages.upsert', instance, data: { key: { remoteJid,
+ *    fromMe, id }, message: { conversation | extendedTextMessage.text |
+ *    imageMessage.caption }, messageType, messageTimestamp, pushName } }
+ *  - envio: POST {EVOLUTION_API_URL}/message/sendText/{EVOLUTION_INSTANCE}
+ *    com header `apikey: {EVOLUTION_API_KEY}` e body { number, text },
+ *    number só com dígitos (código do país + DDD + número), resposta 201.
+ *
+ * Suposições documentadas (não confirmáveis só pela documentação pública):
+ *  1. A Evolution também dispara messages.upsert com fromMe=true para as
+ *     mensagens que o próprio bot enviou pela API. Para não pausar o bot por
+ *     causa do eco da própria resposta, um fromMe só pausa quando o texto NÃO
+ *     coincide com a última mensagem 'model' gravada para aquele telefone.
+ *     Se a sua versão da Evolution não ecoar as mensagens enviadas, o filtro
+ *     é inofensivo: mensagem manual do Andre nunca coincide com a do bot.
+ *  2. Em versões novas da Evolution o remoteJid pode vir como @lid em vez de
+ *     @s.whatsapp.net. Nesse caso o telefone é lido de data.sender (quando
+ *     vier como @s.whatsapp.net); se não houver telefone válido, a mensagem
+ *     é ignorada e registrada no log sem conteúdo.
+ *  3. O nome do evento de configuração do webhook varia por versão
+ *     (MESSAGES_UPSERT / webhookByEvents). Na instância, ative só o evento
+ *     MESSAGES_UPSERT apontando para
+ *     https://bancoimob-bronca.vercel.app/api/webhook-whatsapp
+ *
+ * Segurança: responde sempre 200 para POST válido (evita retry em loop da
+ * Evolution); nunca loga chaves nem o conteúdo das mensagens; segredos só
+ * por variáveis de ambiente da Vercel.
+ */
+export const config = { maxDuration: 60 };
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const cleanText = value => String(value ?? '').trim().slice(0, 4000);
+const onlyDigits = value => String(value ?? '').replace(/\D/g, '');
+
+function configEnv() {
+  const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const supabaseSecret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  const geminiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  const evolutionUrl = String(process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
+  const evolutionKey = process.env.EVOLUTION_API_KEY || '';
+  const evolutionInstance = process.env.EVOLUTION_INSTANCE || '';
+  if (!supabaseUrl || !supabaseSecret) throw new Error('Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no Vercel.');
+  if (!geminiKey) throw new Error('Configure GEMINI_API_KEY no Vercel.');
+  if (!evolutionUrl || !evolutionKey || !evolutionInstance) throw new Error('Configure EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE no Vercel.');
+  return { supabaseUrl, supabaseSecret, geminiKey, evolutionUrl, evolutionKey, evolutionInstance };
+}
+
+async function dbRequest(cfg, path, method = 'GET', body, prefer) {
+  const response = await fetch(cfg.supabaseUrl + '/rest/v1/' + path, {
+    method,
+    headers: {
+      apikey: cfg.supabaseSecret,
+      Authorization: 'Bearer ' + cfg.supabaseSecret,
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {})
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+  if (!response.ok) {
+    const detail = [data?.message, data?.details, data?.hint, data?.code].filter(Boolean).join(' · ');
+    throw new Error('Supabase HTTP ' + response.status + ': ' + (detail || 'Falha ao consultar o BancoImob.'));
+  }
+  return data;
+}
+
+async function upsertLead(cfg, row) {
+  const saved = await dbRequest(cfg, 'whatsapp_leads', 'POST', row, 'resolution=merge-duplicates,return=representation');
+  return Array.isArray(saved) ? saved[0] : saved;
+}
+
+async function saveMessage(cfg, telefone, role, conteudo) {
+  await dbRequest(cfg, 'whatsapp_mensagens', 'POST', { telefone, role, conteudo });
+}
+
+/* Envia um balão de texto pela Evolution API. */
+async function sendText(cfg, number, text) {
+  const response = await fetch(cfg.evolutionUrl + '/message/sendText/' + encodeURIComponent(cfg.evolutionInstance), {
+    method: 'POST',
+    headers: { apikey: cfg.evolutionKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ number, text }),
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error('Evolution HTTP ' + response.status + ': ' + detail.slice(0, 200));
+  }
+}
+
+/* Chama o Gemini (mesmo padrão de api/generate-description.js, com fallback). */
+async function askGemini(cfg, prompt) {
+  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+  const requestModel = async modelName => {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.geminiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 900, responseMimeType: 'application/json' }
+      }),
+      signal: AbortSignal.timeout(22000)
+    });
+    const result = await response.json().catch(() => ({}));
+    return { response, result, model: modelName };
+  };
+  let attempt;
+  try {
+    attempt = await requestModel(model);
+  } catch (error) {
+    const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
+    if (!timedOut || !fallbackModel || fallbackModel === model) throw error;
+    attempt = await requestModel(fallbackModel);
+  }
+  if (!attempt.response.ok && [404, 429, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
+    attempt = await requestModel(fallbackModel);
+  }
+  if (!attempt.response.ok) {
+    const providerMessage = attempt.result?.error?.message || attempt.result?.error?.status || ('HTTP ' + attempt.response.status);
+    throw new Error('Gemini HTTP ' + attempt.response.status + ': ' + providerMessage);
+  }
+  return (attempt.result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
+}
+
+function extractJson(raw) {
+  const text = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+/* Extrai o telefone (só dígitos) do JID; devolve '' quando não for possível. */
+function phoneFromJid(remoteJid, sender) {
+  for (const jid of [remoteJid, sender]) {
+    if (typeof jid === 'string' && jid.endsWith('@s.whatsapp.net')) {
+      const digits = onlyDigits(jid.split('@')[0]);
+      if (digits.length >= 10) return digits;
+    }
+  }
+  if (typeof remoteJid === 'string' && /^\d{10,}$/.test(remoteJid)) return remoteJid;
+  return '';
+}
+
+function extractText(message) {
+  if (!message || typeof message !== 'object') return '';
+  return cleanText(
+    message.conversation ||
+    message.extendedTextMessage?.text ||
+    message.imageMessage?.caption ||
+    message.videoMessage?.caption ||
+    ''
+  );
+}
+
+const OVERLAP_NOTE = 'Um imóvel NÃO está disponível nas datas que se sobrepõem a uma reserva/bloqueio listado em "reservas". Compare as datas antes de oferecer.';
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
+
+  let cfg;
+  try { cfg = configEnv(); } catch (error) {
+    console.error('[BancoImob whatsapp]', error?.message || error);
+    return res.status(200).json({ ok: false, error: error.message });
+  }
+
+  let stage = 'validating webhook';
+  let telefone = '';
+  try {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const event = String(body.event || '').toLowerCase();
+    if (event && event !== 'messages.upsert') return res.status(200).json({ ok: true, ignored: 'event' });
+
+    const data = body.data && typeof body.data === 'object' ? body.data : {};
+    const remoteJid = String(data.key?.remoteJid || '');
+    if (!remoteJid || remoteJid.endsWith('@g.us') || remoteJid === 'status@broadcast' || remoteJid.endsWith('@broadcast')) {
+      return res.status(200).json({ ok: true, ignored: 'group-or-broadcast' });
+    }
+    telefone = phoneFromJid(remoteJid, data.sender);
+    if (!telefone) {
+      console.error('[BancoImob whatsapp] remoteJid sem telefone válido; mensagem ignorada.');
+      return res.status(200).json({ ok: true, ignored: 'no-phone' });
+    }
+    const fromMe = data.key?.fromMe === true;
+    const text = extractText(data.message);
+
+    /* Mensagem do próprio número (Andre falando pelo celular) pausa o bot.
+     * O eco das mensagens que o bot enviou pela API também chega com
+     * fromMe=true: ele é reconhecido pela última mensagem 'model' gravada
+     * e ignorado, para o bot não se pausar sozinho (ver cabeçalho). */
+    if (fromMe) {
+      stage = 'handling own message';
+      if (text) {
+        const lastModel = await dbRequest(cfg, 'whatsapp_mensagens?select=conteudo&telefone=eq.' + telefone + '&role=eq.model&order=created_at.desc&limit=1');
+        const lastText = cleanText(Array.isArray(lastModel) && lastModel[0] ? lastModel[0].conteudo : '');
+        if (lastText && lastText.split('||').map(s => s.trim()).includes(text)) {
+          return res.status(200).json({ ok: true, ignored: 'own-bot-echo' });
+        }
+        await upsertLead(cfg, { telefone, bot_pausado: true, updated_at: new Date().toISOString() });
+        await saveMessage(cfg, telefone, 'user', '[Andre assumiu pelo celular] ' + text);
+      } else {
+        await upsertLead(cfg, { telefone, bot_pausado: true, updated_at: new Date().toISOString() });
+      }
+      return res.status(200).json({ ok: true, paused: true });
+    }
+
+    if (!text) return res.status(200).json({ ok: true, ignored: 'no-text' });
+
+    /* Trava humana: se o Andre assumiu, o bot não responde. */
+    stage = 'checking lead';
+    const leads = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=eq.' + telefone);
+    const lead = Array.isArray(leads) && leads[0] ? leads[0] : null;
+    if (lead?.bot_pausado) return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
+    if (!lead) await upsertLead(cfg, { telefone });
+    await saveMessage(cfg, telefone, 'user', text);
+
+    /* Contexto: últimas 12 mensagens + imóveis ativos com preços e reservas. */
+    stage = 'loading context';
+    const historyRows = await dbRequest(cfg, 'whatsapp_mensagens?select=role,conteudo&telefone=eq.' + telefone + '&order=created_at.desc&limit=12');
+    const history = (Array.isArray(historyRows) ? historyRows : []).reverse();
+    const properties = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,cidade,capacidade,dormitorios,suites,distancia_praia,descricao,precos_datas_atualizado_em&ativo=eq.true&order=titulo.asc') || [];
+    const prices = await dbRequest(cfg, 'mare_precos_imovel?select=imovel_id,tipo,nome_periodo,data_inicio,data_fim,valor,noites_minimas&order=data_inicio.asc') || [];
+    const bookings = await dbRequest(cfg, 'mare_reservas?select=imovel_id,data_inicio,data_fim,status&status=in.(bloqueado,reservado,confirmado)&order=data_inicio.asc') || [];
+    const byProperty = id => ({
+      precos: prices.filter(p => p.imovel_id === id).map(p => ({
+        tipo: p.tipo, periodo: p.nome_periodo || null, inicio: p.data_inicio, fim: p.data_fim,
+        valor: p.valor, noites_minimas: p.noites_minimas
+      })),
+      reservas: bookings.filter(b => b.imovel_id === id).map(b => ({ inicio: b.data_inicio, fim: b.data_fim, status: b.status }))
+    });
+    const catalog = properties.map(p => ({
+      titulo: p.titulo, bairro: p.bairro, cidade: p.cidade, capacidade: p.capacidade,
+      dormitorios: p.dormitorios, suites: p.suites, distancia_praia_m: p.distancia_praia,
+      descricao: p.descricao, precos_datas_atualizado_em: p.precos_datas_atualizado_em,
+      ...byProperty(p.id)
+    }));
+
+    stage = 'asking Gemini';
+    const prompt = [
+      'Você é a atendente de locação por temporada do BancoImob, em Juquehy e São Sebastião (Litoral Norte de São Paulo). Fale em português brasileiro, tom natural e cordial, como quem recebe um hóspede.',
+      'Regras: responda em balões curtos separados por || (cada balão é uma mensagem de WhatsApp). Use SOMENTE os dados do catálogo abaixo. Nunca invente preço, disponibilidade, capacidade, distância da praia, dormitórios ou qualquer dado. Nunca confirme uma reserva nem passe valor fora da tabela. Se a data pedida não estiver no catálogo ou a informação estiver desatualizada (precos_datas_atualizado_em com mais de 30 dias), diga que vai confirmar com o Andre e pergunte o que mais ele precisa.',
+      OVERLAP_NOTE,
+      'Responda SOMENTE com JSON neste formato exato: {"reply": "balão 1 || balão 2", "nome": "nome do lead ou null", "datas_desejadas": "datas ou null", "qtd_pessoas": número ou null, "orcamento_estimado": número ou null, "pausar_bot": false}. Em "pausar_bot" ponha true só se o lead pedir para falar com uma pessoa, se ficar irritado ou se a conversa travar.',
+      'Histórico recente (role user/model):',
+      JSON.stringify(history),
+      'Catálogo de imóveis ativos com preços e reservas:',
+      JSON.stringify(catalog),
+      'Mensagem atual do lead:',
+      text
+    ].join('\n\n');
+    const rawReply = await askGemini(cfg, prompt);
+    const parsed = extractJson(rawReply);
+    const reply = cleanText(parsed?.reply || rawReply).slice(0, 4000) || 'Oi! Pode me dizer as datas e quantas pessoas? Assim eu te mostro os imóveis disponíveis.';
+
+    stage = 'saving reply';
+    await saveMessage(cfg, telefone, 'model', reply);
+    const leadUpdate = { telefone, updated_at: new Date().toISOString() };
+    if (parsed) {
+      if (typeof parsed.nome === 'string' && parsed.nome.trim()) leadUpdate.nome = parsed.nome.trim().slice(0, 120);
+      if (typeof parsed.datas_desejadas === 'string' && parsed.datas_desejadas.trim()) leadUpdate.datas_desejadas = parsed.datas_desejadas.trim().slice(0, 200);
+      if (Number.isInteger(parsed.qtd_pessoas) && parsed.qtd_pessoas > 0) leadUpdate.qtd_pessoas = parsed.qtd_pessoas;
+      if (typeof parsed.orcamento_estimado === 'number' && parsed.orcamento_estimado > 0) leadUpdate.orcamento_estimado = parsed.orcamento_estimado;
+      if (parsed.pausar_bot === true) leadUpdate.bot_pausado = true;
+    }
+    await upsertLead(cfg, leadUpdate);
+
+    stage = 'sending reply';
+    const balloons = reply.split('||').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 2000));
+    for (let i = 0; i < balloons.length; i++) {
+      if (i > 0) await sleep(1500);
+      await sendText(cfg, telefone, balloons[i]);
+    }
+    return res.status(200).json({ ok: true, balloons: balloons.length, paused: leadUpdate.bot_pausado === true });
+  } catch (error) {
+    // Log sem conteúdo de mensagem nem segredos: só a etapa e o motivo.
+    console.error('[BancoImob whatsapp]', stage, telefone ? '(tel …' + telefone.slice(-4) + ')' : '', error?.message || error);
+    return res.status(200).json({ ok: false, error: 'Falha ao ' + stage + '.' });
+  }
+}
