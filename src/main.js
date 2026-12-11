@@ -187,7 +187,7 @@ function priceMatches(home,filters){const hasPrice=filters.minPrice!==''||filter
 /* Faixa de preço do menu suspenso: chave "min-max" (vazio = sem limite). */
 function priceRangeKey(mn,mx){if(mn===''&&mx==='')return '';const key=(mn||'')+'-'+(mx||'');return ['-5000','5000-10000','10000-25000','25000-50000','50000-'].includes(key)?key:''}
 /* Mostra a composição do preço no cartão, sem alterar o registro original. */
-function homePriceSummary(home){const q=getStayQuote(home,state.filters);if(!q)return '';const money=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2});return '<div class="card-price-quote"><b>'+q.nights+' diárias</b><strong>'+money(q.amount)+'</strong><small>'+money(q.rate)+' por noite</small></div>'}
+function homePriceSummary(home){const q=getStayQuote(home,state.filters);if(!q)return '';const money=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:2});return '<div class="card-price-quote"><b>'+q.nights+' diárias</b><strong>'+money(q.amount)+'</strong><small>'+(q.type==='pacote'?'Pacote completo':money(q.rate)+' por noite')+'</small></div>'}
 
 /* PREÇOS E DATAS — visão única estilo Airbnb: um calendário por imóvel
  * mostra a diária de cada dia. Selecionar um período permite definir o
