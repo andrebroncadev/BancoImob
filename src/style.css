@@ -575,6 +575,8 @@ html[data-theme="dark"] .card-status.status-disponivel{color:#7cc79b}
 
 /* PREÇOS E DATAS — calendário estilo Airbnb. */
 .cal-summary{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.price-freshness{display:block;margin-top:3px;font-size:11px;line-height:1.5;color:var(--theme-muted)}
+.price-freshness-stale{color:var(--theme-red);font-weight:700}
 .cal-summary b{display:block;font-size:15px}
 .cal-base{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
 .cal-month-nav{display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px}
