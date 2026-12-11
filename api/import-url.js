@@ -281,6 +281,59 @@ function collectImages(html, current) {
   }
   return candidates.sort((a,b)=>b.score-a.score||a.order-b.order).map(x=>x.url);
 }
+/* Airbnb: só as fotos da galeria do próprio anúncio. As fotos do anúncio
+ * vivem no CDN a0.muscache.com, em /im/pictures/miso/Hosting-<id>/... (ou
+ * /hosting/Hosting-<id>/...), onde <id> é o id do anúncio (/rooms/<id>).
+ * O avatar do anfitrião fica em /im/pictures/user/ e as fotos de
+ * "anúncios parecidos" têm outro Hosting-<id> — ambos ficam fora. A mesma
+ * foto aparece em vários tamanhos (?im_w=720/1440, /original/): deduplica
+ * pelo nome do arquivo e fica com a maior versão, na ordem da galeria. */
+function airbnbGalleryImages(source, base) {
+  const text = String(source || '')
+    .replace(/\\\//g, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/&amp;/gi, '&');
+  let roomId = '';
+  try { roomId = new URL(base).pathname.match(/\/rooms\/(\d+)/)?.[1] || ''; } catch {}
+  const rawUrls = text.match(/https?:\/\/a0\.muscache\.com\/im\/pictures\/[^\s"'<>\\]+/gi) || [];
+  const hostingCount = new Map();
+  const parsed = [];
+  for (const raw of rawUrls) {
+    const cleaned = raw.replace(/\\u0026/gi, '&').replace(/&amp;/gi, '&').replace(/[),;]+$/, '');
+    let url;
+    try { url = new URL(cleaned, base); } catch { continue; }
+    if (url.hostname.toLowerCase() !== 'a0.muscache.com') continue;
+    if (!/^\/im\/pictures\//i.test(url.pathname)) continue;
+    if (/\/im\/pictures\/user\//i.test(url.pathname) || /\/im\/users\//i.test(url.pathname)) continue;
+    if (!/\.(?:jpe?g|png|webp|avif)$/i.test(url.pathname)) continue;
+    const hosting = url.pathname.match(/\/hosting-(\d+)\//i)?.[1] || '';
+    let file = '';
+    try { file = decodeURIComponent(url.pathname.split('/').pop() || '').toLowerCase(); } catch { continue; }
+    if (!file) continue;
+    const width = Number(url.searchParams.get('im_w') || 0) || 0;
+    const original = /\/original\//i.test(url.pathname);
+    hostingCount.set(hosting, (hostingCount.get(hosting) || 0) + 1);
+    parsed.push({ url: url.toString(), hosting, file, width, original, order: parsed.length });
+  }
+  // O anúncio da página é o Hosting-<id> da URL (/rooms/<id>); sem ele, o
+  // Hosting mais frequente na página (as fotos do anúncio dominam).
+  let wanted = roomId;
+  if (!wanted) {
+    let best = 0;
+    for (const [hosting, count] of hostingCount) {
+      if (hosting && count > best) { best = count; wanted = hosting; }
+    }
+  }
+  const byFile = new Map();
+  for (const item of parsed) {
+    if (wanted && item.hosting !== wanted) continue;
+    const score = (item.original ? 100000 : 0) + item.width;
+    const existing = byFile.get(item.file);
+    if (!existing || score > existing.score) byFile.set(item.file, { ...item, score });
+  }
+  return [...byFile.values()].sort((a, b) => a.order - b.order).map(item => item.url);
+}
+
 function collectAllImages(html, current) {
   const host = (() => { try { return new URL(current).hostname.toLowerCase(); } catch { return ''; } })();
 
@@ -425,8 +478,13 @@ export default async function handler(req, res) {
     const readerDescription = readerText.match(/(?:^|\n)#{1,4}\s*(?:Descrição|Description)[^\n]*\n([\s\S]*?)(?=\n#{1,4}\s*(?:Disponibilidade|Preços?|O que tem|Características|Localização|Location|Reviews|Avaliações)|$)/i)?.[1]?.replace(/\n+/g, ' ').trim() || '';
     const description = meta(html, 'og:description', 'description', 'twitter:description') || readerDescription;
     const isCasaTemporada = /(^|\.)casatemporada\.com$/i.test(current.hostname);
+    const isAirbnb = /(^|\.)airbnb\.com(\.br)?$/i.test(current.hostname);
     const casaGallery = isCasaTemporada && html ? await casaTemporadaExtraImages(html, current) : [];
-    const images = casaGallery.length ? casaGallery : (html ? collectAllImages(html, current) : readerImages(readerText, current));
+    let images;
+    if (casaGallery.length) images = casaGallery;
+    else if (isAirbnb) images = airbnbGalleryImages(html || readerText, current);
+    else if (html) images = collectAllImages(html, current);
+    else images = readerImages(readerText, current);
     const videoRaw = meta(html, 'og:video:secure_url', 'og:video', 'og:video:url', 'twitter:player:stream');
     let video = '';
     if (videoRaw) {

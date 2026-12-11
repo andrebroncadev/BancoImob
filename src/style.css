@@ -75,6 +75,8 @@ header{background:#fffefa;border-color:#e8e1d3}
 .import-gallery-preview figcaption{font-size:10px;color:#77756f;padding-top:4px}
 .import-gallery-preview .image-unavailable{background:#f3eee4;padding:6px;border-radius:7px}
 .import-gallery-empty{font-size:11px;color:#77756f;background:#f8f6f1;border-radius:9px;padding:12px;margin-bottom:14px;line-height:1.5}
+.import-gallery-preview .import-photo-keep{display:flex;align-items:center;gap:4px;font-size:10px;color:#55534c;padding-top:4px;cursor:pointer}
+.import-gallery-preview .import-photo-keep input{accent-color:#17345b}
 .card-actions{flex-wrap:wrap}
 .card-actions button{min-height:30px;padding:6px 9px}
 .card-actions .danger-text{color:#a33e36;border-color:#e8cbc6;background:#fffaf9}

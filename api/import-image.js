@@ -1,4 +1,4 @@
-const LISTING_HOST = /(^|\.)(temporadalivre\.com|casatemporada\.com)$/i;
+const LISTING_HOST = /(^|\.)(temporadalivre\.com|casatemporada\.com|airbnb\.com|airbnb\.com\.br)$/i;
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 
 function decodeHtml(value = '') {
@@ -16,7 +16,7 @@ function decodeHtml(value = '') {
 function listingUrl(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || !LISTING_HOST.test(url.hostname) || url.username || url.password) {
-    throw new Error('Use um link HTTPS do TemporadaLivre ou CasaTemporada.');
+    throw new Error('Use um link HTTPS do TemporadaLivre, CasaTemporada ou Airbnb.');
   }
   return url;
 }
@@ -84,7 +84,12 @@ export default async function handler(req, res) {
       const embeddedCasaPhoto = requested.hostname.toLowerCase() === currentListing.hostname.toLowerCase() &&
         requestedPath.toLowerCase().startsWith('/uploads/anuncios/fotos/') &&
         decoded.includes(requestedPath);
-      return exactUrl || embeddedCasaPhoto;
+      // Airbnb: a foto vive no CDN a0.muscache.com; aceitar quando o caminho
+      // da foto (sem os parâmetros de tamanho) aparece na página/na leitura.
+      const embeddedAirbnbPhoto = /(^|\.)airbnb\.com(\.br)?$/i.test(currentListing.hostname) &&
+        requested.hostname.toLowerCase() === 'a0.muscache.com' &&
+        decoded.includes(requestedPath);
+      return exactUrl || embeddedCasaPhoto || embeddedAirbnbPhoto;
     };
     if (!imageMatches(sourceText)) {
       try {
