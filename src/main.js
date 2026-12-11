@@ -162,7 +162,25 @@ function hasActiveCatalogFilters(){
  return Boolean(state.query||state.statusFilter!=='todos'||f.guests||f.bedrooms||f.suites||f.bathrooms||f.distance||f.bairro||f.type||f.startDate||f.endDate||f.minPrice||f.maxPrice||f.amenities.length);
 }
 function stayNights(a,b){return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000)}
-function getStayQuote(home,filters){const start=filters.startDate,end=filters.endDate;if(!start||!end||end<=start)return null;const nights=stayNights(start,end);const rows=state.prices.filter(r=>r.imovel_id===home.id&&r.tipo==='diaria'&&Number(r.valor)>0);const row=rows.find(r=>!r.data_inicio&&!r.data_fim&&normalizeSearchText(r.nome_periodo)==='diaria base')||rows.find(r=>r.data_inicio&&r.data_fim&&start>=r.data_inicio&&end<=r.data_fim);if(!row)return null;const rate=Number(row.valor);return {type:'diaria',amount:rate*nights,nights,start,end,rate,row}}
+function getStayQuote(home,filters){
+ const start=filters.startDate,end=filters.endDate;if(!start||!end||end<=start)return null;
+ const nights=stayNights(start,end),rows=state.prices.filter(r=>r.imovel_id===home.id&&Number(r.valor)>0);
+ const pack=rows.find(r=>r.tipo==='pacote'&&r.data_inicio===start&&r.data_fim===end);
+ if(pack&&nights>=(Number(pack.noites_minimas)||1))return {type:'pacote',amount:Number(pack.valor),nights,start,end,rate:null,row:pack};
+ const daily=rows.filter(r=>r.tipo==='diaria');
+ const base=daily.find(r=>!r.data_inicio&&!r.data_fim&&normalizeSearchText(r.nome_periodo)==='diaria base');
+ let amount=0,used=[];
+ for(let i=0;i<nights;i++){
+  const d=new Date(start+'T12:00:00');d.setDate(d.getDate()+i);
+  const day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const row=daily.filter(r=>r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim).sort((a,b)=>stayNights(a.data_inicio,a.data_fim)-stayNights(b.data_inicio,b.data_fim))[0]||base;
+  if(!row)return null;
+  amount+=Number(row.valor);used.push(row);
+ }
+ const minNights=Math.max(1,...used.map(r=>Number(r.noites_minimas)||1));
+ if(nights<minNights)return null;
+ return {type:'diaria',amount,nights,start,end,rate:amount/nights,row:used[0]};
+}
 function isHomeAvailable(home,filters){const start=filters.startDate,end=filters.endDate;if(!start||!end||end<=start)return true;return !state.reservations.some(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<end&&r.data_fim>start)}
 /* A faixa de preço compara o valor total da hospedagem. */
 function priceMatches(home,filters){const hasPrice=filters.minPrice!==''||filters.maxPrice!=='';if(!hasPrice)return true;if(!hasPeriod(filters))return true;const quote=getStayQuote(home,filters);if(!quote)return false;const min=filters.minPrice===''?null:Number(filters.minPrice),max=filters.maxPrice===''?null:Number(filters.maxPrice);if(min!==null&&(!Number.isFinite(min)||min<0))return false;if(max!==null&&(!Number.isFinite(max)||max<0))return false;return (min===null||quote.amount>=min)&&(max===null||quote.amount<=max)}
@@ -210,10 +228,13 @@ async function stampPricesDatesUpdated(imovelId){
  try{const r=await db.from('mare_imoveis').update({precos_datas_atualizado_em:now}).eq('id',imovelId);if(r&&r.error)console.warn('Carimbo de preços/datas não gravado:',r.error.message)}catch(e){/* coluna ainda sem migration: o preço/data já foi salvo */}
 }
 function calDailyRate(home,day){
- const rows=state.prices.filter(r=>r.imovel_id===home.id&&r.tipo==='diaria'&&Number(r.valor)>0);
- const seasonal=rows.find(r=>r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim);
+ const rows=state.prices.filter(r=>r.imovel_id===home.id&&Number(r.valor)>0);
+ const pack=rows.find(r=>r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim);
+ if(pack)return {label:'Pacote R$ '+Number(pack.valor).toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'pacote',value:Number(pack.valor)};
+ const daily=rows.filter(r=>r.tipo==='diaria');
+ const seasonal=daily.filter(r=>r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim).sort((a,b)=>stayNights(a.data_inicio,a.data_fim)-stayNights(b.data_inicio,b.data_fim))[0];
  if(seasonal)return {label:'R$ '+Number(seasonal.valor).toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'diaria',value:Number(seasonal.valor)};
- const base=rows.find(r=>!r.data_inicio&&!r.data_fim&&normalizeSearchText(r.nome_periodo)==='diaria base');
+ const base=daily.find(r=>!r.data_inicio&&!r.data_fim&&normalizeSearchText(r.nome_periodo)==='diaria base');
  if(base)return {label:'R$ '+Number(base.valor).toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'base',value:Number(base.valor)};
  return null;
 }
@@ -243,7 +264,7 @@ function pricesAndDatesPage(){
  const range=calSelRange();
  const nights=range?stayNights(range.start,range.end):0;
  const rangeRates=range?Array.from({length:nights},(_,i)=>{const d=new Date(range.start+'T12:00:00');d.setDate(d.getDate()+i);return calDailyRate(home,calIso(d))}):[];
- const uniformRate=rangeRates.length&&rangeRates.every(r=>r&&r.value&&r.value===rangeRates[0].value)?rangeRates[0].value:'';
+ const uniformRate=rangeRates.length&&rangeRates.every(r=>r&&r.type!=='pacote'&&r.value&&r.value===rangeRates[0].value)?rangeRates[0].value:'';
  const hasBlock=range?state.reservations.some(r=>r.imovel_id===home.id&&r.status==='bloqueado'&&r.data_inicio<range.end&&r.data_fim>range.start):false;
  const editor=range?'<section class="panel cal-editor"><h2>Período selecionado</h2><p><b>'+date(range.start)+' → '+date(range.end)+'</b> · '+nights+' diária'+(nights===1?'':'s')+'</p><label>Diária (R$)<input id="cal-price-input" type="text" inputmode="decimal" autocomplete="off" placeholder="Manter os valores atuais" value="'+(uniformRate?brlFormat(uniformRate):'')+'"></label><div class="actions"><button type="button" class="btn primary" data-cal-save-price>Salvar preço do período</button><button type="button" class="btn secondary" data-cal-block>Bloquear datas</button><button type="button" class="btn secondary" data-cal-unblock '+(hasBlock?'':'disabled')+'>Liberar datas</button><button type="button" class="btn secondary" data-cal-clear>Limpar seleção</button></div><p class="field-help">Salvar preço cria uma tarifa só para essas datas — a diária-base continua valendo fora do período. Bloquear impede reservas nessas datas; liberar remove só os bloqueios.</p></section>':'<p class="field-help">Toque em um dia para marcar o início e em outro dia para fechar o período. Depois defina o preço ou bloqueie as datas.</p>';
  const periods=state.reservations.filter(r=>r.imovel_id===home.id).sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));
