@@ -351,7 +351,7 @@ function analyticsHomeName(id) {
 }
 const analyticsClickLabels = {
   share_click: 'Compartilhar/copiar', expand_click: 'Ver mais', location_click: 'Localização',
-  gallery_open: 'Galeria', counter_click: 'Contador de fotos', like_click: 'Like', dislike_click: 'Dislike', reaction_remove: 'Removeu o like/dislike', phone_click: 'Telefone', contact_click: 'Contato',
+  gallery_open: 'Galeria', counter_click: 'Contador de fotos', like_click: 'Like', dislike_click: 'Dislike', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Quero reservar', phone_click: 'Telefone', contact_click: 'Contato',
   availability_click: 'Disponibilidade'
 };
 const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };

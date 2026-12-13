@@ -187,6 +187,11 @@
         return;
       }
       if (event.target.closest && event.target.closest('#hero')) notePhoto(0, 0);
+      if (event.target.closest && event.target.closest('#reserve-btn')) {
+        push('reserve_click', snapshot());
+        flush();
+        return;
+      }
       if (event.target.closest && event.target.closest('#gallery-open')) {
         galleryClicks += 1;
         push('gallery_open', snapshot());

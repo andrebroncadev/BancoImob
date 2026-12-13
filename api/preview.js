@@ -223,6 +223,28 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
           : '<span>' + escapeHtml(item) + '</span>';
       }).join('') + '</div></section>'
     : '';
+  /* Quero reservar: abre o WhatsApp do Andre com a mensagem pronta
+   * (dados de contrato + datas + pessoas para a pessoa completar).
+   * Sem BANCOIMOB_WHATSAPP_NUMBER configurada, o botão não aparece —
+   * nunca número inventado. */
+  const whatsNumber = String(process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+  const reserveMessage = [
+    'Olá! Vi o anúncio "' + name + '" no BancoImob e tenho interesse em fazer a reserva.',
+    origin + '/imovel/' + id,
+    '',
+    'Para adiantar, seguem meus dados:',
+    'Nome completo:',
+    'RG:',
+    'CPF:',
+    'Endereço:',
+    'E-mail:',
+    'Datas pretendidas: entrada __/__ a saída __/__',
+    'Quantidade de pessoas:'
+  ].join('\n');
+  const whatsIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.6.2-.9l.5-.6c.1-.2.1-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.9.9-1.1 2.2-.2 3.9a11.6 11.6 0 0 0 4.5 4c1.7.8 2.4.9 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.5-.3z"/></svg>';
+  const reserveHtml = /^\d{10,15}$/.test(whatsNumber)
+    ? '<div class="reserve-bar"><a class="reserve-btn" id="reserve-btn" href="https://wa.me/' + whatsNumber + '?text=' + encodeURIComponent(reserveMessage) + '" target="_blank" rel="noopener">' + whatsIcon + '<span>Quero reservar</span></a></div><div class="reserve-spacer" aria-hidden="true"></div>'
+    : '';
   const descriptionHtml = description
     ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
       description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\n/g, '<br>') + '</p>').join('') +
@@ -279,6 +301,11 @@ ${imageTags}
 .room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
 .room-chip:hover{border-color:var(--gold)}
 .tags .tag-btn{padding:9px 14px;border:1px solid #d8c9a3;background:#fbf8f0;color:#6f5a32;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:center;padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(250,247,241,.96) 55%,rgba(250,247,241,0));pointer-events:none}
+.reserve-btn{pointer-events:auto;display:inline-flex;align-items:center;gap:10px;background:#1faa55;color:#fff;text-decoration:none;font-size:16px;font-weight:800;border-radius:30px;padding:15px 30px;box-shadow:0 8px 24px rgba(20,90,50,.35);font-family:inherit}
+.reserve-btn svg{width:22px;height:22px;flex:0 0 auto}
+.reserve-btn:active{transform:scale(.98)}
+.reserve-spacer{height:88px}
 .reactions{position:absolute;z-index:3;top:16px;right:16px;display:flex;gap:4px;padding:5px;border:1px solid #ffffff55;background:rgba(10,20,34,.55);border-radius:30px}
 .reaction-btn{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:#fff;cursor:pointer;padding:0}
 .reaction-btn svg{width:23px;height:23px}
@@ -371,6 +398,7 @@ ${imageTags}
 .gallery-btn{background:#182230;color:#ece5d3}
 .photo-count{background:#182230;color:#ece5d3}
 .room-chip{background:#182230;color:#ece5d3}
+.reserve-bar{background:linear-gradient(0deg,rgba(16,24,32,.96) 55%,rgba(16,24,32,0))}
 .tags .tag-btn{border-color:#3a3325;background:#1c2430;color:#cbbd93}
 .photo-count .pc-bar{background:#263242}
 }
@@ -384,6 +412,7 @@ ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
 <footer class="footer">BancoImob · Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</div>
+${reserveHtml}
 </main>
 <div class="photo-grid" id="photo-grid" role="dialog" aria-label="Galeria de fotos" aria-hidden="true">
 <div class="photo-grid-head"><span id="photo-grid-title">Galeria</span><button class="photo-grid-close" id="photo-grid-close" aria-label="Fechar galeria">×</button></div>
@@ -455,7 +484,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'like_click', 'dislike_click', 'reaction_remove', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
