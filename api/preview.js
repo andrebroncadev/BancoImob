@@ -378,7 +378,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click']);
+const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
 const BOT_UA = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|facebot|whatsapp|telegrambot|discordbot|slackbot|twitterbot|linkedinbot|pinterest|googlebot|google-inspectiontool|adsbot|mediapartners|applebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|headlesschrome|phantomjs|lighthouse|pagespeed|preview|curl\/|wget|python-requests|axios|node-fetch/i;
@@ -422,6 +423,8 @@ function cleanEvent(raw) {
     sections,
     max_photo_index: intIn(raw.max_photo_index, 0, 1000),
     photo_total: intIn(raw.photo_total, 0, 1000),
+    photos_viewed: intIn(raw.photos_viewed, 0, 1000),
+    ref_code: /^[A-Za-z0-9_-]{6,32}$/.test(text(raw.ref_code, 32)) ? text(raw.ref_code, 32) : null,
     referrer: text(raw.referrer, 300) || null,
     origem: origemOf(raw),
     device_type: DEVICES.has(text(raw.device_type, 10)) ? text(raw.device_type, 10) : null,
@@ -457,7 +460,7 @@ async function handleTrackEvent(req, res) {
     const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
     if (!base || !secret) return res.status(204).end();
 
-    const response = await fetch(base + '/rest/v1/mare_anuncio_eventos', {
+    const insert = payload => fetch(base + '/rest/v1/mare_anuncio_eventos', {
       method: 'POST',
       headers: {
         apikey: secret,
@@ -465,8 +468,17 @@ async function handleTrackEvent(req, res) {
         'Content-Type': 'application/json',
         Prefer: 'return=minimal'
       },
-      body: JSON.stringify(rows)
+      body: JSON.stringify(payload)
     });
+    let response = await insert(rows);
+    if (!response.ok) {
+      /* Migration nova ainda não aplicada: tenta gravar o núcleo antigo
+       * (sem ref/fotos distintas/cliques novos) para não parar a medição. */
+      const legacyRows = rows
+        .filter(row => LEGACY_EVENT_TYPES.has(row.event_type))
+        .map(({ photos_viewed, ref_code, ...row }) => row);
+      if (legacyRows.length) response = await insert(legacyRows);
+    }
     if (!response.ok) {
       /* Tabela ainda não criada (migration pendente) ou erro transitório:
        * silêncio para o visitante; detalhe só no log do servidor. */

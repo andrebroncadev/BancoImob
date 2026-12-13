@@ -1,8 +1,9 @@
-/* BancoImob — controle de acesso dos anúncios (leve, assíncrono).
- * Só mede acesso e até onde a pessoa viu: pageview, rolagem/seções, tempo,
- * foto alcançada e abertura da galeria. Identificação é um visitor_id
- * aleatório salvo no aparelho/browser — sem nome, sem contato.
- * Sem fingerprinting: só UA/tela/idioma padrão. Nada bloqueia a página. */
+/* BancoImob — inteligência do anúncio (leve, assíncrono).
+ * Mede acesso, até onde a pessoa viu, fotos distintas abertas e cliques nos
+ * elementos que já existem. Identificação é um visitor_id aleatório salvo
+ * no aparelho/browser; se o Andre enviar um link identificado (?ref=), o
+ * código fica ligado a este imóvel neste browser. Sem fingerprinting:
+ * só UA/tela/idioma padrão. Nada bloqueia a página. */
 (function () {
   'use strict';
   try {
@@ -28,6 +29,17 @@
     if (!visitorId) { visitorId = newId(); save('localStorage', 'bancoimob:visitor-id', visitorId); }
     var sessionId = store('sessionStorage', 'bancoimob:session-id');
     if (!sessionId) { sessionId = newId(); save('sessionStorage', 'bancoimob:session-id', sessionId); }
+    var qs = new URLSearchParams(location.search);
+    /* Link identificado: o código enviado pelo Andre fica salvo por imóvel
+     * neste browser, para reconhecer retorno sem pedir nada ao visitante. */
+    var refByHome = {};
+    try { refByHome = JSON.parse(store('localStorage', 'bancoimob:anuncio-refs') || '{}') || {}; } catch (e) { refByHome = {}; }
+    var incomingRef = String(qs.get('ref') || '');
+    if (/^[A-Za-z0-9_-]{6,32}$/.test(incomingRef)) {
+      refByHome[imovelId] = incomingRef;
+      save('localStorage', 'bancoimob:anuncio-refs', JSON.stringify(refByHome));
+    }
+    var refCode = /^[A-Za-z0-9_-]{6,32}$/.test(String(refByHome[imovelId] || '')) ? String(refByHome[imovelId]) : '';
     /* Nome não é mais capturado; apaga o que uma versão anterior salvou. */
     try { window.localStorage.removeItem('bancoimob:visitor-name'); } catch (e) {}
 
@@ -54,7 +66,6 @@
       if (/Mobi|iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua)) return 'celular';
       return 'pc';
     }
-    var qs = new URLSearchParams(location.search);
     function utm(key) { return String(qs.get(key) || '').slice(0, 120); }
     var referrer = '';
     try {
@@ -76,7 +87,8 @@
       screen_height: Math.min(10000, screen.height || 0),
       utm_source: utm('utm_source'),
       utm_medium: utm('utm_medium'),
-      utm_campaign: utm('utm_campaign')
+      utm_campaign: utm('utm_campaign'),
+      ref_code: refCode
     };
 
     var queue = [];
@@ -145,12 +157,33 @@
     }, { passive: true });
     window.addEventListener('resize', measureScroll, { passive: true });
 
-    /* Fotos: maior índice alcançado (lightbox, grade e mosaico). */
+    /* Fotos: maior índice alcançado + quantidade distinta aberta
+     * (hero, lightbox, grade e mosaico). */
     var maxPhoto = 0;
     var photoTotal = 0;
+    var viewedPhotos = {};
     function notePhoto(index, total) {
-      if (Number.isFinite(index)) maxPhoto = Math.max(maxPhoto, index + 1);
+      if (Number.isFinite(index) && index >= 0) {
+        maxPhoto = Math.max(maxPhoto, index + 1);
+        viewedPhotos[index] = true;
+      }
       if (Number.isFinite(total) && total > 0) photoTotal = Math.max(photoTotal, total);
+    }
+    function viewedPhotoCount() { return Object.keys(viewedPhotos).length; }
+    /* Cliques só nos elementos que já existem; nenhum botão é criado. */
+    function clickType(event) {
+      var el = event.target.closest && event.target.closest('a,button,summary,[role="button"],[data-share],[data-copy-link],[data-expand],[data-location],[data-availability]');
+      if (!el || el.id === 'gallery-open' || el.id === 'photo-count') return '';
+      var href = String((el.getAttribute && el.getAttribute('href')) || '').toLowerCase();
+      var label = String(((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || el.textContent || ''))
+        .toLowerCase().replace(/\s+/g, ' ').trim();
+      if (el.hasAttribute('data-share') || el.hasAttribute('data-copy-link') || /compartilhar|copiar link/.test(label)) return 'share_click';
+      if (el.hasAttribute('data-location') || /^geo:/.test(href) || /(google\.[^/]+\/maps|maps\.google|goo\.gl\/maps|waze\.com)/.test(href) || /ver localiza|abrir (o )?mapa|como chegar/.test(label)) return 'location_click';
+      if (/^tel:/.test(href)) return 'phone_click';
+      if (/(wa\.me|api\.whatsapp|whatsapp\.com\/send)/.test(href) || /^mailto:/.test(href)) return 'contact_click';
+      if (el.hasAttribute('data-availability') || /consultar disponibilidade|ver disponibilidade|checar datas/.test(label)) return 'availability_click';
+      if (el.tagName === 'SUMMARY' || el.hasAttribute('data-expand') || el.hasAttribute('aria-expanded') || /^(ver mais|mostrar mais|expandir|ler mais)\b/.test(label)) return 'expand_click';
+      return '';
     }
     document.addEventListener('click', function (event) {
       var figure = event.target.closest && event.target.closest('[data-lb],[data-grid-lb]');
@@ -158,6 +191,12 @@
       if (event.target.closest && event.target.closest('#hero,#photo-count')) notePhoto(0, 0);
       if (event.target.closest && event.target.closest('#gallery-open')) {
         push('gallery_open', snapshot());
+        flush();
+        return;
+      }
+      var type = clickType(event);
+      if (type) {
+        push(type, snapshot());
         flush();
       }
     }, true);
@@ -180,19 +219,24 @@
         scroll_pct: maxScroll,
         sections: Object.keys(sections),
         max_photo_index: maxPhoto,
-        photo_total: photoTotal
+        photo_total: photoTotal,
+        photos_viewed: viewedPhotoCount()
       };
     }
     var lastSnapshotKey = '';
     function pushEngagement(force) {
       var snap = snapshot();
-      var key = [snap.duration_seconds, snap.scroll_pct, snap.max_photo_index, snap.sections.join(',')].join('|');
+      var key = [snap.duration_seconds, snap.scroll_pct, snap.max_photo_index, snap.photos_viewed, snap.sections.join(',')].join('|');
       if (!force && key === lastSnapshotKey) return;
       lastSnapshotKey = key;
       push('engagement', snap);
     }
 
-    function wire() { watchCaption(); measureScroll(); }
+    function wire() {
+      watchCaption();
+      measureScroll();
+      if (document.querySelector('#hero img, #hero video, .hero-photo, .hero-video')) notePhoto(0, 0);
+    }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
     else wire();
     /* O anúncio interno renderiza depois de buscar os dados. */

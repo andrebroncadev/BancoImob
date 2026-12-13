@@ -820,3 +820,20 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .analytics-back{margin-bottom:12px}
 .analytics-home-title{font-size:19px;margin:0 0 14px;color:var(--theme-text)}
 .analytics-note{margin:4px 2px 18px}
+
+/* Inteligência do anúncio: link identificado (admin, mobile-first). */
+.analytics-ref-form{display:grid;gap:10px;margin-top:12px}
+.analytics-ref-form label{display:grid;gap:6px;font-size:12px;font-weight:600;color:var(--theme-text)}
+.analytics-ref-form select,.analytics-ref-form input,.analytics-ref-result input{width:100%;min-height:44px;border:1px solid var(--theme-line);border-radius:8px;background:var(--theme-surface);color:var(--theme-text);padding:10px 12px;font:inherit;font-size:14px}
+.analytics-ref-form .btn,.analytics-ref-result .btn,.analytics-ref-row .btn{min-height:44px;white-space:nowrap}
+.analytics-ref-result{display:grid;gap:8px;margin-top:12px}
+.analytics-ref-error{color:var(--theme-red,#b52332)}
+.analytics-refs{display:grid;margin-top:12px}
+.analytics-ref-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--theme-line)}
+.analytics-ref-row>span{display:grid;gap:3px;min-width:0}
+.analytics-ref-row b{font-size:14px;color:var(--theme-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.analytics-ref-row small{color:var(--theme-muted);font-size:11px;line-height:1.5;word-break:break-all}
+@media(min-width:720px){
+  .analytics-ref-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end}
+  .analytics-ref-result{grid-template-columns:minmax(0,1fr) auto}
+}

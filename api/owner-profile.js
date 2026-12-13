@@ -4,7 +4,8 @@
  * Mapa de rotas (URLs externas inalteradas):
  *   GET/POST /api/owner-profile  -> seção "owner-profile" (rota nativa;
  *                                   inclui ?action=list, ?action=save e
- *                                   ?action=analytics do controle de acesso)
+ *                                   ?action=analytics e ?action=analytics-ref
+ *                                   da inteligência do anúncio)
  *   GET/POST /api/team-users     -> seção "team-users" (rewrite em
  *                                   vercel.json para
  *                                   /api/owner-profile?__route=team-users)
@@ -14,7 +15,7 @@
  * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
  * Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 /* ==========================================================================
  * SEÇÃO: owner-profile — proprietários + analytics
@@ -99,10 +100,14 @@ function startOfDaySaoPaulo(now) {
   shifted.setUTCHours(0, 0, 0, 0);
   return shifted.getTime() + 3 * 3600000;
 }
+const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'phone_click', 'contact_click', 'availability_click'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function emptyStats() {
   return {
-    acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null,
-    fotosMedia: null, galeria: 0,
+    acessos: 0, visitantes: 0, retornos: 0, tempoMedioSeg: null, rolagemMedia: null,
+    fotosMedia: null, fotosVisualizadas: 0, galeria: 0,
+    cliques: Object.fromEntries(CLICK_TYPES.map(type => [type, 0])),
     origens: {}, aparelhos: {}
   };
 }
@@ -111,35 +116,49 @@ function summarize(events, fromMs) {
   const stats = emptyStats();
   const visitors = new Set();
   const sessions = new Map();
+  /* Primeira sessão conhecida de cada visitante neste imóvel (janela de
+   * 30 dias): pageview em outra sessão conta como retorno. */
+  const firstSessionByVisitorHome = new Map();
+  const pageviewsAsc = events
+    .filter(e => e.event_type === 'pageview')
+    .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  for (const e of pageviewsAsc) {
+    const key = e.imovel_id + '|' + e.visitor_id;
+    if (!firstSessionByVisitorHome.has(key)) firstSessionByVisitorHome.set(key, e.session_id);
+  }
   for (const e of rows) {
     if (e.event_type === 'pageview') {
       stats.acessos += 1;
       visitors.add(e.visitor_id);
+      if (firstSessionByVisitorHome.get(e.imovel_id + '|' + e.visitor_id) !== e.session_id) stats.retornos += 1;
       const origem = e.origem || 'direto';
       stats.origens[origem] = (stats.origens[origem] || 0) + 1;
       if (e.device_type) stats.aparelhos[e.device_type] = (stats.aparelhos[e.device_type] || 0) + 1;
     }
+    if (CLICK_TYPES.includes(e.event_type)) stats.cliques[e.event_type] += 1;
     if (e.event_type === 'gallery_open') stats.galeria += 1;
-    const key = e.session_id;
-    const s = sessions.get(key) || { duration: 0, scroll: 0, photo: 0, hasEngagement: false };
-    if (e.event_type === 'engagement' || e.event_type === 'whatsapp_click' || e.event_type === 'gallery_open') {
-      s.hasEngagement = true;
-      s.duration = Math.max(s.duration, Number(e.duration_seconds) || 0);
-      s.scroll = Math.max(s.scroll, Number(e.scroll_pct) || 0);
-      s.photo = Math.max(s.photo, Number(e.max_photo_index) || 0);
+    const key = e.imovel_id + '|' + e.session_id;
+    const session = sessions.get(key) || { duration: 0, scroll: 0, photo: 0, photosViewed: 0, hasEngagement: false };
+    if (e.event_type === 'engagement' || CLICK_TYPES.includes(e.event_type) || e.event_type === 'whatsapp_click') {
+      session.hasEngagement = true;
+      session.duration = Math.max(session.duration, Number(e.duration_seconds) || 0);
+      session.scroll = Math.max(session.scroll, Number(e.scroll_pct) || 0);
+      session.photo = Math.max(session.photo, Number(e.max_photo_index) || 0);
+      session.photosViewed = Math.max(session.photosViewed, Number(e.photos_viewed) || 0);
     }
-    sessions.set(key, s);
+    sessions.set(key, session);
   }
   stats.visitantes = visitors.size;
-  const engaged = [...sessions.values()].filter(s => s.hasEngagement);
+  const engaged = [...sessions.values()].filter(session => session.hasEngagement);
+  stats.fotosVisualizadas = engaged.reduce((sum, session) => sum + session.photosViewed, 0);
   if (engaged.length) {
-    stats.tempoMedioSeg = Math.round(engaged.reduce((a, s) => a + s.duration, 0) / engaged.length);
-    stats.rolagemMedia = Math.round(engaged.reduce((a, s) => a + s.scroll, 0) / engaged.length);
-    stats.fotosMedia = Math.round(engaged.reduce((a, s) => a + s.photo, 0) / engaged.length * 10) / 10;
+    stats.tempoMedioSeg = Math.round(engaged.reduce((a, session) => a + session.duration, 0) / engaged.length);
+    stats.rolagemMedia = Math.round(engaged.reduce((a, session) => a + session.scroll, 0) / engaged.length);
+    stats.fotosMedia = Math.round(engaged.reduce((a, session) => a + session.photo, 0) / engaged.length * 10) / 10;
   }
   return stats;
 }
-function recentVisitors(events, limit) {
+function recentVisitors(events, limit, refsByCode = {}) {
   const byVisitor = new Map();
   const sorted = [...events].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   for (const e of sorted) {
@@ -147,8 +166,10 @@ function recentVisitors(events, limit) {
     if (!v) {
       v = {
         visitor_id: e.visitor_id,
-        ultimoAcesso: e.created_at, visitas: 0,
-        tempoSeg: 0, rolagem: 0, fotos: 0, fotoTotal: 0, secoes: [],
+        ultimoAcesso: e.created_at, visitas: 0, recorrente: false,
+        identificado: false, rotulo: null, refCode: null,
+        tempoSeg: 0, rolagem: 0, fotos: 0, fotosDistintas: 0, fotoTotal: 0, secoes: [],
+        cliques: Object.fromEntries(CLICK_TYPES.map(type => [type, 0])),
         origem: e.origem || 'direto', aparelho: e.device_type || null,
         navegador: e.browser || null, sistema: e.os || null,
         _sessions: new Set(), _ultimaSessao: e.session_id
@@ -158,16 +179,28 @@ function recentVisitors(events, limit) {
     if (!v.aparelho && e.device_type) v.aparelho = e.device_type;
     if (!v.navegador && e.browser) v.navegador = e.browser;
     if (!v.sistema && e.os) v.sistema = e.os;
-    if (e.event_type === 'pageview') { v.visitas += 1; v._sessions.add(e.session_id); }
+    if (!v.refCode && e.ref_code && refsByCode[e.ref_code]?.imovel_id === e.imovel_id) {
+      v.refCode = e.ref_code;
+      v.rotulo = refsByCode[e.ref_code].label;
+      v.identificado = true;
+    }
+    if (e.event_type === 'pageview') v._sessions.add(e.session_id);
     if (e.session_id === v._ultimaSessao) {
       v.tempoSeg = Math.max(v.tempoSeg, Number(e.duration_seconds) || 0);
       v.rolagem = Math.max(v.rolagem, Number(e.scroll_pct) || 0);
       v.fotos = Math.max(v.fotos, Number(e.max_photo_index) || 0);
+      v.fotosDistintas = Math.max(v.fotosDistintas, Number(e.photos_viewed) || 0);
       v.fotoTotal = Math.max(v.fotoTotal, Number(e.photo_total) || 0);
+      if (CLICK_TYPES.includes(e.event_type)) v.cliques[e.event_type] += 1;
       if (Array.isArray(e.sections)) v.secoes = [...new Set([...v.secoes, ...e.sections])];
     }
   }
   return [...byVisitor.values()]
+    .map(v => {
+      v.visitas = v._sessions.size;
+      v.recorrente = v.visitas > 1;
+      return v;
+    })
     .sort((a, b) => new Date(b.ultimoAcesso) - new Date(a.ultimoAcesso))
     .slice(0, limit)
     .map(({ _sessions, _ultimaSessao, ...v }) => v);
@@ -177,26 +210,63 @@ async function handleAnalytics(cfg, res) {
   try {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
-    const select = 'imovel_id,visitor_id,session_id,event_type,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
-    const url = cfg.base + '/rest/v1/mare_anuncio_eventos?select=' + select +
-      '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000';
-    const response = await fetch(url, {
-      headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret }
-    });
+    const headers = { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret };
+    const fetchEvents = select => fetch(
+      cfg.base + '/rest/v1/mare_anuncio_eventos?select=' + select +
+      '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
+      { headers }
+    );
+    const fullSelect = 'imovel_id,visitor_id,session_id,event_type,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ref_code,origem,device_type,browser,os,created_at';
+    const legacySelect = 'imovel_id,visitor_id,session_id,event_type,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
+    let pendingIntelligenceMigration = false;
+    let response = await fetchEvents(fullSelect);
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      const missing = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
-      if (missing) {
-        return respond(res, 200, { pendingMigration: true, imoveis: {}, geral: null, visitantesRecentes: {} });
+      const missingTable = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
+      const missingColumns = /photos_viewed|ref_code|PGRST204|42703|column/i.test(detail);
+      if (missingColumns && !/relation .* does not exist/i.test(detail)) {
+        pendingIntelligenceMigration = true;
+        response = await fetchEvents(legacySelect);
       }
-      console.error('[BancoImob analytics] HTTP ' + response.status, detail.slice(0, 300));
-      return respond(res, 500, { error: 'Não foi possível carregar os acessos.' });
+      if (!response.ok) {
+        if (missingTable) {
+          return respond(res, 200, {
+            pendingMigration: true, pendingIntelligenceMigration: true,
+            imoveis: {}, geral: null, visitantesRecentes: {}, refsPorImovel: {}
+          });
+        }
+        console.error('[BancoImob analytics] HTTP ' + response.status, detail.slice(0, 300));
+        return respond(res, 500, { error: 'Não foi possível carregar os acessos.' });
+      }
     }
     const events = await response.json();
     const rows = Array.isArray(events) ? events : [];
+
+    /* Links identificados já gerados (rótulo por código). */
+    let refs = [];
+    const refsResponse = await fetch(
+      cfg.base + '/rest/v1/mare_anuncio_refs?select=code,imovel_id,label,created_at&order=created_at.desc&limit=500',
+      { headers }
+    );
+    if (refsResponse.ok) {
+      const data = await refsResponse.json().catch(() => []);
+      refs = Array.isArray(data) ? data : [];
+    } else {
+      pendingIntelligenceMigration = true;
+      const detail = await refsResponse.text().catch(() => '');
+      if (!/mare_anuncio_refs|PGRST205|42P01|does not exist|schema cache/i.test(detail)) {
+        console.error('[BancoImob analytics refs] HTTP ' + refsResponse.status, detail.slice(0, 300));
+      }
+    }
+    const refsByCode = Object.fromEntries(refs.map(ref => [ref.code, ref]));
+    const refsPorImovel = {};
+    for (const ref of refs) {
+      if (!refsPorImovel[ref.imovel_id]) refsPorImovel[ref.imovel_id] = [];
+      refsPorImovel[ref.imovel_id].push(ref);
+    }
+
     const todayStart = startOfDaySaoPaulo(now);
     const periods = { hoje: todayStart, '7d': now.getTime() - 7 * DAY_MS, '30d': now.getTime() - 30 * DAY_MS };
-
     const byHome = new Map();
     for (const e of rows) {
       if (!byHome.has(e.imovel_id)) byHome.set(e.imovel_id, []);
@@ -210,18 +280,56 @@ async function handleAnalytics(cfg, res) {
         '7d': summarize(homeEvents, periods['7d']),
         '30d': summarize(homeEvents, periods['30d'])
       };
-      visitantesRecentes[id] = recentVisitors(homeEvents, 30);
+      visitantesRecentes[id] = recentVisitors(homeEvents, 30, refsByCode);
     }
     const geral = {
       hoje: summarize(rows, periods.hoje),
       '7d': summarize(rows, periods['7d']),
       '30d': summarize(rows, periods['30d'])
     };
-    return respond(res, 200, { pendingMigration: false, geral, imoveis, visitantesRecentes, atualizadoEm: now.toISOString() });
-      } catch (error) {
+    return respond(res, 200, {
+      pendingMigration: false, pendingIntelligenceMigration,
+      geral, imoveis, visitantesRecentes, refsPorImovel,
+      atualizadoEm: now.toISOString()
+    });
+  } catch (error) {
     console.error('[BancoImob analytics]', error?.message || error);
     return respond(res, 500, { error: 'Não foi possível carregar os acessos.' });
+  }
+}
+
+/* Link identificado: o Andre gera um código por imóvel/lead e envia a URL
+ * com ?ref=CODIGO. O painel mostra o rótulo quando esse link é aberto;
+ * isso prova abertura do link, não quem abriu (pode ter sido repassado). */
+async function handleAnalyticsRef(cfg, req, res) {
+  const imovelId = String(req.body?.imovelId || '').trim();
+  const label = String(req.body?.label || '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80);
+  if (!UUID_RE.test(imovelId)) return respond(res, 400, { error: 'Selecione um imóvel válido.' });
+  if (!label) return respond(res, 400, { error: 'Informe um nome ou rótulo para o link.' });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const code = randomBytes(9).toString('base64url');
+    try {
+      const saved = await dbRequest(
+        cfg, 'mare_anuncio_refs', 'POST',
+        { code, imovel_id: imovelId, label },
+        'return=representation'
+      );
+      const ref = Array.isArray(saved) ? saved[0] : saved;
+      return respond(res, 201, { ref: ref || { code, imovel_id: imovelId, label } });
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (/mare_anuncio_refs|PGRST205|42P01|does not exist|schema cache/i.test(message)) {
+        return respond(res, 409, {
+          pendingMigration: true,
+          error: 'Falta aplicar a migration combinada no Supabase para gerar links identificados.'
+        });
       }
+      if (/duplicate|unique|23505/i.test(message) && attempt < 3) continue;
+      console.error('[BancoImob analytics ref]', message);
+      return respond(res, 500, { error: 'Não foi possível gerar o link identificado.' });
+    }
+  }
+  return respond(res, 500, { error: 'Não foi possível gerar o link identificado.' });
 }
 
 async function handler(req, res) {
@@ -251,6 +359,11 @@ async function handler(req, res) {
     if (req.method === 'GET' && action === 'analytics') {
       stage = 'loading announcement analytics';
       return handleAnalytics(cfg, res);
+    }
+
+    if (req.method === 'POST' && action === 'analytics-ref') {
+      stage = 'creating identified announcement link';
+      return handleAnalyticsRef(cfg, req, res);
     }
 
     if (req.method === 'GET' && action === 'list') {
