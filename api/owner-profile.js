@@ -101,7 +101,7 @@ function startOfDaySaoPaulo(now) {
   shifted.setUTCHours(0, 0, 0, 0);
   return shifted.getTime() + 3 * 3600000;
 }
-const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'phone_click', 'contact_click', 'availability_click'];
+const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'counter_click', 'phone_click', 'contact_click', 'availability_click'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function emptyStats() {

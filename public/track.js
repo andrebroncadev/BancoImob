@@ -180,7 +180,13 @@
     document.addEventListener('click', function (event) {
       var figure = event.target.closest && event.target.closest('[data-lb],[data-grid-lb]');
       if (figure) notePhoto(Number(figure.dataset.lb != null ? figure.dataset.lb : figure.dataset.gridLb), 0);
-      if (event.target.closest && event.target.closest('#hero,#photo-count')) notePhoto(0, 0);
+      if (event.target.closest && event.target.closest('#photo-count')) {
+        notePhoto(0, 0);
+        push('counter_click', snapshot());
+        flush();
+        return;
+      }
+      if (event.target.closest && event.target.closest('#hero')) notePhoto(0, 0);
       if (event.target.closest && event.target.closest('#gallery-open')) {
         galleryClicks += 1;
         push('gallery_open', snapshot());

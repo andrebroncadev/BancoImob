@@ -179,9 +179,15 @@ async function render() {
   jsonLd.textContent = JSON.stringify(schema);
 
   lightboxImages = ordered.map(item => ({ url: item.url }));
+  const dormN = Number(home.dormitorios) || 0;
+  const suitesN = Number(home.suites) || 0;
+  const dormLabel = dormN === 1 ? '1 dormitório' : dormN + ' dormitórios';
+  const suitesLabel = suitesN === 1 ? '1 suíte' : suitesN + ' suítes';
+  const dormSuites = dormN && suitesN
+    ? (dormN === suitesN ? suitesLabel : suitesN < dormN ? dormLabel + ', sendo ' + suitesLabel : dormLabel + ' · ' + suitesLabel)
+    : dormN ? dormLabel : suitesN ? suitesLabel : '';
   const heroFacts = [
-    home.dormitorios != null ? home.dormitorios + ' dormitórios' : '',
-    home.suites ? home.suites + ' suítes' : '',
+    dormSuites,
     home.capacidade ? 'Acomoda ' + home.capacidade + ' hóspedes' : '',
     home.distancia_praia === 0 ? 'Pé na areia' : home.distancia_praia != null ? home.distancia_praia + ' m do mar' : ''
   ].filter(Boolean);
