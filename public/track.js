@@ -1,10 +1,10 @@
 /* BancoImob — inteligência do anúncio (leve, assíncrono).
  * Mede acesso, até onde a pessoa viu, fotos distintas abertas e cliques nos
  * elementos que já existem. Identificação é um visitor_id aleatório salvo
- * no aparelho/browser. Ao abrir o anúncio, uma caixinha de check-in pede
- * o nome (autofill do navegador, Ok salva, Cancel só fecha e a pessoa
- * navega normal; uma vez por visitante). Sem fingerprinting: só
- * UA/tela/idioma padrão. Nada bloqueia a página. */
+ * no aparelho/browser. Ao abrir o anúncio, um portão de entrada
+ * convidativo pede o nome (autofill do navegador; informar o nome é a
+ * única saída, uma vez por visitante; aparelho da equipe não vê). Sem
+ * fingerprinting: só UA/tela/idioma padrão. */
 (function () {
   'use strict';
   try {
@@ -375,34 +375,59 @@
       setTimeout(function () { mo.disconnect(); }, 30000);
     }
 
-    /* Check-in de nome amigável como o Andre pediu: "Insira seu nome:",
-     * o campo, a linha "Isso ajuda a equipe a saber o que você está
-     * buscando.", Ok (azul #4C8BF5, salva e fecha) e Cancel (cinza, só
-     * fecha e a pessoa navega normal). Fundo branco e borda arredondada.
-     * O campo recebe
-     * foco ao aparecer para o navegador mostrar de imediato a sugestão
-     * de preenchimento (autofill) — o navegador não pré-preenche
-     * sozinho antes disso. Aparece logo ao abrir o anúncio (~1s depois
-     * de carregar), como um check-in antes de navegar, uma única vez
-     * por visitante e só no anúncio público. Quem já informou o nome
-     * ou já cancelou não vê a caixinha de novo. Se a aba estiver oculta
-     * ou a galeria/lightbox já estiver aberta nesse primeiro segundo,
-     * espera fechar/voltar (tentando por até ~2min) em vez de pular na
-     * frente da foto. */
-    var nameBoxState = store('localStorage', 'bancoimob:name-box');
+    /* Portão de entrada do nome, do jeito que o Andre pediu: a pessoa
+     * precisa informar o nome para ver o anúncio, mas a tela convida em
+     * vez de barrar — anúncio desfocado atrás, "Como podemos te
+     * chamar?", botão grande "Ver o anúncio", sem Cancel, sem fechar
+     * tocando fora e sem Esc. Primeiro nome basta (mínimo 2 letras).
+     * O campo recebe foco ao aparecer para o navegador mostrar de
+     * imediato a sugestão de preenchimento (autofill). Aparece ~1s após
+     * abrir, só no anúncio público, com a aba visível e sem
+     * galeria/lightbox aberta (espera fechar, tentando por até ~2min).
+     * Quem já informou o nome nunca vê de novo; quem cancelou na
+     * caixinha antiga vê o portão (chave de estado nova, v2, ignora o
+     * dismissed antigo); aparelho marcado como equipe não vê. Se o
+     * localStorage estiver bloqueado, a flag na sessionStorage evita
+     * reabrir na mesma sessão depois de confirmar. */
+    var nameBoxState = store('localStorage', 'bancoimob:name-box-v2');
+    var nameBoxSessionDone = store('sessionStorage', 'bancoimob:name-box-v2');
     var nameBoxShown = false;
-    function nameBoxEligible() {
-      return Boolean(pathMatch) && !visitorName && !nameBoxState && !nameBoxShown;
+    function isTeamDevice() {
+      try {
+        var ids = JSON.parse(store('localStorage', 'bancoimob:equipe-visitor-ids') || '[]');
+        return Array.isArray(ids) && ids.indexOf(visitorId) !== -1;
+      } catch (e) { return false; }
     }
-    function closeNameBox(state) {
-      nameBoxState = state;
-      save('localStorage', 'bancoimob:name-box', state);
+    function nameBoxEligible() {
+      return Boolean(pathMatch) && !visitorName && !nameBoxState &&
+        !nameBoxSessionDone && !nameBoxShown && !isTeamDevice();
+    }
+    var nameBoxPrevOverflow = null;
+    function closeNameBox() {
       var wrap = document.querySelector('.bi-name-wrap');
       if (wrap) wrap.remove();
       document.removeEventListener('keydown', nameBoxKeys, true);
+      if (nameBoxPrevOverflow) {
+        document.documentElement.style.overflow = nameBoxPrevOverflow.doc;
+        if (document.body) document.body.style.overflow = nameBoxPrevOverflow.body;
+        nameBoxPrevOverflow = null;
+      }
     }
     function nameBoxKeys(event) {
-      if (event.key === 'Escape') { event.preventDefault(); closeNameBox('dismissed'); }
+      /* Portão: Esc não fecha; Tab fica preso entre campo e botão. */
+      if (event.key === 'Escape') { event.preventDefault(); return; }
+      if (event.key !== 'Tab') return;
+      var wrap = document.querySelector('.bi-name-wrap');
+      if (!wrap) return;
+      var input = wrap.querySelector('input');
+      var okBtn = wrap.querySelector('.bi-name-ok');
+      var focusables = okBtn && !okBtn.disabled ? [input, okBtn] : [input];
+      var idx = focusables.indexOf(document.activeElement);
+      event.preventDefault();
+      var next = event.shiftKey
+        ? focusables[(idx <= 0 ? focusables.length : idx) - 1]
+        : focusables[(idx + 1) % focusables.length];
+      try { next.focus({ preventScroll: true }); } catch (e) { try { next.focus(); } catch (e2) {} }
     }
     function showNameBox() {
       if (!nameBoxEligible() || document.visibilityState !== 'visible') return;
@@ -410,54 +435,75 @@
       nameBoxShown = true;
       var style = document.createElement('style');
       style.textContent =
-        '.bi-name-wrap{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(9,15,23,.45)}' +
-        '.bi-name-card{width:min(360px,100%);background:#ffffff;color:#22303f;border:1px solid #e8e2d5;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 50px rgba(8,19,34,.35);font-family:Arial,Helvetica,sans-serif}' +
-        '.bi-name-card label{display:block;font-size:14px;font-weight:700;color:#17345b;margin:0 0 8px}' +
-        '.bi-name-card input{width:100%;box-sizing:border-box;font-size:16px;padding:12px 14px;border:1px solid #d8d2c2;border-radius:10px;background:#fff;color:#22303f;outline:none}' +
+        '.bi-name-wrap{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(9,15,23,.42);-webkit-backdrop-filter:blur(6px) saturate(1.1);backdrop-filter:blur(6px) saturate(1.1);animation:bi-name-fade .25s ease both}' +
+        '.bi-name-card{width:min(380px,100%);background:#ffffff;color:#22303f;border:1px solid #e8e2d5;border-radius:20px;padding:26px 22px 20px;box-shadow:0 24px 60px rgba(8,19,34,.35);font-family:Arial,Helvetica,sans-serif;animation:bi-name-rise .3s ease both}' +
+        '.bi-name-card label{display:block;font-size:21px;font-weight:700;line-height:1.25;color:#17345b;margin:0}' +
+        '.bi-name-help{margin:8px 0 18px;font-size:14px;line-height:1.5;color:#5c646c}' +
+        '.bi-name-card input{width:100%;box-sizing:border-box;font-size:16px;padding:14px;border:1px solid #d8d2c2;border-radius:12px;background:#fff;color:#22303f;outline:none}' +
         '.bi-name-card input:focus{border-color:#4C8BF5;box-shadow:0 0 0 3px rgba(76,139,245,.25)}' +
-        '.bi-name-help{margin:10px 2px 0;font-size:13px;line-height:1.45;color:#6f7377}' +
-        '.bi-name-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}' +
-        '.bi-name-actions button{font-family:inherit;font-size:14px;font-weight:700;border-radius:30px;padding:10px 22px;cursor:pointer;border:1px solid transparent}' +
-        '.bi-name-cancel{background:#eceae4;color:#6f7377}' +
-        '.bi-name-ok{background:#4C8BF5;color:#fff}' +
+        '.bi-name-ok{display:block;width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:#4C8BF5;color:#fff;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer}' +
         '.bi-name-ok:disabled{background:#bcd4f9;cursor:default}' +
-        '@media (prefers-color-scheme:dark){.bi-name-card{background:#182230;color:#e9e4d8;border-color:#263242}.bi-name-card label{color:#d9c9a3}.bi-name-card input{background:#101820;color:#e9e4d8;border-color:#334154}.bi-name-cancel{background:#263242;color:#9aa3ad}.bi-name-help{color:#9aa3ad}.bi-name-ok{background:#4C8BF5}}';
+        '.bi-name-micro{margin:12px 0 0;text-align:center;font-size:12px;line-height:1.45;color:#8a9097}' +
+        '.bi-name-shake{animation:bi-name-shake .35s ease}' +
+        '@keyframes bi-name-fade{from{opacity:0}to{opacity:1}}' +
+        '@keyframes bi-name-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}' +
+        '@keyframes bi-name-shake{0%,100%{transform:none}25%{transform:translateX(-6px)}55%{transform:translateX(5px)}80%{transform:translateX(-3px)}}' +
+        '@media (prefers-reduced-motion:reduce){.bi-name-wrap,.bi-name-card,.bi-name-shake{animation:none}}' +
+        '@media (prefers-color-scheme:dark){.bi-name-card{background:#182230;color:#e9e4d8;border-color:#263242}.bi-name-card label{color:#e9e4d8}.bi-name-help{color:#aeb6bf}.bi-name-card input{background:#101820;color:#e9e4d8;border-color:#334154}.bi-name-micro{color:#8b95a1}.bi-name-ok{background:#4C8BF5}}';
       document.head.appendChild(style);
       var wrap = document.createElement('div');
       wrap.className = 'bi-name-wrap';
       wrap.innerHTML =
-        '<div class="bi-name-card" role="dialog" aria-modal="true" aria-label="Insira seu nome">' +
-        '<label for="bi-name-input">Insira seu nome:</label>' +
-        '<input id="bi-name-input" type="text" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="done" maxlength="80">' +
-        '<p class="bi-name-help">Isso ajuda a equipe a saber o que você está buscando.</p>' +
-        '<div class="bi-name-actions">' +
-        '<button type="button" class="bi-name-cancel">Cancel</button>' +
-        '<button type="button" class="bi-name-ok" disabled>Ok</button>' +
-        '</div></div>';
+        '<div class="bi-name-card" role="dialog" aria-modal="true" aria-labelledby="bi-name-title">' +
+        '<label id="bi-name-title" for="bi-name-input">Como podemos te chamar?</label>' +
+        '<p class="bi-name-help">Conta seu nome pra ver o anúncio completo e a gente já te atende pelo nome.</p>' +
+        '<input id="bi-name-input" type="text" name="name" placeholder="Seu nome" autocomplete="name" autocapitalize="words" enterkeyhint="go" maxlength="80">' +
+        '<button type="button" class="bi-name-ok" disabled>Ver o anúncio</button>' +
+        '<p class="bi-name-micro">Sem cadastro, sem senha. Só pra te chamar pelo nome.</p>' +
+        '</div>';
       document.body.appendChild(wrap);
+      /* Trava a rolagem da página enquanto o portão estiver aberto. */
+      nameBoxPrevOverflow = {
+        doc: document.documentElement.style.overflow || '',
+        body: document.body ? (document.body.style.overflow || '') : ''
+      };
+      document.documentElement.style.overflow = 'hidden';
+      if (document.body) document.body.style.overflow = 'hidden';
+      var card = wrap.querySelector('.bi-name-card');
       var input = wrap.querySelector('input');
       var okBtn = wrap.querySelector('.bi-name-ok');
-      var cancelBtn = wrap.querySelector('.bi-name-cancel');
-      function syncOk() { okBtn.disabled = input.value.replace(/\s+/g, ' ').trim().length < 2; }
+      function cleanName() {
+        return input.value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+      }
+      function nameIsValid() {
+        var letters = cleanName().match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g);
+        return Boolean(letters && letters.length >= 2);
+      }
+      function syncOk() { okBtn.disabled = !nameIsValid(); }
       input.addEventListener('input', syncOk);
       input.addEventListener('change', syncOk);
+      function shake() {
+        card.classList.remove('bi-name-shake');
+        void card.offsetWidth;
+        card.classList.add('bi-name-shake');
+        setTimeout(function () { card.classList.remove('bi-name-shake'); }, 400);
+      }
       function confirmName() {
-        var name = input.value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-        if (name.length < 2) return;
+        if (!nameIsValid()) { shake(); return; }
+        var name = cleanName();
         visitorName = name;
         context.visitor_name = name;
         save('localStorage', 'bancoimob:visitor-name', name);
+        nameBoxState = 'done';
+        save('localStorage', 'bancoimob:name-box-v2', 'done');
+        save('sessionStorage', 'bancoimob:name-box-v2', 'done');
         push('identify', snapshot());
         flush();
-        closeNameBox('done');
+        closeNameBox();
       }
       okBtn.addEventListener('click', confirmName);
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') { event.preventDefault(); confirmName(); }
-      });
-      cancelBtn.addEventListener('click', function () { closeNameBox('dismissed'); });
-      wrap.addEventListener('click', function (event) {
-        if (event.target === wrap) closeNameBox('dismissed');
       });
       document.addEventListener('keydown', nameBoxKeys, true);
       /* Foco imediato: é o que faz o navegador oferecer o autofill. */
@@ -471,7 +517,7 @@
         showNameBox();
         if (nameBoxShown) clearInterval(nameBoxTimer);
       }, 500);
-      /* Primeiro check-in ~1s após abrir o anúncio. */
+      /* Portão ~1s após abrir o anúncio. */
       setTimeout(function () {
         if (nameBoxEligible()) {
           showNameBox();

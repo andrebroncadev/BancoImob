@@ -467,14 +467,20 @@ function analyticsVisitorDetailHtml(v) {
     return analyticsVisitorHomeLogHtml(v, home);
   }
   const isTeam = analyticsTeamIds().includes(v.visitor_id);
+  /* Assinatura do aparelho: últimos 6 caracteres do visitor_id
+   * (UUID guardado no aparelho), distinto do código sequencial #n. */
+  const aparelhoCodigo = String(v.visitor_id || '').replace(/-/g, '').slice(-6).toUpperCase();
   const identity = [
     v.nome ? 'Nome informado na caixinha do anúncio' : 'Sem nome informado',
     'código #' + (v.codigo || '?'),
+    aparelhoCodigo.length === 6 ? 'aparelho ' + aparelhoCodigo : '',
     isTeam ? 'aparelho da equipe' : '',
     'primeiro acesso ' + analyticsWhen(v.primeiroAcesso),
     'último acesso ' + analyticsWhen(v.ultimoAcesso),
     'veio de ' + (analyticsOriginLabel[v.origem] || v.origem || 'link direto'),
     analyticsDeviceLabel[v.aparelho] || '',
+    v.tela ? 'tela ' + v.tela : '',
+    v.idioma ? 'idioma ' + v.idioma : '',
     [v.navegador, v.sistema].filter(Boolean).join(' · '),
   ].filter(Boolean).join(' · ');
   /* Imóveis visitados no card enxuto de Preços e datas: miniatura da

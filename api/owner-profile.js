@@ -225,6 +225,9 @@ function visitorDetails(events, limit = 100) {
         primeiroAcesso: e.created_at, ultimoAcesso: e.created_at,
         origem: e.origem || 'direto', aparelho: e.device_type || null,
         navegador: e.browser || null, sistema: e.os || null,
+        /* Assinatura do aparelho: tela + idioma já gravados em cada
+         * evento; junto do visitor_id, mostram que é outro aparelho. */
+        tela: null, idioma: null,
         rolagem: 0, galeria: 0, slider: 0, reacao: null,
         _pageviews: 0, _tempoSessoes: new Map(),
         _sessions: new Set(), _homes: new Map(), _engagement: new Map()
@@ -233,6 +236,12 @@ function visitorDetails(events, limit = 100) {
     }
     v.ultimoAcesso = e.created_at;
     if (!v.nome && e.visitor_name) { v.nome = e.visitor_name; v.identificado = true; }
+    /* Eventos em ordem crescente: vale a tela/idioma mais recentes
+     * informados; evento sem esses campos não apaga os anteriores. */
+    const telaLargura = Number(e.screen_width) || 0;
+    const telaAltura = Number(e.screen_height) || 0;
+    if (telaLargura > 0 && telaAltura > 0) v.tela = telaLargura + '×' + telaAltura;
+    if (e.language) v.idioma = String(e.language).trim().slice(0, 20) || v.idioma;
     if (e.event_type === 'pageview') {
       v._sessions.add(e.session_id);
       v._pageviews += 1;
@@ -320,6 +329,7 @@ function visitorDetails(events, limit = 100) {
         rolagem: v.rolagem, galeria: v.galeria, slider: v.slider, reacao: v.reacao, tempoTotalSeg,
         primeiroAcesso: v.primeiroAcesso, ultimoAcesso: v.ultimoAcesso,
         origem: v.origem, aparelho: v.aparelho, navegador: v.navegador, sistema: v.sistema,
+        tela: v.tela, idioma: v.idioma,
         /* Um card por imóvel visitado; dentro dele, só o log daquela
          * pessoa naquele imóvel, na ordem em que aconteceu. O teto é
          * por imóvel, para um imóvel não empurrar o log do outro. */
@@ -347,19 +357,36 @@ async function handleAnalytics(cfg, res) {
       '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
       { headers }
     );
-    const fullSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ambiente,origem,device_type,browser,os,created_at';
-    const midSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,origem,device_type,browser,os,created_at';
-    const legacySelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
+    /* screen_width/screen_height/language entram nos três selects (full/mid/legacy).
+     * Se essas colunas faltarem (migration pendente), a cadeia repete
+     * os mesmos três degraus sem elas: em qualquer combinação de
+     * colunas faltando, algum degrau lê o que existir e a leitura
+     * atual nunca quebra — só a tela/idioma somem da assinatura. */
+    const assinaturaSelect = ',screen_width,screen_height,language';
+    const fullBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ambiente,origem,device_type,browser,os';
+    const midBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,origem,device_type,browser,os';
+    const legacyBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os';
+    const selectChain = [
+      fullBaseSelect + assinaturaSelect + ',created_at',
+      midBaseSelect + assinaturaSelect + ',created_at',
+      legacyBaseSelect + assinaturaSelect + ',created_at',
+      fullBaseSelect + ',created_at',
+      midBaseSelect + ',created_at',
+      legacyBaseSelect + ',created_at'
+    ];
     let pendingIntelligenceMigration = false;
-    let response = await fetchEvents(fullSelect);
+    let usedSelect = selectChain[0];
+    let response = await fetchEvents(usedSelect);
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
       const missingTable = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
-      const missingColumns = /photos_viewed|ambiente|PGRST204|42703|column/i.test(detail);
+      const missingColumns = /photos_viewed|ambiente|screen_width|screen_height|language|PGRST204|42703|column/i.test(detail);
       if (missingColumns && !/relation .* does not exist/i.test(detail)) {
-        pendingIntelligenceMigration = true;
-        response = await fetchEvents(midSelect);
-        if (!response.ok) response = await fetchEvents(legacySelect);
+        for (const select of selectChain.slice(1)) {
+          usedSelect = select;
+          response = await fetchEvents(select);
+          if (response.ok) break;
+        }
       }
       if (!response.ok) {
         if (missingTable) {
@@ -372,6 +399,9 @@ async function handleAnalytics(cfg, res) {
         return respond(res, 500, { error: 'Não foi possível carregar os acessos.' });
       }
     }
+    /* O aviso de migration pendente é só sobre photos_viewed/ambiente:
+     * faltar só screen_width/screen_height/language não acende o aviso. */
+    pendingIntelligenceMigration = !usedSelect.includes('photos_viewed') || !usedSelect.includes('ambiente');
     const events = await response.json();
     const rows = Array.isArray(events) ? events : [];
 
