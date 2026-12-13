@@ -83,10 +83,10 @@
       if (!events.length) return;
       var body = JSON.stringify({ events: events });
       try {
-        if (navigator.sendBeacon && navigator.sendBeacon('/api/track', new Blob([body], { type: 'application/json' }))) return;
+        if (navigator.sendBeacon && navigator.sendBeacon('/api/preview', new Blob([body], { type: 'application/json' }))) return;
       } catch (e) {}
       try {
-        fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
+        fetch('/api/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
       } catch (e) {}
     }
     function flush() {

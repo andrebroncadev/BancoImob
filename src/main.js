@@ -188,7 +188,7 @@ function openAboutModal(){
  overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};
 }
 /* ACESSOS AOS ANÚNCIOS (analytics, só admin): quem acessou cada anúncio,
- * tempo, rolagem, fotos, origem e aparelho. Leitura via /api/analytics
+ * tempo, rolagem, fotos, origem e aparelho. Leitura via /api/owner-profile?action=analytics
  * (admin autenticado); a tabela é fechada por RLS. Nome só aparece se o
  * visitante informou voluntariamente no contato do anúncio. */
 const analyticsState = { loading: false, loaded: false, error: '', data: null, period: '7d', homeId: null };
@@ -197,7 +197,7 @@ async function loadAnalytics(force = false) {
   analyticsState.loading = true; analyticsState.error = '';
   try {
     const session = await db.auth.getSession();
-    const response = await fetch('/api/analytics', { headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') } });
+    const response = await fetch('/api/owner-profile?action=analytics', { headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') } });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os acessos.');
     analyticsState.data = result; analyticsState.loaded = true;
