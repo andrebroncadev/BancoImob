@@ -112,13 +112,35 @@ function parseJson(raw) {
 }
 
 // ---------------------------------------------------------------------------
-// Qualificação extraída pelo Gemini: uso INTERNO da conversa apenas
-// (não reperguntar o já respondido e indicar imóvel compatível).
-// Nada é gravado em CRM: o Andre abandonou o BancoLead e o fluxo dele é
-// TemporadaLivre -> WhatsApp -> ele fecha. Só o que o cliente informou;
-// campo não informado = null, nunca inventar, nunca converter diária em
-// total nem o contrário.
+// Modelo do Andre (2026-12-13): o bot atende no WhatsApp, qualifica,
+// cadastra/edita o lead sozinho no BancoLead (o Andre só consulta) e gera
+// recomendações automáticas do catálogo BancoImob. Sincronização best-effort:
+// nunca bloqueia nem altera a resposta ao cliente; erro só é logado.
+// Só o que o cliente informou; campo não informado = null, nunca inventar,
+// nunca converter diária em total/pacote nem o contrário.
 // ---------------------------------------------------------------------------
+
+function canonicalPhoneKey(value) {
+  const d = digits(value);
+  if (!d) return '';
+  return d.length >= 11 ? d.slice(-11) : d;
+}
+
+function formatPhoneWithDdi(value) {
+  const d = digits(value);
+  if (!d) return '';
+  if (d.length >= 12 && d.startsWith('55')) return '+' + d;
+  return '+55' + d;
+}
+
+function isPlaceholderLeadName(name, phoneValue) {
+  const n = String(name || '').trim();
+  if (!n) return false;
+  if (/^whatsapp\s+\+?[\d\s().-]+$/i.test(n)) return true;
+  const phone = formatPhoneWithDdi(phoneValue);
+  return phone ? n === 'WhatsApp ' + phone : false;
+}
+
 
 const COMODIDADE_KEYS = ['piscina', 'churrasqueira', 'area_gourmet', 'servico_praia', 'pet', 'acessibilidade'];
 
@@ -167,6 +189,402 @@ function sanitizeQualification(raw) {
       ? q.observacoes.trim().slice(0, 500)
       : null
   };
+}
+
+// 'total'/'pacote' vira orcamento_max; 'diaria' NUNCA (fica só em regras).
+function decideBudget(qualification) {
+  const q = sanitizeQualification(qualification);
+  if (q.orcamento_valor == null) return { orcamento_max: null };
+  if (q.orcamento_tipo === 'total' || q.orcamento_tipo === 'pacote') {
+    return { orcamento_max: q.orcamento_valor };
+  }
+  return { orcamento_max: null };
+}
+
+// Patch do lead_search_profiles: campo não informado NÃO apaga o existente.
+function mergeSearchProfile(existing, qualification) {
+  const q = sanitizeQualification(qualification);
+  const prev = existing && typeof existing === 'object' ? existing : {};
+  const patch = {};
+  if (q.checkin) patch.data_checkin = q.checkin;
+  if (q.checkout) patch.data_checkout = q.checkout;
+  if (q.hospedes != null) patch.hospedes = q.hospedes;
+  if (q.dormitorios_min != null) patch.dormitorios_min = q.dormitorios_min;
+  if (q.suites_min != null) patch.suites_min = q.suites_min;
+  if (q.distancia_praia_max_m != null) patch.distancia_praia_max_m = q.distancia_praia_max_m;
+  const budget = decideBudget(q);
+  if (budget.orcamento_max != null) patch.orcamento_max = budget.orcamento_max;
+  if (Array.isArray(q.localizacoes) && q.localizacoes.length) {
+    const prevLocs = Array.isArray(prev.localizacoes) ? prev.localizacoes : [];
+    const seen = new Set(prevLocs.map(item => String(item).trim().toLowerCase()));
+    const merged = [...prevLocs];
+    q.localizacoes.forEach(loc => {
+      if (!seen.has(loc.toLowerCase())) { seen.add(loc.toLowerCase()); merged.push(loc); }
+    });
+    patch.localizacoes = merged;
+  }
+  const prevComodidades = prev.comodidades && typeof prev.comodidades === 'object' ? prev.comodidades : {};
+  const newComodidades = {};
+  let hasComodidade = false;
+  COMODIDADE_KEYS.forEach(key => {
+    if (q.comodidades[key] === true) { newComodidades[key] = true; hasComodidade = true; }
+  });
+  if (hasComodidade) patch.comodidades = { ...prevComodidades, ...newComodidades };
+  if (q.observacoes) {
+    const prevObs = typeof prev.observacoes === 'string' ? prev.observacoes : '';
+    if (!prevObs.includes(q.observacoes)) {
+      patch.observacoes = (prevObs ? prevObs + '\n' + q.observacoes : q.observacoes).slice(0, 1000);
+    }
+  }
+  return patch;
+}
+
+function buildBancoLeadRegras({ qualification, conversationKey, phoneDigits, nowIso, lastMessages }) {
+  const q = sanitizeQualification(qualification);
+  return {
+    origem: 'whatsapp',
+    whatsapp_conversation_key: conversationKey || null,
+    whatsapp_phone: formatPhoneWithDdi(phoneDigits) || null,
+    whatsapp_atualizado_em: nowIso || new Date().toISOString(),
+    nome_confirmado: q.nome != null,
+    orcamento_tipo: q.orcamento_tipo,
+    orcamento_valor: q.orcamento_valor,
+    adultos: q.adultos,
+    criancas: q.criancas,
+    pet: q.comodidades.pet,
+    acessibilidade: q.comodidades.acessibilidade,
+    whatsapp_ultimas_mensagens: (Array.isArray(lastMessages) ? lastMessages : [])
+      .slice(-3)
+      .map(item => ({ role: item.role, message: item.message }))
+  };
+}
+
+// Merge de regras sem apagar com null: valor novo só entra se informado.
+function mergeRegras(prevRegras, newRegras) {
+  const merged = { ...(prevRegras && typeof prevRegras === 'object' ? prevRegras : {}) };
+  Object.entries(newRegras || {}).forEach(([key, value]) => {
+    if (value === null || value === undefined) return;
+    if (key === 'nome_confirmado' && value === false && merged.nome_confirmado === true) return;
+    merged[key] = value;
+  });
+  return merged;
+}
+
+async function resolveBancoLeadWorkspaceId(cfg) {
+  const fromEnv = String(process.env.BANCOLEAD_WORKSPACE_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  const members = await db(cfg, 'crm_workspace_members?select=workspace_id&limit=1000');
+  const distinct = [...new Set((Array.isArray(members) ? members : [])
+    .map(row => row.workspace_id)
+    .filter(Boolean))];
+  if (distinct.length !== 1) {
+    console.log('[BancoLead sync] workspace não determinado: ' + distinct.length +
+      ' workspace(s) distinto(s) em crm_workspace_members e BANCOLEAD_WORKSPACE_ID não definido. Sincronização abortada.');
+    return null;
+  }
+  return distinct[0];
+}
+
+// ---------------------------------------------------------------------------
+// Recomendações automáticas (match determinístico e honesto, sem Gemini).
+// Schema existente de property_recommendations (BancoLead): profile_id,
+// property_id, compatibility_score, reasoning, matched_criteria[],
+// unmatched_criteria[], model_name, status ('sugerido' substituível;
+// 'aprovado'/'descartado' preservados), generated_at. Sem workspace_id,
+// sem coluna de preço/link: preço, status do orçamento e link do anúncio
+// vão no reasoning/matched/unmatched. Nenhuma migration nova.
+// ---------------------------------------------------------------------------
+
+const normalizeText = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const BLOCKING_RESERVATION_STATUS = new Set(['bloqueado', 'reservado', 'confirmado']);
+const PRICE_FRESH_DAYS = 30;
+
+function priceIsFresh(property, nowMs) {
+  const stamp = property && property.precos_datas_atualizado_em;
+  if (!stamp) return false;
+  const ms = Date.parse(stamp);
+  return Number.isFinite(ms) && (nowMs - ms) <= PRICE_FRESH_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function priceCoversPeriod(price, checkin, checkout) {
+  if (!checkin && !checkout) return true;
+  if (!price.data_inicio || !price.data_fim) return false;
+  if (checkin && price.data_inicio > checkin) return false;
+  if (checkout && price.data_fim < checkout) return false;
+  return true;
+}
+
+// Orçamento: só compara preço comparável (mesma unidade e cobrindo o
+// período) e fresco (<=30 dias). Sem isso: 'a_confirmar', nunca 'acima'.
+// Diária nunca é comparada com pacote/total nem convertida.
+function budgetAssessment(profile, property, prices, nowMs) {
+  const tipo = profile.orcamento_tipo || (profile.orcamento_max != null ? 'total' : null);
+  const valor = profile.orcamento_valor != null ? profile.orcamento_valor : profile.orcamento_max;
+  if (!tipo || valor == null) return { status: 'sem_orcamento', price: null };
+  const comparable = (prices || []).filter(price => price.imovel_id === property.id)
+    .filter(price => tipo === 'diaria' ? price.tipo === 'diaria' : (price.tipo === 'pacote' || price.tipo === 'total'))
+    .filter(price => priceCoversPeriod(price, profile.data_checkin, profile.data_checkout))
+    .filter(price => Number.isFinite(Number(price.valor)));
+  if (!comparable.length) return { status: 'a_confirmar', price: null, motivo: 'sem preço comparável na mesma unidade/período' };
+  const cheapest = comparable.reduce((best, price) => Number(price.valor) < Number(best.valor) ? price : best);
+  if (!priceIsFresh(property, nowMs)) {
+    return { status: 'a_confirmar', price: cheapest, motivo: 'preço atualizado há mais de ' + PRICE_FRESH_DAYS + ' dias' };
+  }
+  return { status: Number(cheapest.valor) <= valor ? 'dentro' : 'acima', price: cheapest };
+}
+
+function hasEnoughForRecommendations(profile) {
+  let signals = 0;
+  if (profile.data_checkin && profile.data_checkout) signals += 1;
+  if (profile.hospedes != null) signals += 1;
+  if (profile.orcamento_valor != null || profile.orcamento_max != null) signals += 1;
+  if (Array.isArray(profile.localizacoes) && profile.localizacoes.length) signals += 1;
+  if (profile.dormitorios_min != null || profile.suites_min != null) signals += 1;
+  return signals >= 2;
+}
+
+function buildRecommendations(profile, properties, prices, reservations, decidedPropertyIds, nowMs) {
+  const now = nowMs || Date.now();
+  const decided = decidedPropertyIds instanceof Set ? decidedPropertyIds : new Set(decidedPropertyIds || []);
+  const locations = (Array.isArray(profile.localizacoes) ? profile.localizacoes : []).map(normalizeText).filter(Boolean);
+  const wantedAmenities = profile.comodidades && typeof profile.comodidades === 'object' ? profile.comodidades : {};
+  const results = [];
+
+  for (const property of properties || []) {
+    if (!property || !property.id || decided.has(property.id)) continue;
+    const matched = [];
+    const unmatched = [];
+    let score = 50;
+
+    // Disponibilidade nas datas: sobreposição [checkin, checkout) com
+    // bloqueado/reservado/confirmado exclui o imóvel.
+    if (profile.data_checkin && profile.data_checkout) {
+      const conflict = (reservations || []).some(r => r.imovel_id === property.id &&
+        BLOCKING_RESERVATION_STATUS.has(normalizeText(r.status)) &&
+        r.data_inicio && r.data_inicio < profile.data_checkout &&
+        (r.data_fim ? r.data_fim > profile.data_checkin : r.data_inicio >= profile.data_checkin));
+      if (conflict) continue;
+      matched.push('disponível nas datas informadas (sem bloqueio/reserva sobreposta)');
+      score += 12;
+    }
+
+    if (profile.hospedes != null) {
+      if (!(Number(property.capacidade) >= profile.hospedes)) continue;
+      matched.push('capacidade para ' + profile.hospedes + ' hóspedes');
+      score += 10;
+    }
+    if (profile.dormitorios_min != null) {
+      if (!(Number(property.dormitorios) >= profile.dormitorios_min)) continue;
+      matched.push(profile.dormitorios_min + '+ dormitórios');
+      score += 6;
+    }
+    if (profile.suites_min != null) {
+      if (!(Number(property.suites) >= profile.suites_min)) continue;
+      matched.push(profile.suites_min + '+ suítes');
+      score += 6;
+    }
+    if (locations.length) {
+      const place = normalizeText([property.bairro, property.cidade].filter(Boolean).join(' '));
+      const neighborhood = normalizeText(property.bairro);
+      if (!locations.some(loc => place.includes(loc) || (neighborhood && loc.includes(neighborhood)))) continue;
+      matched.push('localização: ' + [property.bairro, property.cidade].filter(Boolean).join(', '));
+      score += 10;
+    }
+    if (profile.distancia_praia_max_m != null) {
+      if (property.distancia_praia == null) {
+        unmatched.push('distância da praia a confirmar');
+        score -= 4;
+      } else if (Number(property.distancia_praia) > profile.distancia_praia_max_m) {
+        continue;
+      } else {
+        matched.push('distância da praia dentro do limite (' + property.distancia_praia + 'm)');
+        score += 6;
+      }
+    }
+
+    let amenityConflict = false;
+    ['piscina', 'churrasqueira', 'area_gourmet', 'servico_praia'].forEach(key => {
+      if (wantedAmenities[key] !== true) return;
+      if (property[key] === true) { matched.push(key.replace('_', ' ')); score += 4; }
+      else amenityConflict = true;
+    });
+    if (amenityConflict) continue;
+    if (wantedAmenities.pet === true) {
+      const petFriendly = property.detalhes && typeof property.detalhes === 'object'
+        ? property.detalhes.pet_friendly : undefined;
+      if (petFriendly === true) { matched.push('aceita pet'); score += 4; }
+      else if (petFriendly === false) continue;
+      else { unmatched.push('pet a confirmar'); score -= 3; }
+    }
+    if (wantedAmenities.acessibilidade === true) {
+      unmatched.push('acessibilidade a confirmar');
+      score -= 3;
+    }
+
+    const budget = budgetAssessment(profile, property, prices, now);
+    if (budget.status === 'acima') continue; // acima do orçamento comparável: fora
+    let priceNote = 'preço a confirmar';
+    if (budget.status === 'dentro') {
+      matched.push('dentro do orçamento informado');
+      score += 14;
+      priceNote = 'preço comparável R$ ' + Number(budget.price.valor).toLocaleString('pt-BR') +
+        ' (' + budget.price.tipo + '), dentro do orçamento';
+    } else if (budget.status === 'a_confirmar') {
+      unmatched.push('preço a confirmar (' + budget.motivo + ')');
+      score -= 6;
+      priceNote = 'preço a confirmar (' + budget.motivo + ')';
+    } else if (budget.price) {
+      priceNote = 'preço a confirmar';
+    }
+
+    const link = 'https://bancoimob-bronca.vercel.app/imovel/' + encodeURIComponent(property.id);
+    const title = [property.titulo, property.bairro, property.cidade].filter(Boolean).join(' · ');
+    results.push({
+      property_id: property.id,
+      compatibility_score: Math.max(0, Math.min(100, Math.round(score))),
+      reasoning: ('Sugestão automática do bot (WhatsApp). ' + title + '. ' +
+        (matched.length ? 'Encaixa: ' + matched.join('; ') + '. ' : '') +
+        (unmatched.length ? 'A confirmar: ' + unmatched.join('; ') + '. ' : '') +
+        'Orçamento/preço: ' + priceNote + '. Anúncio: ' + link).slice(0, 3000),
+      matched_criteria: matched.slice(0, 20),
+      unmatched_criteria: unmatched.slice(0, 20),
+      _budgetRank: budget.status === 'dentro' ? 0 : 1
+    });
+  }
+
+  results.sort((a, b) => a._budgetRank - b._budgetRank || b.compatibility_score - a.compatibility_score);
+  return results.slice(0, 5).map(({ _budgetRank, ...rest }) => rest);
+}
+
+// Substitui só 'sugerido'; aprovado/descartado intactos e fora das novas.
+async function refreshRecommendations(cfg, profile, catalog) {
+  if (!profile || !profile.id || !catalog) return { skipped: 'sem perfil/catálogo' };
+  if (!hasEnoughForRecommendations(profile)) return { skipped: 'qualificação insuficiente' };
+  const existing = await db(cfg,
+    'property_recommendations?select=property_id,status&profile_id=eq.' +
+    encodeURIComponent(profile.id) + '&limit=300');
+  const decided = new Set((Array.isArray(existing) ? existing : [])
+    .filter(row => row.status === 'aprovado' || row.status === 'descartado')
+    .map(row => row.property_id));
+  const suggestions = buildRecommendations(
+    profile, catalog.properties, catalog.prices, catalog.reservations, decided, Date.now());
+  await db(cfg,
+    'property_recommendations?profile_id=eq.' + encodeURIComponent(profile.id) + '&status=eq.sugerido',
+    'DELETE', undefined, 'return=minimal');
+  if (suggestions.length) {
+    await db(cfg, 'property_recommendations', 'POST',
+      suggestions.map(item => ({
+        profile_id: profile.id,
+        ...item,
+        model_name: 'deterministico-whatsapp-bot',
+        status: 'sugerido',
+        generated_at: new Date().toISOString()
+      })),
+      'return=minimal');
+  }
+  console.log('[BancoLead recomendações] perfil ' + profile.id + ': ' + suggestions.length +
+    ' sugerido(s) gravado(s); ' + decided.size + ' decisão(ões) preservada(s).');
+  return { count: suggestions.length, preserved: decided.size };
+}
+
+// Sincroniza a conversa qualificada com o BancoLead (mesmo Supabase) e, com
+// qualificação suficiente, atualiza as recomendações. Best-effort: retorna
+// null em erro, nunca lança.
+async function syncToBancoLead(cfg, { phoneDigits, senderName, conversationKey, qualification, history, catalog }) {
+  try {
+    const key = canonicalPhoneKey(phoneDigits);
+    if (!key) {
+      console.log('[BancoLead sync] sem telefone identificável, sincronização abortada.');
+      return null;
+    }
+    const q = sanitizeQualification(qualification);
+    const workspaceId = await resolveBancoLeadWorkspaceId(cfg);
+    if (!workspaceId) return null;
+
+    const leads = await db(cfg, 'bancolead_leads?select=id,name,phone,source&limit=300');
+    const list = Array.isArray(leads) ? leads : [];
+    const phoneFormatted = formatPhoneWithDdi(phoneDigits);
+    let lead = list.find(row => {
+      const rowKey = canonicalPhoneKey(row.phone);
+      return rowKey && (rowKey === key || digits(row.phone) === digits(phoneDigits));
+    });
+
+    const senderLooksLikeName = typeof senderName === 'string' && /[A-Za-zÀ-ÿ]/.test(senderName);
+    const realName = q.nome || (senderLooksLikeName ? senderName.trim() : null);
+    const nowIso = new Date().toISOString();
+
+    if (!lead) {
+      const created = await db(cfg, 'bancolead_leads', 'POST', {
+        workspace_id: workspaceId,
+        name: realName || ('WhatsApp ' + phoneFormatted),
+        phone: phoneFormatted,
+        source: 'whatsapp',
+        ...(realName ? {} : { notes: 'Lead qualificado pelo WhatsApp (AutoResponder). Nome não confirmado.' })
+      }, 'return=representation');
+      lead = Array.isArray(created) ? created[0] : created;
+      if (!lead || !lead.id) throw new Error('Could not create BancoLead lead.');
+    } else if (realName && isPlaceholderLeadName(lead.name, lead.phone)) {
+      await db(cfg, 'bancolead_leads?id=eq.' + encodeURIComponent(lead.id), 'PATCH',
+        { name: realName }, 'return=minimal');
+      lead = { ...lead, name: realName };
+    }
+
+    const profiles = await db(cfg,
+      'lead_search_profiles?lead_id=eq.' + encodeURIComponent(lead.id) +
+        '&modalidade=eq.temporada&status=eq.ativo&order=updated_at.desc&limit=1');
+    const existing = Array.isArray(profiles) ? profiles[0] : null;
+    const lastMessages = (Array.isArray(history) ? history : []).slice(-3);
+    const regras = buildBancoLeadRegras({ qualification: q, conversationKey, phoneDigits, nowIso, lastMessages });
+    const patch = mergeSearchProfile(existing || {}, q);
+    const mergedRegras = mergeRegras(existing && existing.regras, regras);
+
+    let profileId;
+    let effectiveProfile;
+    if (!existing) {
+      const createdProfile = await db(cfg, 'lead_search_profiles', 'POST', {
+        workspace_id: workspaceId,
+        lead_id: lead.id,
+        modalidade: 'temporada',
+        status: 'ativo',
+        regras: mergedRegras,
+        ...patch
+      }, 'return=representation');
+      const profile = Array.isArray(createdProfile) ? createdProfile[0] : createdProfile;
+      profileId = profile && profile.id ? profile.id : null;
+      effectiveProfile = { ...(profile || {}), ...patch, id: profileId, regras: mergedRegras };
+      console.log('[BancoLead sync] lead ' + lead.id + ' criado/atualizado, perfil ' + (profileId || '?') + ' criado.');
+    } else {
+      await db(cfg, 'lead_search_profiles?id=eq.' + encodeURIComponent(existing.id), 'PATCH',
+        { ...patch, regras: mergedRegras, updated_at: nowIso }, 'return=minimal');
+      profileId = existing.id;
+      effectiveProfile = { ...existing, ...patch, regras: mergedRegras };
+      console.log('[BancoLead sync] lead ' + lead.id + ' atualizado, perfil ' + existing.id + ' atualizado.');
+    }
+
+    // Perfil efetivo para o match: colunas + orçamento de regras (sem converter).
+    const matchProfile = {
+      ...effectiveProfile,
+      orcamento_tipo: mergedRegras.orcamento_tipo || null,
+      orcamento_valor: mergedRegras.orcamento_valor != null ? mergedRegras.orcamento_valor : null,
+      comodidades: {
+        ...(effectiveProfile.comodidades && typeof effectiveProfile.comodidades === 'object' ? effectiveProfile.comodidades : {}),
+        ...(mergedRegras.pet === true ? { pet: true } : {}),
+        ...(mergedRegras.acessibilidade === true ? { acessibilidade: true } : {})
+      }
+    };
+    let recommendations = null;
+    try {
+      recommendations = await refreshRecommendations(cfg, matchProfile, catalog);
+    } catch (error) {
+      console.error('[BancoLead recomendações] falha (best-effort, lead já sincronizado):',
+        error && error.message ? error.message : 'Unknown error');
+    }
+    return { leadId: lead.id, profileId, createdLead: !existing, recommendations };
+  } catch (error) {
+    console.error('[BancoLead sync] falha (best-effort, resposta ao WhatsApp não afetada):',
+      error && error.message ? error.message : 'Unknown error');
+    return null;
+  }
 }
 
 function mapProperty(p, prices, reservations) {
@@ -358,6 +776,26 @@ async function handler(req, res) {
         { bot_paused: true, last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() },
         'return=minimal'
       );
+    }
+
+    // Bot cadastra sozinho no BancoLead + recomendações (best-effort, teto
+    // de 12s): a resposta ao cliente já está pronta e nunca muda por isso.
+    // Nunca mencionar CRM/BancoLead ao cliente (regra do prompt).
+    stage = 'syncing BancoLead';
+    try {
+      const phoneDigits = digits(chatId) || digits(sender);
+      let syncTimer;
+      await Promise.race([
+        syncToBancoLead(cfg, {
+          phoneDigits, senderName: sender, conversationKey, qualification, history,
+          catalog: { properties, prices, reservations }
+        }),
+        new Promise(resolve => { syncTimer = setTimeout(() => resolve(null), 12000); })
+      ]);
+      clearTimeout(syncTimer);
+    } catch (error) {
+      console.error('[BancoLead sync] erro fora do sync (ignorado):',
+        error && error.message ? error.message : 'Unknown error');
     }
 
     return res.status(200).json({
