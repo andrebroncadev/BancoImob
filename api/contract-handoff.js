@@ -166,7 +166,7 @@ function normalizeOwnerDetails(input) {
   return out;
 }
 /* Chaves do endereço contratual do imóvel (mare_contract_property_details). */
-const PROPERTY_DETAIL_KEYS = ['cep', 'logradouro', 'numero', 'complemento', 'condominio', 'cidade', 'uf'];
+const PROPERTY_DETAIL_KEYS = ['cep', 'logradouro', 'numero', 'complemento', 'bairro', 'condominio', 'cidade', 'uf'];
 function cleanPropertyDetails(input) {
   const out = {};
   if (!input || typeof input !== 'object') return out;
@@ -399,6 +399,7 @@ export default async function handler(req, res) {
       const savedPropertyDetails = propertyDetailsRows?.[0] || {};
       const propertyDetails = {
         ...savedPropertyDetails,
+        bairro: savedPropertyDetails.bairro || home.bairro || '',
         cidade: savedPropertyDetails.cidade || home.cidade || '',
         uf: savedPropertyDetails.uf || home.uf || ''
       };
