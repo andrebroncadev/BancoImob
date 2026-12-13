@@ -76,9 +76,12 @@ async function getFotos(id) {
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
   if (!base || !key) return [];
   try {
-    const response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', {
-      headers: { apikey: key, Authorization: 'Bearer ' + key }
-    });
+    const headers = { apikey: key, Authorization: 'Bearer ' + key };
+    let response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa,ambiente&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', { headers });
+    if (!response.ok) {
+      /* Coluna ambiente ainda não criada: busca sem ela, anúncio normal. */
+      response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', { headers });
+    }
     if (!response.ok) return [];
     const rows = await response.json();
     return Array.isArray(rows) ? rows : [];
@@ -87,8 +90,13 @@ async function getFotos(id) {
 
 function mergeFotos(listing, extraFotos) {
   if (!listing || !extraFotos.length) return listing;
-  const seen = new Set((Array.isArray(listing.fotos) ? listing.fotos : []).map(f => String(f?.url || '')));
-  const merged = [...(Array.isArray(listing.fotos) ? listing.fotos : [])];
+  const extraByUrl = new Map(extraFotos.filter(f => f?.url).map(f => [String(f.url), f]));
+  const seen = new Set();
+  const merged = (Array.isArray(listing.fotos) ? listing.fotos : []).map(foto => {
+    seen.add(String(foto?.url || ''));
+    const extra = extraByUrl.get(String(foto?.url || ''));
+    return extra && !foto.ambiente && extra.ambiente ? { ...foto, ambiente: extra.ambiente } : foto;
+  });
   for (const foto of extraFotos) {
     if (foto?.url && !seen.has(String(foto.url))) { merged.push(foto); seen.add(String(foto.url)); }
   }
@@ -106,9 +114,12 @@ function pageHtml({ id, listing, canonical, version }) {
   const photos = allFotos.filter(isPublicImage).sort(byOrdem);
   const videos = allFotos.filter(isPublicVideo).sort(byOrdem);
   const cover = photos.find(photo => photo.capa) || photos[0] || null;
+  const ROOMS = [['sala','Sala'],['cozinha','Cozinha'],['quarto','Quarto'],['suite','Suíte'],['banheiro','Banheiro'],['piscina','Piscina'],['sauna','Sauna'],['varanda','Varanda'],['area-externa','Área externa'],['fachada','Fachada'],['outros','Outros']];
+  const roomSlugs = new Set(ROOMS.map(([slug]) => slug));
+  const roomOf = foto => roomSlugs.has(String(foto?.ambiente || '')) ? String(foto.ambiente) : '';
   const toItem = (foto, type) => type === 'video'
-    ? { type, url: foto.url, poster: videoPosterUrl(foto), embed: videoEmbedUrl(foto.url), ordem: foto.ordem }
-    : { type, url: foto.url, ordem: foto.ordem };
+    ? { type, url: foto.url, poster: videoPosterUrl(foto), embed: videoEmbedUrl(foto.url), ordem: foto.ordem, ambiente: roomOf(foto) }
+    : { type, url: foto.url, ordem: foto.ordem, ambiente: roomOf(foto) };
   const ordered = cover
     ? [toItem(cover, 'image'), ...[...photos.filter(photo => photo.url !== cover.url).map(f => toItem(f, 'image')), ...videos.map(f => toItem(f, 'video'))].sort(byOrdem)]
     : videos.map(f => toItem(f, 'video'));
@@ -190,14 +201,27 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
         : '<span class="video-thumb-placeholder">Vídeo do imóvel</span>') +
       playBadge + '</figure>'
     : '<figure data-lb="' + index + '"><img src="' + escapeHtml(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
+  const roomsPresent = ROOMS
+    .map(([slug, label]) => ({ slug, label, count: ordered.filter(item => item.ambiente === slug).length }))
+    .filter(room => room.count > 0);
+  const roomChipsHtml = roomsPresent.length
+    ? '<div class="room-chips"><button type="button" class="room-chip" data-room="__all">Todas · ' + ordered.length + '</button>' +
+      roomsPresent.map(room => '<button type="button" class="room-chip" data-room="' + room.slug + '">' + room.label + ' · ' + room.count + '</button>').join('') + '</div>'
+    : '';
   const galleryHtml = rest.length
-    ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span>1 / ' + ordered.length + '</span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open">▦ Galeria</button></div></div>' +
+    ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span>1 / ' + ordered.length + '</span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open">▦ Galeria</button></div></div>' + roomChipsHtml +
       '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
       '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
     : '';
   const factsHtml = facts.map(fact => '<span class="fact">' + escapeHtml(fact) + '</span>').join('');
+  const amenityRoom = { 'piscina': 'piscina', 'piscina privativa': 'piscina', 'sauna': 'sauna', 'varanda': 'varanda', 'churrasqueira': 'area-externa' };
   const amenitiesHtml = amenities.length
-    ? '<section class="section"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map(item => '<span>' + escapeHtml(item) + '</span>').join('') + '</div></section>'
+    ? '<section class="section"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map(item => {
+        const room = amenityRoom[String(item).toLowerCase()];
+        return room && roomsPresent.some(r => r.slug === room)
+          ? '<button type="button" class="tag-btn" data-room="' + room + '">' + escapeHtml(item) + ' · ver fotos</button>'
+          : '<span>' + escapeHtml(item) + '</span>';
+      }).join('') + '</div></section>'
     : '';
   const descriptionHtml = description
     ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
@@ -205,8 +229,8 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       '</div></section>'
     : '';
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
-    ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '' }
-    : { type: 'image', url: item.url })).replace(/</g, '\\u003c');
+    ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '', ambiente: item.ambiente || '' }
+    : { type: 'image', url: item.url, ambiente: item.ambiente || '' })).replace(/</g, '\\u003c');
 
   return `<!doctype html>
 <html lang="pt-BR">
@@ -250,6 +274,19 @@ ${imageTags}
 .facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
 .fact{font-size:12px;font-weight:600;padding:9px 13px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}
 .gallery-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.room-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.room-chips::-webkit-scrollbar{display:none}
+.room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+.room-chip:hover{border-color:var(--gold)}
+.tags .tag-btn{padding:9px 14px;border:1px solid #d8c9a3;background:#fbf8f0;color:#6f5a32;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.reactions{position:absolute;z-index:3;top:16px;right:16px;display:flex;gap:4px;padding:5px;border:1px solid #ffffff55;background:rgba(10,20,34,.55);border-radius:30px}
+.reaction-btn{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:#fff;cursor:pointer;padding:0}
+.reaction-btn svg{width:23px;height:23px}
+.reaction-down svg{transform:scaleY(-1)}
+.reaction-btn.is-active{background:rgba(232,214,170,.28);color:#e8d6aa}
+.reaction-btn.is-active svg{fill:#e8d6aa}
+.photo-grid-room{font-family:'Lora',Georgia,serif;font-size:20px;color:#ece5d3;margin:18px 2px 12px}
+.photo-grid-room:first-child{margin-top:2px}
 .photo-count{display:inline-flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px 16px;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;font-variant-numeric:tabular-nums}
 .photo-count:hover{border-color:var(--gold)}
 .photo-count .pc-bar{display:block;height:3px;border-radius:2px;background:#e8e2d5;overflow:hidden}
@@ -271,8 +308,9 @@ ${imageTags}
 .photo-grid.open{display:flex}
 .photo-grid-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;font-size:15px;font-weight:700}
 .photo-grid-close{width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:transparent;color:#fff;font-size:20px;cursor:pointer;line-height:1}
-.photo-grid-body{flex:1;overflow-y:auto;padding:0 12px 22px;columns:1;column-gap:14px}
-@media(min-width:760px){.photo-grid-body{columns:2;padding:0 18px 26px}}
+.photo-grid-body{flex:1;overflow-y:auto;padding:0 12px 22px}
+.photo-grid-cols{columns:1;column-gap:14px}
+@media(min-width:760px){.photo-grid-body{padding:0 18px 26px}.photo-grid-cols{columns:2}}
 .photo-grid-body figure{margin:0 0 14px;overflow:hidden;border-radius:12px;cursor:pointer;background:#1a2433;break-inside:avoid}
 .photo-grid-body img{display:block;width:100%;height:auto}
 .lb-progress{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:96px}
@@ -332,6 +370,8 @@ ${imageTags}
 .mosaic figure,.strip figure{background:#1a2433}
 .gallery-btn{background:#182230;color:#ece5d3}
 .photo-count{background:#182230;color:#ece5d3}
+.room-chip{background:#182230;color:#ece5d3}
+.tags .tag-btn{border-color:#3a3325;background:#1c2430;color:#cbbd93}
 .photo-count .pc-bar{background:#263242}
 }
 </style>
@@ -339,7 +379,7 @@ ${imageTags}
 <body>
 <header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>
 <main class="container">
-<section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
+<section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg></button></div></section>
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
@@ -360,21 +400,21 @@ ${descriptionHtml}
 </div>
 <script>
 (function(){
-var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;
+var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var ROOM_LABELS={sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',piscina:'Piscina',sauna:'Sauna',varanda:'Varanda','area-externa':'Área externa',fachada:'Fachada',outros:'Outros'};
 function stopMedia(){if(vid){vid.pause();vid.removeAttribute('src');vid.load();}if(frame)frame.removeAttribute('src');}
-function show(n){if(!LB.length)return;i=(n+LB.length)%LB.length;var item=LB[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
+function show(n){if(!view.length)return;i=(n+view.length)%view.length;var item=view[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
 if(item.type==='video'&&item.embed&&!/\\.(mp4|webm|mov|m4v)(?:$|\\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
 else if(item.type==='video'){vid.src=item.url;if(item.poster)vid.poster=item.poster;else vid.removeAttribute('poster');vid.hidden=false;}
 else{img.src=item.url;img.alt='Foto do imóvel';img.hidden=false;}
-cap.textContent=(i+1)+' / '+LB.length;var fill=document.getElementById('lightbox-bar-fill');if(fill)fill.style.width=((i+1)/LB.length*100)+'%';if(railThumb)railThumb.style.top=(LB.length>1?(i/(LB.length-1)*100):0)+'%';if(rail)rail.style.display=LB.length>1?'':'none';if(hint)hint.hidden=hintSeen||LB.length<2;box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
+cap.textContent=(i+1)+' / '+view.length;var fill=document.getElementById('lightbox-bar-fill');if(fill)fill.style.width=((i+1)/view.length*100)+'%';if(railThumb)railThumb.style.top=(view.length>1?(i/(view.length-1)*100):0)+'%';if(rail)rail.style.display=view.length>1?'':'none';if(hint)hint.hidden=hintSeen||view.length<2;box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 function hide(){stopMedia();box.classList.remove('open');box.setAttribute('aria-hidden','true');document.body.style.overflow='';}
 var rail=document.getElementById('lightbox-rail');var railThumb=document.getElementById('lightbox-rail-thumb');var hint=document.getElementById('lightbox-hint');var hintSeen=false;try{hintSeen=localStorage.getItem('bancoimob:lb-hint')==='1';}catch(e){}
 function dismissHint(){if(hint)hint.hidden=true;if(!hintSeen){hintSeen=true;try{localStorage.setItem('bancoimob:lb-hint','1');}catch(e){}}}
-function railGo(clientY){if(!rail||LB.length<2)return;var r=rail.getBoundingClientRect();var ratio=(clientY-r.top)/Math.max(1,r.height);ratio=Math.max(0,Math.min(1,ratio));show(Math.round(ratio*(LB.length-1)));}
+function railGo(clientY){if(!rail||view.length<2)return;var r=rail.getBoundingClientRect();var ratio=(clientY-r.top)/Math.max(1,r.height);ratio=Math.max(0,Math.min(1,ratio));show(Math.round(ratio*(view.length-1)));}
 if(rail){var railDrag=false;rail.addEventListener('pointerdown',function(e){railDrag=true;try{rail.setPointerCapture(e.pointerId);}catch(err){}dismissHint();railGo(e.clientY);e.preventDefault();e.stopPropagation();});rail.addEventListener('pointermove',function(e){if(railDrag)railGo(e.clientY);});rail.addEventListener('pointerup',function(){railDrag=false;});rail.addEventListener('pointercancel',function(){railDrag=false;});}
-document.getElementById('hero').addEventListener('click',function(){show(0);});
-var pc=document.getElementById('photo-count');if(pc)pc.addEventListener('click',function(e){e.stopPropagation();show(0);});
-document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){show(Number(f.dataset.lb));});});
+document.getElementById('hero').addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-reactions]'))return;view=LB;show(0);});
+var pc=document.getElementById('photo-count');if(pc)pc.addEventListener('click',function(e){e.stopPropagation();view=LB;show(0);});
+document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){view=LB;show(Number(f.dataset.lb));});});
 document.getElementById('lightbox-close').addEventListener('click',hide);
 box.addEventListener('click',function(e){if(e.target===box)hide();});
 document.getElementById('lightbox-prev').addEventListener('click',function(e){e.stopPropagation();dismissHint();show(i-1);});
@@ -385,8 +425,17 @@ document.addEventListener('keydown',function(e){if(!box.classList.contains('open
 var grid=document.getElementById('photo-grid');var gridBody=document.getElementById('photo-grid-body');var gridTitle=document.getElementById('photo-grid-title');var gridY=0;
 if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
 function gridClose(restore){if(!grid)return;grid.classList.remove('open');grid.setAttribute('aria-hidden','true');document.body.style.overflow='';if(restore)window.scrollTo(0,gridY);}
-function gridOpen(){if(!grid||!gridBody||!LB.length)return;if(!gridBody.children.length){gridBody.innerHTML=LB.map(function(item,n){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'">'+thumb+'</figure>';}).join('');gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListener('click',function(){gridClose(false);show(Number(f.dataset.gridLb));});});}gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
-var go=document.getElementById('gallery-open');if(go)go.addEventListener('click',gridOpen);
+function gridFigure(item,n,pos){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'" data-grid-pos="'+pos+'">'+thumb+'</figure>';}
+function gridOpen(room){if(!grid||!gridBody||!LB.length)return;gridFilter=room||'';var entries=LB.map(function(item,n){return{item:item,n:n};});var html='';
+if(gridFilter){var filtered=entries.filter(function(x){return x.item.ambiente===gridFilter;});html='<div class="photo-grid-cols">'+filtered.map(function(x,pos){return gridFigure(x.item,x.n,pos);}).join('')+'</div>';if(gridTitle)gridTitle.textContent=(ROOM_LABELS[gridFilter]||'Galeria')+' · '+filtered.length+(filtered.length===1?' foto':' fotos');}
+else{var anyRoom=entries.some(function(x){return x.item.ambiente;});if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
+if(!anyRoom){html='<div class="photo-grid-cols">'+entries.map(function(x){return gridFigure(x.item,x.n,x.n);}).join('')+'</div>';}
+else{var order=['sala','cozinha','quarto','suite','banheiro','piscina','sauna','varanda','area-externa','fachada','outros',''];html=order.map(function(slug){var group=entries.filter(function(x){return (x.item.ambiente||'')===slug;});if(!group.length)return '';return '<h3 class="photo-grid-room">'+(slug?(ROOM_LABELS[slug]||slug):'Outras fotos')+' · '+group.length+'</h3><div class="photo-grid-cols">'+group.map(function(x){return gridFigure(x.item,x.n,x.n);}).join('')+'</div>';}).join('');}}
+gridBody.innerHTML=html;gridBody.scrollTop=0;
+gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListener('click',function(){gridClose(false);if(gridFilter){view=LB.filter(function(item){return item.ambiente===gridFilter;});show(Number(f.dataset.gridPos));}else{view=LB;show(Number(f.dataset.gridLb));}});});
+gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
+var go=document.getElementById('gallery-open');if(go)go.addEventListener('click',function(){gridOpen('');});
+document.querySelectorAll('[data-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.room;gridOpen(room==='__all'?'':room);});});
 var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('click',function(){gridClose(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
 })();
@@ -406,7 +455,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'like_click', 'dislike_click', 'reaction_remove', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);

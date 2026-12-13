@@ -231,7 +231,42 @@
       push('engagement', snap);
     }
 
+    /* Like/dislike: mutuamente exclusivos, removíveis, persistem por
+     * visitante+imóvel; cada gesto vira evento distinto. */
+    function wireReactions() {
+      var wrap = document.querySelector('[data-reactions]');
+      if (!wrap || wrap.dataset.wired) return;
+      wrap.dataset.wired = '1';
+      var key = 'bancoimob:reaction:' + imovelId;
+      var current = store('localStorage', key);
+      if (current !== 'like' && current !== 'dislike') current = '';
+      function paint() {
+        wrap.querySelectorAll('[data-reaction]').forEach(function (b) {
+          var on = b.dataset.reaction === current;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      paint();
+      wrap.addEventListener('click', function (event) {
+        var btn = event.target.closest && event.target.closest('[data-reaction]');
+        if (!btn) return;
+        event.stopPropagation();
+        var value = btn.dataset.reaction;
+        var type;
+        if (current === value) { current = ''; type = 'reaction_remove'; }
+        else { current = value; type = value === 'like' ? 'like_click' : 'dislike_click'; }
+        try {
+          if (current) localStorage.setItem(key, current);
+          else localStorage.removeItem(key);
+        } catch (e) {}
+        paint();
+        push(type, snapshot());
+        flush();
+      });
+    }
     function wire() {
+      wireReactions();
       watchCaption();
       measureScroll();
       if (document.querySelector('#hero img, #hero video, .hero-photo, .hero-video')) notePhoto(0, 0);
