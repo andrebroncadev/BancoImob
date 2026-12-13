@@ -167,7 +167,7 @@ function recentVisitors(events, limit, refsByCode = {}) {
       v = {
         visitor_id: e.visitor_id,
         ultimoAcesso: e.created_at, visitas: 0, recorrente: false,
-        identificado: false, rotulo: null, refCode: null,
+        identificado: false, nome: null, rotulo: null, refCode: null,
         tempoSeg: 0, rolagem: 0, fotos: 0, fotosDistintas: 0, fotoTotal: 0, secoes: [],
         cliques: Object.fromEntries(CLICK_TYPES.map(type => [type, 0])),
         origem: e.origem || 'direto', aparelho: e.device_type || null,
@@ -179,6 +179,10 @@ function recentVisitors(events, limit, refsByCode = {}) {
     if (!v.aparelho && e.device_type) v.aparelho = e.device_type;
     if (!v.navegador && e.browser) v.navegador = e.browser;
     if (!v.sistema && e.os) v.sistema = e.os;
+    if (!v.nome && e.visitor_name) {
+      v.nome = e.visitor_name;
+      v.identificado = true;
+    }
     if (!v.refCode && e.ref_code && refsByCode[e.ref_code]?.imovel_id === e.imovel_id) {
       v.refCode = e.ref_code;
       v.rotulo = refsByCode[e.ref_code].label;
@@ -216,8 +220,8 @@ async function handleAnalytics(cfg, res) {
       '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
       { headers }
     );
-    const fullSelect = 'imovel_id,visitor_id,session_id,event_type,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ref_code,origem,device_type,browser,os,created_at';
-    const legacySelect = 'imovel_id,visitor_id,session_id,event_type,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
+    const fullSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ref_code,origem,device_type,browser,os,created_at';
+    const legacySelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
     let pendingIntelligenceMigration = false;
     let response = await fetchEvents(fullSelect);
     if (!response.ok) {

@@ -189,8 +189,9 @@ function openAboutModal(){
 }
 /* ACESSOS AOS ANÚNCIOS (analytics, só admin): quem acessou cada anúncio,
  * tempo, rolagem, fotos, origem e aparelho. Leitura via /api/owner-profile?action=analytics
- * (admin autenticado); a tabela é fechada por RLS. Visitante é identificado
- * só pelo código anônimo salvo no aparelho/browser dele. */
+ * (admin autenticado); a tabela é fechada por RLS. Visitante é reconhecido
+ * pelo código anônimo salvo no aparelho/browser dele, pelo rótulo do link
+ * identificado ou pelo nome que ele mesmo informou na caixinha do anúncio. */
 const analyticsState = { loading: false, loaded: false, error: '', data: null, period: '7d', homeId: null, refHomeId: null, refLabel: '', refLoading: false, refError: '', refResult: null };
 async function loadAnalytics(force = false) {
   if (analyticsState.loading || (analyticsState.loaded && !force)) return;
@@ -337,7 +338,7 @@ function analyticsVisitorsHtml(list) {
   const deviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
   return '<section class="panel analytics-panel"><h2>Atividade recente</h2><div class="analytics-visitors">' + list.map(v => {
     const code = 'Visitante #' + String(v.visitor_id || '').replace(/-/g, '').slice(0, 6).toUpperCase();
-    const name = v.identificado && v.rotulo ? v.rotulo + ' · link identificado' : v.recorrente ? 'Visitante recorrente · ' + code : 'Visitante anônimo · ' + code;
+    const name = v.nome ? v.nome + (v.recorrente ? ' · visitante recorrente' : '') : v.identificado && v.rotulo ? v.rotulo + ' · link identificado' : v.recorrente ? 'Visitante recorrente · ' + code : 'Visitante anônimo · ' + code;
     const reached = (v.secoes || []).map(section => sectionLabel[section]).filter(Boolean).join(' · ');
     const clicks = Object.entries(v.cliques || {})
       .filter(([, n]) => n > 0)
@@ -396,7 +397,7 @@ function analyticsPage() {
     analyticsBarsHtml('De onde vieram', geral.origens, { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'Link direto', outros: 'Outros' }) +
     analyticsBarsHtml('Aparelho', geral.aparelhos, { celular: 'Celular', tablet: 'Tablet', pc: 'Computador' }) +
     list + analyticsRefPanelHtml() +
-    '<p class="field-help analytics-note">Visitante anônimo é reconhecido por um código salvo no aparelho/browser. Link identificado mostra o rótulo que você deu ao link enviado; ele prova abertura do link, não quem abriu.</p>';
+    '<p class="field-help analytics-note">Visitante anônimo é reconhecido por um código salvo no aparelho/browser. Quem informa o nome na caixinha do anúncio aparece pelo nome. Link identificado mostra o rótulo que você deu ao link enviado; ele prova abertura do link, não quem abriu.</p>';
 }
 
 /* Ordenação por distância: mais perto da praia primeiro; sem distância informada vai para o fim. */

@@ -378,7 +378,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
@@ -413,11 +413,15 @@ function cleanEvent(raw) {
   const sections = Array.isArray(raw.sections)
     ? [...new Set(raw.sections.map(s => text(s, 20)).filter(s => SECTIONS.has(s)))]
     : [];
+  /* Nome só o que a pessoa digitou e confirmou na caixinha (Ok). */
+  const visitorName = text(raw.visitor_name, 80).replace(/\s+/g, ' ').trim();
+  if (type === 'identify' && visitorName.length < 2) return null;
   return {
     imovel_id: imovelId,
     visitor_id: visitorId,
     session_id: sessionId,
     event_type: type,
+    visitor_name: visitorName.length >= 2 ? visitorName : null,
     duration_seconds: intIn(raw.duration_seconds, 0, 86400),
     scroll_pct: intIn(raw.scroll_pct, 0, 100),
     sections,
