@@ -3,7 +3,7 @@
  * elementos que já existem. Identificação é um visitor_id aleatório salvo
  * no aparelho/browser. Depois de engajamento,
  * uma caixinha opcional pede o nome (autofill do navegador, Ok salva,
- * Sair só fecha; uma vez por visitante). Sem fingerprinting: só
+ * Cancel só fecha; uma vez por visitante). Sem fingerprinting: só
  * UA/tela/idioma padrão. Nada bloqueia a página. */
 (function () {
   'use strict';
@@ -31,7 +31,7 @@
     var sessionId = store('sessionStorage', 'bancoimob:session-id');
     if (!sessionId) { sessionId = newId(); save('sessionStorage', 'bancoimob:session-id', sessionId); }
     var qs = new URLSearchParams(location.search);
-    /* Nome informado voluntariamente na caixinha (Ok salva, Sair não). */
+    /* Nome informado voluntariamente na caixinha (Ok salva, Cancel não). */
     var visitorName = store('localStorage', 'bancoimob:visitor-name').replace(/\s+/g, ' ').trim().slice(0, 80);
 
     var ua = navigator.userAgent || '';
@@ -239,13 +239,16 @@
       setTimeout(function () { mo.disconnect(); }, 30000);
     }
 
-    /* Caixinha de nome: telinha estilo login pedindo UM texto. O navegador
-     * oferece preencher com o nome que a pessoa costuma usar (autofill).
-     * Ok (azul) salva o nome e fecha; Sair (cinza) só fecha. Aparece uma
-     * única vez por visitante, só no anúncio público e só depois de
-     * engajamento: 15s ativos + (2 fotos vistas ou 40% de rolagem),
-     * ou 35s ativos, ou 4 fotos vistas, ou 2 cliques na galeria.
-     * Quem já informou o nome ou já dispensou não vê a caixinha. */
+    /* Caixinha de nome exatamente como o Andre pediu: sem título e sem
+     * explicações, só "Nome:", o campo, Ok (azul, salva e fecha) e
+     * Cancel (cinza, só fecha). O campo recebe foco ao aparecer para o
+     * navegador mostrar de imediato a sugestão de preenchimento
+     * (autofill) — o navegador não pré-preenche sozinho antes disso.
+     * Aparece uma única vez por visitante, só no anúncio público e só
+     * depois de engajamento, com gatilho simples e confiável: 12s
+     * ativos, ou abrir a galeria (aparece ao fechar a galeria/lightbox),
+     * ou rolar 50% da página, ou ver 3 fotos. Quem já informou o nome
+     * ou já dispensou não vê a caixinha. */
     var nameBoxState = store('localStorage', 'bancoimob:name-box');
     var nameBoxShown = false;
     function nameBoxEligible() {
@@ -253,10 +256,8 @@
     }
     function engagedEnough() {
       measureScroll();
-      var secs = activeSeconds();
-      var photos = viewedPhotoCount();
-      return secs >= 35 || photos >= 4 || galleryClicks >= 2 ||
-        (secs >= 15 && (photos >= 2 || maxScroll >= 40));
+      return activeSeconds() >= 12 || galleryClicks >= 1 ||
+        maxScroll >= 50 || viewedPhotoCount() >= 3;
     }
     function closeNameBox(state) {
       nameBoxState = state;
@@ -276,32 +277,30 @@
       style.textContent =
         '.bi-name-wrap{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(9,15,23,.45)}' +
         '.bi-name-card{width:min(360px,100%);background:#fffefa;color:#22303f;border:1px solid #e8e2d5;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 50px rgba(8,19,34,.35);font-family:Arial,Helvetica,sans-serif}' +
-        '.bi-name-card h2{font-family:Lora,Georgia,serif;font-size:22px;font-weight:600;color:#17345b;margin:0 0 6px}' +
-        '.bi-name-card p{font-size:13px;line-height:1.5;color:#6f7377;margin:0 0 16px}' +
+        '.bi-name-card label{display:block;font-size:14px;font-weight:700;color:#17345b;margin:0 0 8px}' +
         '.bi-name-card input{width:100%;box-sizing:border-box;font-size:16px;padding:12px 14px;border:1px solid #d8d2c2;border-radius:10px;background:#fff;color:#22303f;outline:none}' +
         '.bi-name-card input:focus{border-color:#a98d4f;box-shadow:0 0 0 3px rgba(169,141,79,.22)}' +
         '.bi-name-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}' +
         '.bi-name-actions button{font-family:inherit;font-size:14px;font-weight:700;border-radius:30px;padding:10px 22px;cursor:pointer;border:1px solid transparent}' +
-        '.bi-name-sair{background:#eceae4;color:#6f7377}' +
+        '.bi-name-cancel{background:#eceae4;color:#6f7377}' +
         '.bi-name-ok{background:#1b66c9;color:#fff}' +
         '.bi-name-ok:disabled{background:#b9c9dd;cursor:default}' +
-        '@media (prefers-color-scheme:dark){.bi-name-card{background:#182230;color:#e9e4d8;border-color:#263242}.bi-name-card h2{color:#d9c9a3}.bi-name-card p{color:#9aa3ad}.bi-name-card input{background:#101820;color:#e9e4d8;border-color:#334154}.bi-name-sair{background:#263242;color:#9aa3ad}}';
+        '@media (prefers-color-scheme:dark){.bi-name-card{background:#182230;color:#e9e4d8;border-color:#263242}.bi-name-card label{color:#d9c9a3}.bi-name-card input{background:#101820;color:#e9e4d8;border-color:#334154}.bi-name-cancel{background:#263242;color:#9aa3ad}}';
       document.head.appendChild(style);
       var wrap = document.createElement('div');
       wrap.className = 'bi-name-wrap';
       wrap.innerHTML =
-        '<div class="bi-name-card" role="dialog" aria-modal="true" aria-label="Como posso te chamar?">' +
-        '<h2>Como posso te chamar?</h2>' +
-        '<p>É só pra gente te atender melhor quando você falar com a gente. Opcional.</p>' +
-        '<input type="text" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="done" maxlength="80" placeholder="Seu nome" aria-label="Seu nome">' +
+        '<div class="bi-name-card" role="dialog" aria-modal="true" aria-label="Nome">' +
+        '<label for="bi-name-input">Nome:</label>' +
+        '<input id="bi-name-input" type="text" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="done" maxlength="80">' +
         '<div class="bi-name-actions">' +
-        '<button type="button" class="bi-name-sair">Sair</button>' +
+        '<button type="button" class="bi-name-cancel">Cancel</button>' +
         '<button type="button" class="bi-name-ok" disabled>Ok</button>' +
         '</div></div>';
       document.body.appendChild(wrap);
       var input = wrap.querySelector('input');
       var okBtn = wrap.querySelector('.bi-name-ok');
-      var sairBtn = wrap.querySelector('.bi-name-sair');
+      var cancelBtn = wrap.querySelector('.bi-name-cancel');
       function syncOk() { okBtn.disabled = input.value.replace(/\s+/g, ' ').trim().length < 2; }
       input.addEventListener('input', syncOk);
       input.addEventListener('change', syncOk);
@@ -319,17 +318,19 @@
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') { event.preventDefault(); confirmName(); }
       });
-      sairBtn.addEventListener('click', function () { closeNameBox('dismissed'); });
+      cancelBtn.addEventListener('click', function () { closeNameBox('dismissed'); });
       wrap.addEventListener('click', function (event) {
         if (event.target === wrap) closeNameBox('dismissed');
       });
       document.addEventListener('keydown', nameBoxKeys, true);
+      /* Foco imediato: é o que faz o navegador oferecer o autofill. */
+      try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (e2) {} }
     }
     if (nameBoxEligible()) {
       var nameBoxTimer = setInterval(function () {
         if (!nameBoxEligible()) { clearInterval(nameBoxTimer); return; }
         if (engagedEnough()) { showNameBox(); if (nameBoxShown) clearInterval(nameBoxTimer); }
-      }, 2000);
+      }, 1000);
     }
 
     push('pageview', {});

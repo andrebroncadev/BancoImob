@@ -832,3 +832,18 @@ button.analytics-visitor:active{background:var(--theme-surface-2)}
 .analytics-event-what{display:grid;gap:2px;min-width:0}
 .analytics-event-what b{font-size:13px;font-weight:600;color:var(--theme-text);line-height:1.5}
 .analytics-event-what small{color:var(--theme-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Acessos: um card por pessoa (nome ou #1, #2, #3...) com o relatório. */
+.analytics-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.analytics-actions .btn{min-height:42px}
+.analytics-danger{color:#b3261e!important;border-color:#b3261e55!important}
+.analytics-people{display:grid;gap:10px;margin-bottom:18px}
+@media(min-width:700px){.analytics-people{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.analytics-person{display:grid;gap:10px;width:100%;text-align:left;border:1px solid var(--theme-line);background:var(--theme-surface);color:var(--theme-text);border-radius:12px;padding:14px;font:inherit;cursor:pointer}
+.analytics-person:active{background:var(--theme-surface-2)}
+.analytics-person-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.analytics-person-head b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.analytics-person-head small{color:var(--theme-muted);font-size:11px;margin-left:auto}
+.analytics-team-badge{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--theme-gold);border:1px solid var(--theme-gold);border-radius:20px;padding:2px 8px}
+.analytics-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.analytics-report-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--theme-muted);border-top:1px solid var(--theme-line);padding-top:7px}
+.analytics-report-row b{color:var(--theme-text);font-variant-numeric:tabular-nums;white-space:nowrap}

@@ -218,6 +218,8 @@ function visitorDetails(events, limit = 100) {
         primeiroAcesso: e.created_at, ultimoAcesso: e.created_at,
         origem: e.origem || 'direto', aparelho: e.device_type || null,
         navegador: e.browser || null, sistema: e.os || null,
+        rolagem: 0, galeria: 0,
+        _pageviews: 0, _tempoSessoes: new Map(),
         _sessions: new Set(), _homes: new Map(), _engagement: new Map(), eventos: []
       };
       byVisitor.set(e.visitor_id, v);
@@ -226,6 +228,7 @@ function visitorDetails(events, limit = 100) {
     if (!v.nome && e.visitor_name) { v.nome = e.visitor_name; v.identificado = true; }
     if (e.event_type === 'pageview') {
       v._sessions.add(e.session_id);
+      v._pageviews += 1;
       v.origem = e.origem || v.origem;
       if (e.device_type) v.aparelho = e.device_type;
       if (e.browser) v.navegador = e.browser;
@@ -243,7 +246,12 @@ function visitorDetails(events, limit = 100) {
     }
     home.ultimoAcesso = e.created_at;
     if (e.event_type === 'pageview') home._sessions.add(e.session_id);
-    home.tempoSeg = Math.max(home.tempoSeg, Number(e.duration_seconds) || 0);
+    v.rolagem = Math.max(v.rolagem, Number(e.scroll_pct) || 0);
+    if (e.event_type === 'gallery_open') v.galeria += 1;
+    const tempoKey = e.session_id + '|' + e.imovel_id;
+    const tempoSessao = v._tempoSessoes.get(tempoKey) || { imovel_id: e.imovel_id, duracao: 0 };
+    tempoSessao.duracao = Math.max(tempoSessao.duracao, Number(e.duration_seconds) || 0);
+    v._tempoSessoes.set(tempoKey, tempoSessao);
     home.rolagem = Math.max(home.rolagem, Number(e.scroll_pct) || 0);
     home.fotos = Math.max(home.fotos, Number(e.max_photo_index) || 0);
     home.fotosDistintas = Math.max(home.fotosDistintas, Number(e.photos_viewed) || 0);
@@ -268,21 +276,39 @@ function visitorDetails(events, limit = 100) {
       v.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id });
     }
   }
-  return [...byVisitor.values()]
+  /* Código sequencial #1, #2, #3... pela ordem do primeiro acesso
+   * (derivado na leitura; depois de limpar os acessos, recomeça). */
+  const todos = [...byVisitor.values()];
+  [...todos]
+    .sort((a, b) => new Date(a.primeiroAcesso) - new Date(b.primeiroAcesso) || String(a.visitor_id).localeCompare(String(b.visitor_id)))
+    .forEach((v, index) => { v.codigo = index + 1; });
+  return todos
     .sort((a, b) => new Date(b.ultimoAcesso) - new Date(a.ultimoAcesso))
     .slice(0, limit)
-    .map(v => ({
-      visitor_id: v.visitor_id, nome: v.nome, identificado: v.identificado,
-      recorrente: v._sessions.size > 1, visitas: v._sessions.size,
-      primeiroAcesso: v.primeiroAcesso, ultimoAcesso: v.ultimoAcesso,
-      origem: v.origem, aparelho: v.aparelho, navegador: v.navegador, sistema: v.sistema,
-      imoveis: [...v._homes.values()]
-        .sort((a, b) => new Date(b.ultimoAcesso) - new Date(a.ultimoAcesso))
-        .map(({ _sessions, ...home }) => ({ ...home, visitas: _sessions.size })),
-      eventos: [...v.eventos]
-        .sort((a, b) => new Date(b.t) - new Date(a.t))
-        .slice(0, 120)
-    }));
+    .map(v => {
+      /* Tempo total da pessoa: soma do maior snapshot de cada sessão
+       * em cada imóvel (nunca média). */
+      const tempoPorImovel = new Map();
+      let tempoTotalSeg = 0;
+      for (const sessao of v._tempoSessoes.values()) {
+        tempoTotalSeg += sessao.duracao;
+        tempoPorImovel.set(sessao.imovel_id, (tempoPorImovel.get(sessao.imovel_id) || 0) + sessao.duracao);
+      }
+      return {
+        visitor_id: v.visitor_id, codigo: v.codigo, nome: v.nome, identificado: v.identificado,
+        recorrente: v._sessions.size > 1, visitas: v._sessions.size,
+        acessos: v._pageviews || v._sessions.size,
+        rolagem: v.rolagem, galeria: v.galeria, tempoTotalSeg,
+        primeiroAcesso: v.primeiroAcesso, ultimoAcesso: v.ultimoAcesso,
+        origem: v.origem, aparelho: v.aparelho, navegador: v.navegador, sistema: v.sistema,
+        imoveis: [...v._homes.values()]
+          .sort((a, b) => new Date(b.ultimoAcesso) - new Date(a.ultimoAcesso))
+          .map(({ _sessions, ...home }) => ({ ...home, tempoSeg: tempoPorImovel.get(home.imovel_id) || 0, visitas: _sessions.size })),
+        eventos: [...v.eventos]
+          .sort((a, b) => new Date(b.t) - new Date(a.t))
+          .slice(0, 120)
+      };
+    });
 }
 
 async function handleAnalytics(cfg, res) {
@@ -354,6 +380,52 @@ async function handleAnalytics(cfg, res) {
   }
 }
 
+/* Limpeza de acessos (só admin): todos, ou só os aparelhos marcados como
+ * equipe no painel (visitor_ids enviados pelo front). Apaga eventos de
+ * mare_anuncio_eventos; sem a tabela (migration pendente), avisa sem erro. */
+async function deleteAnalyticsEvents(cfg, filter) {
+  const response = await fetch(cfg.base + '/rest/v1/mare_anuncio_eventos?' + filter, {
+    method: 'DELETE',
+    headers: {
+      apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret,
+      Prefer: 'count=exact,return=minimal'
+    }
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    const missingTable = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
+    if (missingTable) return { pendingMigration: true, deleted: 0 };
+    console.error('[BancoImob analytics clear] HTTP ' + response.status, detail.slice(0, 300));
+    throw new Error('Não foi possível limpar os acessos.');
+  }
+  const range = response.headers.get('content-range') || '';
+  const total = Number((range.split('/')[1] || '').trim());
+  return { pendingMigration: false, deleted: Number.isFinite(total) ? total : 0 };
+}
+async function handleAnalyticsClear(cfg, res, mode, body) {
+  try {
+    if (mode === 'all') {
+      const result = await deleteAnalyticsEvents(cfg, 'id=not.is.null');
+      return respond(res, 200, { ok: true, ...result });
+    }
+    const ids = [...new Set((Array.isArray(body?.visitorIds) ? body.visitorIds : [])
+      .map(id => String(id || '').trim())
+      .filter(id => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
+    if (!ids.length) return respond(res, 400, { error: 'Nenhum aparelho marcado como equipe ainda. Marque este aparelho ou um visitante como equipe primeiro.' });
+    let deleted = 0;
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const result = await deleteAnalyticsEvents(cfg, 'visitor_id=in.(' + chunk.join(',') + ')');
+      if (result.pendingMigration) return respond(res, 200, { ok: true, pendingMigration: true, deleted: 0 });
+      deleted += result.deleted;
+    }
+    return respond(res, 200, { ok: true, pendingMigration: false, deleted });
+  } catch (error) {
+    console.error('[BancoImob analytics clear]', error?.message || error);
+    return respond(res, 500, { error: 'Não foi possível limpar os acessos.' });
+  }
+}
+
 async function handler(req, res) {
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -381,6 +453,13 @@ async function handler(req, res) {
     if (req.method === 'GET' && action === 'analytics') {
       stage = 'loading announcement analytics';
       return handleAnalytics(cfg, res);
+    }
+
+    if (req.method === 'POST' && (action === 'analytics-clear-all' || action === 'analytics-clear-team')) {
+      stage = 'clearing announcement analytics';
+      let body = req.body;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      return handleAnalyticsClear(cfg, res, action === 'analytics-clear-all' ? 'all' : 'team', body || {});
     }
 
     if (req.method === 'GET' && action === 'list') {
