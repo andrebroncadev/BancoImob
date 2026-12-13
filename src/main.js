@@ -133,7 +133,7 @@ function bottomNavHtml(){
  return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+safe(initials(state.user))+'</span>Perfil</button>';
 }
 function profileMenuHtml(){
- return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
 function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}}
 /*
@@ -187,6 +187,133 @@ function openAboutModal(){
  overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
  overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};
 }
+/* ACESSOS AOS ANÚNCIOS (analytics, só admin): quem acessou cada anúncio,
+ * tempo, rolagem, fotos, origem e aparelho. Leitura via /api/analytics
+ * (admin autenticado); a tabela é fechada por RLS. Nome só aparece se o
+ * visitante informou voluntariamente no contato do anúncio. */
+const analyticsState = { loading: false, loaded: false, error: '', data: null, period: '7d', homeId: null };
+async function loadAnalytics(force = false) {
+  if (analyticsState.loading || (analyticsState.loaded && !force)) return;
+  analyticsState.loading = true; analyticsState.error = '';
+  try {
+    const session = await db.auth.getSession();
+    const response = await fetch('/api/analytics', { headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os acessos.');
+    analyticsState.data = result; analyticsState.loaded = true;
+  } catch (error) {
+    analyticsState.error = error.message || 'Não foi possível carregar os acessos.';
+  } finally {
+    analyticsState.loading = false;
+    if (state.page === 'acessos') page();
+  }
+}
+const analyticsPeriodLabel = { hoje: 'Hoje', '7d': '7 dias', '30d': '30 dias' };
+function analyticsDuration(seconds) {
+  if (seconds == null) return '—';
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60), rest = s % 60;
+  return rest ? m + 'min ' + rest + 's' : m + 'min';
+}
+function analyticsWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  const time = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (diff === 0) return 'hoje, ' + time;
+  if (diff === 1) return 'ontem, ' + time;
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ', ' + time;
+}
+function analyticsHomeName(id) {
+  const home = state.homes.find(h => h.id === id);
+  return home ? (home.apelido_privado || home.titulo || 'Imóvel sem título') : 'Imóvel removido';
+}
+function analyticsMetricsHtml(stats) {
+  const item = (label, value) => '<div class="analytics-metric"><small>' + label + '</small><strong>' + value + '</strong></div>';
+  return '<div class="analytics-metrics">' +
+    item('Acessos', stats.acessos) +
+    item('Visitantes únicos', stats.visitantes) +
+    item('Tempo médio', analyticsDuration(stats.tempoMedioSeg)) +
+    item('Rolagem média', stats.rolagemMedia == null ? '—' : stats.rolagemMedia + '%') +
+    item('Fotos alcançadas (média)', stats.fotosMedia == null ? '—' : String(stats.fotosMedia).replace('.', ',')) +
+    item('Cliques no WhatsApp', stats.whatsapp) +
+    item('Aberturas da galeria', stats.galeria) +
+    '</div>';
+}
+function analyticsBarsHtml(title, counts, labels) {
+  const entries = Object.entries(counts || {}).sort((a, b) => b[1] - a[1]);
+  const total = entries.reduce((a, [, n]) => a + n, 0);
+  if (!total) return '';
+  return '<section class="panel analytics-panel"><h2>' + title + '</h2>' + entries.map(([key, n]) =>
+    '<div class="analytics-bar-row"><span>' + safe(labels[key] || key) + '</span><span class="analytics-bar"><i style="width:' + Math.round(n / total * 100) + '%"></i></span><b>' + n + '</b></div>'
+  ).join('') + '</section>';
+}
+function analyticsPeriodTabsHtml() {
+  return '<div class="analytics-periods" role="group" aria-label="Período">' +
+    ['hoje', '7d', '30d'].map(p => '<button type="button" data-analytics-period="' + p + '" aria-pressed="' + String(analyticsState.period === p) + '" class="' + (analyticsState.period === p ? 'active' : '') + '">' + analyticsPeriodLabel[p] + '</button>').join('') +
+    '<button type="button" id="analytics-refresh" class="analytics-refresh">Atualizar</button></div>';
+}
+function analyticsVisitorsHtml(list) {
+  if (!list?.length) return '<section class="panel analytics-panel"><h2>Visitantes recentes</h2><p class="field-help">Nenhum visitante registrado ainda neste imóvel.</p></section>';
+  const sectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
+  const originLabel = { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
+  const deviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
+  return '<section class="panel analytics-panel"><h2>Visitantes recentes</h2><div class="analytics-visitors">' + list.map(v => {
+    const name = v.nome || ('Visitante #' + String(v.visitor_id || '').replace(/-/g, '').slice(0, 6).toUpperCase());
+    const reached = (v.secoes || []).map(s => sectionLabel[s]).filter(Boolean).join(' · ');
+    const detail = [
+      'último acesso ' + analyticsWhen(v.ultimoAcesso),
+      v.visitas > 1 ? v.visitas + ' visitas' : '1 visita',
+      'ficou ' + analyticsDuration(v.tempoSeg),
+      'rolou ' + (v.rolagem || 0) + '%',
+      v.fotos ? 'foto ' + v.fotos + (v.fotoTotal ? ' de ' + v.fotoTotal : '') : '',
+      reached,
+      'veio de ' + (originLabel[v.origem] || v.origem || 'link direto'),
+      deviceLabel[v.aparelho] || '',
+      [v.navegador, v.sistema].filter(Boolean).join(' · '),
+      v.whatsapp ? 'clicou no WhatsApp' : ''
+    ].filter(Boolean).join(' · ');
+    return '<div class="analytics-visitor"><b>' + safe(name) + '</b><small>' + safe(detail) + '</small></div>';
+  }).join('') + '</div></section>';
+}
+function analyticsPage() {
+  const head = '<div class="heading"><div><small class="kicker">ANÚNCIOS PÚBLICOS</small><h1>Acessos aos anúncios</h1><p>Quem abriu cada anúncio, quanto tempo ficou e até onde foi. Robôs de prévia (WhatsApp, Facebook, Google) não contam.</p></div></div>';
+  if (analyticsState.loading && !analyticsState.data) return head + '<section class="panel analytics-panel"><p class="field-help">Carregando acessos…</p></section>';
+  if (analyticsState.error) return head + '<section class="panel analytics-panel"><p class="field-help">' + safe(analyticsState.error) + '</p><button type="button" class="btn secondary" id="analytics-refresh">Tentar de novo</button></section>';
+  const data = analyticsState.data;
+  if (!data) return head + '<section class="panel analytics-panel"><p class="field-help">Carregando acessos…</p></section>';
+  if (data.pendingMigration) {
+    return head + '<section class="panel analytics-panel"><h2>Falta aplicar a migration no Supabase</h2><p class="field-help">A tabela de acessos (mare_anuncio_eventos) ainda não existe, então nada está sendo gravado. Os anúncios funcionam normalmente. Aplique a migration 20261213010000_anuncio_eventos.sql (instrução pronta foi entregue junto desta entrega) e depois toque em Atualizar.</p><button type="button" class="btn secondary" id="analytics-refresh">Atualizar</button></section>';
+  }
+  const period = analyticsState.period;
+  if (analyticsState.homeId) {
+    const stats = data.imoveis?.[analyticsState.homeId]?.[period] || { acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null, fotosMedia: null, galeria: 0, whatsapp: 0, origens: {}, aparelhos: {} };
+    return head + '<button type="button" class="btn secondary analytics-back" data-analytics-back>‹ Todos os imóveis</button>' +
+      '<h2 class="analytics-home-title">' + safe(analyticsHomeName(analyticsState.homeId)) + '</h2>' +
+      analyticsPeriodTabsHtml() + analyticsMetricsHtml(stats) +
+      analyticsBarsHtml('De onde vieram', stats.origens, { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'Link direto', outros: 'Outros' }) +
+      analyticsBarsHtml('Aparelho', stats.aparelhos, { celular: 'Celular', tablet: 'Tablet', pc: 'Computador' }) +
+      analyticsVisitorsHtml(data.visitantesRecentes?.[analyticsState.homeId] || []);
+  }
+  const geral = data.geral?.[period] || { acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null, fotosMedia: null, galeria: 0, whatsapp: 0, origens: {}, aparelhos: {} };
+  const rows = Object.entries(data.imoveis || {})
+    .map(([id, periods]) => ({ id, stats: periods[period] }))
+    .sort((a, b) => (b.stats?.acessos || 0) - (a.stats?.acessos || 0));
+  const list = rows.length
+    ? '<section class="panel analytics-panel"><h2>Por imóvel · ' + analyticsPeriodLabel[period].toLowerCase() + '</h2><div class="analytics-homes">' + rows.map(({ id, stats }) =>
+        '<button type="button" class="analytics-home" data-analytics-home="' + safe(id) + '"><span><b>' + safe(analyticsHomeName(id)) + '</b><small>' + stats.visitantes + ' visitante(s) · tempo médio ' + analyticsDuration(stats.tempoMedioSeg) + ' · rolagem ' + (stats.rolagemMedia == null ? '—' : stats.rolagemMedia + '%') + ' · WhatsApp ' + stats.whatsapp + '</small></span><strong>' + stats.acessos + '<small>acessos</small></strong></button>'
+      ).join('') + '</div></section>'
+    : '<section class="panel analytics-panel"><h2>Por imóvel</h2><p class="field-help">Nenhum acesso registrado nos últimos 30 dias. Assim que alguém abrir um anúncio, ele aparece aqui.</p></section>';
+  return head + analyticsPeriodTabsHtml() + analyticsMetricsHtml(geral) +
+    analyticsBarsHtml('De onde vieram', geral.origens, { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'Link direto', outros: 'Outros' }) +
+    analyticsBarsHtml('Aparelho', geral.aparelhos, { celular: 'Celular', tablet: 'Tablet', pc: 'Computador' }) +
+    list +
+    '<p class="field-help analytics-note">O nome do visitante só aparece se a pessoa informar no contato do anúncio — o navegador não revela o nome da conta nem do dono do aparelho. Sem nome, cada pessoa aparece como “Visitante #código”.</p>';
+}
+
 /* Ordenação por distância: mais perto da praia primeiro; sem distância informada vai para o fim. */
 function distanceSort(a,b){if(state.filters.distance==='')return 0;const da=a.distancia_praia??Infinity,db=b.distancia_praia??Infinity;return da-db}
 function hasActiveCatalogFilters(){
@@ -383,6 +510,7 @@ function page(){const c=document.querySelector('#content');if(!c)return;const ke
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
 if(state.page==='precos-datas'&&isAdmin())c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
+else if(state.page==='acessos'&&isAdmin()){c.innerHTML=analyticsPage();if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
 else if(state.page==='imoveis'){if(state.loadError&&!state.homes.length){c.innerHTML=loadErrorHtml()}else if(state.loading&&!state.homes.length){c.innerHTML=loadingHtml()}else c.innerHTML=`<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div><div class="toolbar"><div class="search-box"><input id="search" placeholder="Buscar por nome, apelido ou bairro…" value="${safe(state.searchDraft)}"><button type="button" class="search-go" id="apply-search-lupa" aria-label="Aplicar filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button></div><div class="view-switch" aria-label="Modo de visualização"><button type="button" data-view-mode="list" class="${state.viewMode==='list'?'active':''}" aria-pressed="${state.viewMode==='list'}">☷ Lista</button><button type="button" data-view-mode="grid" class="${state.viewMode==='grid'?'active':''}" aria-pressed="${state.viewMode==='grid'}">▦ Grade</button></div></div><div class="status-filter" role="group" aria-label="Filtrar por situação"><button type="button" data-status-filter="todos" aria-pressed="${state.statusFilter==='todos'}">Todos</button><button type="button" data-status-filter="disponivel" aria-pressed="${state.statusFilter==='disponivel'}" ${hasPeriod(state.filters)?'':'disabled'}>Disponíveis</button><button type="button" data-status-filter="reservado" aria-pressed="${state.statusFilter==='reservado'}" ${hasPeriod(state.filters)?'':'disabled'}>Reservados</button><button type="button" data-status-filter="arquivado" aria-pressed="${state.statusFilter==='arquivado'}">Arquivados</button></div><details class="rental-filter-panel" ${state.filterPanelOpen?'open':''}><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary><div class="filter-panel-head"><b>Filtros</b><button type="button" class="link-btn" id="clear-filters">Limpar filtros</button></div><div class="rental-filter-grid"><label>Check-in<input type="date" data-filter="startDate" value="${safe(draft.startDate)}"></label><label>Check-out<input type="date" data-filter="endDate" value="${safe(draft.endDate)}"></label><label>Hóspedes<select data-filter="guests"><option value="">Qualquer</option>${[2,4,6,8,10,12,15,20].map(n=>'<option value="'+n+'" '+(draft.guests===String(n)?'selected':'')+'>'+n+'+ hóspedes</option>').join('')}</select></label><label>Dormitórios<select data-filter="bedrooms"><option value="">Qualquer</option>${[1,2,3,4,5,6].map(n=>'<option value="'+n+'" '+(draft.bedrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Suítes<select data-filter="suites"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.suites===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Banheiros<select data-filter="bathrooms"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.bathrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><div class="distance-chips"><span>Distância da praia</span><div role="group" aria-label="Distância da praia">${[['','Qualquer'],['0','Pé na areia'],['100','Até 100 m'],['300','Até 300 m'],['1000','Até 1 km']].map(([v,l])=>'<button type="button" data-distance-chip="'+v+'" aria-pressed="'+String(draft.distance===v)+'" class="'+(draft.distance===v?'chip-active':'')+'">'+l+'</button>').join('')}</div></div><div class="price-filter-block"><div class="price-filter-title"><b>Orçamento total da hospedagem</b><small>O valor total considera a diária de cada dia no período escolhido.</small></div><label>Faixa de preço<select data-price-range>${[['','Qualquer valor'],['-5000','Até R$ 5.000'],['5000-10000','R$ 5.000 a R$ 10.000'],['10000-25000','R$ 10.000 a R$ 25.000'],['25000-50000','R$ 25.000 a R$ 50.000'],['50000-','Acima de R$ 50.000']].map(([v,l])=>'<option value="'+v+'" '+(priceRangeKey(draft.minPrice,draft.maxPrice)===v?'selected':'')+'>'+l+'</option>').join('')}</select></label><p class="filter-price-note">Sem datas, o valor não esconde nenhum imóvel.</p></div><label>Bairro / região<select data-filter="bairro"><option value="">Todos os bairros</option>${[...new Set(state.homes.map(p=>String(p.bairro||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>'<option value="'+safe(v)+'" '+(draft.bairro===v?'selected':'')+'>'+safe(v)+'</option>').join('')}</select></label><label>Tipo de imóvel<select data-filter="type"><option value="">Todos os tipos</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(draft.type===v?'selected':'')+'>'+v+'</option>').join('')}</select></label></div><div class="filter-amenities"><b>O que não pode faltar?</b><div>${['Piscina','Piscina privativa','Ar-condicionado','Wi-Fi','Churrasqueira','Área gourmet','Pé na areia','Vista para o mar','Serviço de praia','Pet friendly','Vaga de garagem','Cozinha equipada','Máquina de lavar','Varanda','Sala de jogos','Berço infantil','Jacuzzi','Condomínio fechado'].map(v=>'<label><input type="checkbox" data-filter-amenity="'+safe(v)+'" '+(draft.amenities.includes(v)?'checked':'')+'> '+safe(v)+'</label>').join('')}</div></div><div class="filter-footer"><span>${draft.amenities.length+(draft.guests?1:0)+(draft.bedrooms?1:0)+(draft.suites?1:0)+(draft.bathrooms?1:0)+(draft.distance!==''?1:0)+(draft.type?1:0)+(draft.startDate?1:0)+(draft.endDate?1:0)+(draft.priceType?1:0)+((draft.minPrice!==''||draft.maxPrice!=='')?1:0)} critérios ativos</span><button type="button" class="btn primary" id="apply-search-panel">Aplicar filtros</button></div></details>${cards(state.homes.filter(p=>{
  const d=p.detalhes||{},f=state.filters,amenities=homeAmenitySet(p);
  const haystack=[p.titulo,p.apelido_privado,p.bairro,p.cidade,p.proprietario,p.descricao,JSON.stringify(d),...(Array.isArray(p.comodidades)?p.comodidades:[]),...(Array.isArray(p.camas)?p.camas:[])].join(' ');
@@ -658,7 +786,7 @@ function setupAlphabetRails(){
   list.addEventListener('scroll',update,{passive:true});window.addEventListener('scroll',update,{passive:true});const modalScroller=list.closest('.modal');if(modalScroller)modalScroller.addEventListener('scroll',update,{passive:true});update();syncToggle();
  });
 }
-function wire(){document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const pack=home?calPackageForDay(home,d):null;if(pack){const already=cal.selStart===pack.data_inicio&&cal.selEnd===calPrevDay(pack.data_fim);if(already){cal.selStart=null;cal.selEnd=null}else{cal.selStart=pack.data_inicio;cal.selEnd=calPrevDay(pack.data_fim)}page();return}if(cal.selStart&&!cal.selEnd&&d>cal.selStart)cal.selEnd=d;else if(cal.selStart===d){cal.selStart=null}else{cal.selStart=d;cal.selEnd=null}page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>startContractHandoff(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
+function wire(){document.querySelectorAll('[data-analytics-period]').forEach(b=>b.onclick=()=>{analyticsState.period=b.dataset.analyticsPeriod;page()});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page()});document.querySelectorAll('[data-analytics-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page()});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';loadAnalytics(true)};document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const pack=home?calPackageForDay(home,d):null;if(pack){const already=cal.selStart===pack.data_inicio&&cal.selEnd===calPrevDay(pack.data_fim);if(already){cal.selStart=null;cal.selEnd=null}else{cal.selStart=pack.data_inicio;cal.selEnd=calPrevDay(pack.data_fim)}page();return}if(cal.selStart&&!cal.selEnd&&d>cal.selStart)cal.selEnd=d;else if(cal.selStart===d){cal.selStart=null}else{cal.selStart=d;cal.selEnd=null}page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>startContractHandoff(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
 document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const menu=b.parentElement.querySelector('.menu');if(!menu)return;const wasOpen=menu.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open');const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')});if(!wasOpen){menu.classList.add('open');b.setAttribute('aria-expanded','true')}});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});

@@ -72,6 +72,16 @@
     .videos figure{margin:0;overflow:hidden;border-radius:12px;background:#e9e5dc}
     .videos iframe,.videos video{display:block;width:100%;aspect-ratio:16/9;border:0;background:#e9e5dc}
     .videos figcaption{padding:9px 12px;font-size:11px;color:#6e706e;background:var(--surface)}
+    .contact{display:grid;grid-template-columns:1.2fr .8fr;gap:22px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:clamp(22px,4vw,34px)}
+    .contact h2{font-family:'Lora',Georgia,serif;font-weight:600;font-size:24px;color:var(--navy);margin:6px 0 8px;letter-spacing:-.3px}
+    .contact p{margin:0;color:var(--muted);font-size:14px;line-height:1.7}
+    .contact-form{display:grid;gap:9px}
+    .contact-form label{font-size:12px;font-weight:700;color:var(--navy)}
+    .contact-form input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 13px;font:inherit;font-size:15px;background:var(--surface);color:inherit;outline:none}
+    .contact-form input:focus{border-color:var(--gold)}
+    .wa-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;border-radius:9px;background:#1e5c46;color:#fff;font-weight:700;font-size:14px;text-decoration:none;padding:12px 16px}
+    .wa-btn:hover{background:#174a38}
+    @media(max-width:700px){.contact{grid-template-columns:1fr}}
     .footer{margin-top:52px;border-top:1px solid var(--line);padding:24px 0 0;color:#777b80}
     .footer-top{display:flex;justify-content:space-between;gap:15px;align-items:center;flex-wrap:wrap}
     .footer-brand{font-weight:700;font-size:14px;color:var(--navy)}
@@ -131,5 +141,6 @@
     <div class="photo-grid-body" id="photo-grid-body"></div>
   </div>
   <script type="module" src="/src/anuncio.js"></script>
+  <script src="/track.js" defer></script>
 </body>
 </html>
