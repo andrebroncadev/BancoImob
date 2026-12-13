@@ -1,9 +1,9 @@
 /* BancoImob — inteligência do anúncio (leve, assíncrono).
  * Mede acesso, até onde a pessoa viu, fotos distintas abertas e cliques nos
  * elementos que já existem. Identificação é um visitor_id aleatório salvo
- * no aparelho/browser. Depois de engajamento,
- * uma caixinha opcional pede o nome (autofill do navegador, Ok salva,
- * Cancel só fecha; uma vez por visitante). Sem fingerprinting: só
+ * no aparelho/browser. Ao abrir o anúncio, uma caixinha de check-in pede
+ * o nome (autofill do navegador, Ok salva, Cancel só fecha e a pessoa
+ * navega normal; uma vez por visitante). Sem fingerprinting: só
  * UA/tela/idioma padrão. Nada bloqueia a página. */
 (function () {
   'use strict';
@@ -239,25 +239,22 @@
       setTimeout(function () { mo.disconnect(); }, 30000);
     }
 
-    /* Caixinha de nome exatamente como o Andre pediu: sem título e sem
+    /* Check-in de nome exatamente como o Andre pediu: sem título e sem
      * explicações, só "Nome:", o campo, Ok (azul, salva e fecha) e
-     * Cancel (cinza, só fecha). O campo recebe foco ao aparecer para o
-     * navegador mostrar de imediato a sugestão de preenchimento
-     * (autofill) — o navegador não pré-preenche sozinho antes disso.
-     * Aparece uma única vez por visitante, só no anúncio público e só
-     * depois de engajamento, com gatilho simples e confiável: 12s
-     * ativos, ou abrir a galeria (aparece ao fechar a galeria/lightbox),
-     * ou rolar 50% da página, ou ver 3 fotos. Quem já informou o nome
-     * ou já dispensou não vê a caixinha. */
+     * Cancel (cinza, só fecha e a pessoa navega normal). O campo recebe
+     * foco ao aparecer para o navegador mostrar de imediato a sugestão
+     * de preenchimento (autofill) — o navegador não pré-preenche
+     * sozinho antes disso. Aparece logo ao abrir o anúncio (~1s depois
+     * de carregar), como um check-in antes de navegar, uma única vez
+     * por visitante e só no anúncio público. Quem já informou o nome
+     * ou já cancelou não vê a caixinha de novo. Se a aba estiver oculta
+     * ou a galeria/lightbox já estiver aberta nesse primeiro segundo,
+     * espera fechar/voltar (tentando por até ~2min) em vez de pular na
+     * frente da foto. */
     var nameBoxState = store('localStorage', 'bancoimob:name-box');
     var nameBoxShown = false;
     function nameBoxEligible() {
       return Boolean(pathMatch) && !visitorName && !nameBoxState && !nameBoxShown;
-    }
-    function engagedEnough() {
-      measureScroll();
-      return activeSeconds() >= 12 || galleryClicks >= 1 ||
-        maxScroll >= 50 || viewedPhotoCount() >= 3;
     }
     function closeNameBox(state) {
       nameBoxState = state;
@@ -327,9 +324,19 @@
       try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (e2) {} }
     }
     if (nameBoxEligible()) {
+      var nameBoxAttempts = 0;
       var nameBoxTimer = setInterval(function () {
-        if (!nameBoxEligible()) { clearInterval(nameBoxTimer); return; }
-        if (engagedEnough()) { showNameBox(); if (nameBoxShown) clearInterval(nameBoxTimer); }
+        nameBoxAttempts += 1;
+        if (!nameBoxEligible() || nameBoxAttempts > 240) { clearInterval(nameBoxTimer); return; }
+        showNameBox();
+        if (nameBoxShown) clearInterval(nameBoxTimer);
+      }, 500);
+      /* Primeiro check-in ~1s após abrir o anúncio. */
+      setTimeout(function () {
+        if (nameBoxEligible()) {
+          showNameBox();
+          if (nameBoxShown) clearInterval(nameBoxTimer);
+        }
       }, 1000);
     }
 

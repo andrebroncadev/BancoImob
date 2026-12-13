@@ -130,12 +130,12 @@ const nav=()=>[['imoveis','Imóveis','⌂'],...(isAdmin()?[['precos-datas','Pre�
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','revisar'].includes(id));
- return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+safe(initials(state.user))+'</span>Perfil</button>';
+ return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+safe(initials(state.user))+'</span>Perfil'+analyticsBadgeHtml()+'</button>';
 }
 function profileMenuHtml(){
- return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
-function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}}
+function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -187,15 +187,77 @@ function openAboutModal(){
  overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
  overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};
 }
-/* ACESSOS AOS ANÚNCIOS (analytics, só admin): perfil > Acessos mostra
- * um card por pessoa — nome informado na caixinha ou código sequencial
- * #1, #2, #3... — com o relatório dela: rolagem, galeria, tempo total
- * e acessos. Tocar no card abre o detalhe/linha do tempo. Leitura e
- * limpeza via /api/owner-profile (admin autenticado); a tabela é
- * fechada por RLS. Aparelhos da equipe são marcados neste navegador
- * (visitor_id salvo) ou tocando num visitante e marcando como equipe;
- * "Limpar acessos da equipe" apaga só os acessos desses aparelhos. */
-const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, clearing: false };
+/* ACESSOS AOS ANÚNCIOS (analytics, só admin): a pessoa abre o link,
+ * faz o check-in do nome na caixinha e navega. Ao abrir o BI, um selo
+ * no botão Perfil (e na entrada Acessos do menu) mostra quantos
+ * acessos novos houve desde a última vez que a tela Acessos foi
+ * aberta ("visto até" no localStorage deste aparelho; abrir a tela
+ * marca como visto e zera o selo; acessos dos aparelhos da equipe não
+ * contam). Perfil > Acessos mostra um card por pessoa — nome
+ * confirmado no check-in ou código sequencial #1, #2, #3... — com o
+ * relatório dela: rolagem, galeria, tempo total e acessos. Tocar no
+ * card abre a interação dela com o anúncio (imóveis e linha do
+ * tempo). Leitura, selo e limpeza via /api/owner-profile (admin
+ * autenticado); a tabela é fechada por RLS. Aparelhos da equipe são
+ * marcados neste navegador (visitor_id salvo) ou tocando num visitante
+ * e marcando como equipe; "Limpar acessos da equipe" apaga só os
+ * acessos desses aparelhos. */
+const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false };
+const ANALYTICS_SEEN_KEY = 'bancoimob:acessos-vistos-ate';
+function analyticsSeenUntil() {
+  try {
+    const saved = localStorage.getItem(ANALYTICS_SEEN_KEY);
+    if (saved && !Number.isNaN(new Date(saved).getTime())) return saved;
+    /* Primeira vez: a base é agora, para o histórico antigo (testes)
+     * não virar selo de "novo" — só acesso daqui pra frente conta. */
+    const now = new Date().toISOString();
+    localStorage.setItem(ANALYTICS_SEEN_KEY, now);
+    return now;
+  } catch { return new Date().toISOString(); }
+}
+function analyticsMarkSeen(iso) {
+  const when = iso && !Number.isNaN(new Date(iso).getTime()) ? new Date(iso).toISOString() : new Date().toISOString();
+  try { localStorage.setItem(ANALYTICS_SEEN_KEY, when); } catch {}
+  analyticsState.novos = 0;
+  analyticsUpdateBadgeDom();
+}
+function analyticsBadgeLabel(novos) {
+  return novos > 99 ? '99+' : String(novos);
+}
+function analyticsBadgeHtml() {
+  if (!isAdmin()) return '';
+  const novos = analyticsState.novos || 0;
+  return '<span class="acessos-badge" data-acessos-badge' + (novos > 0 ? '' : ' hidden') + '>' + (novos > 0 ? analyticsBadgeLabel(novos) : '') + '</span>';
+}
+function analyticsUpdateBadgeDom() {
+  const novos = analyticsState.novos || 0;
+  document.querySelectorAll('[data-acessos-badge]').forEach(el => {
+    el.hidden = novos <= 0;
+    el.textContent = novos > 0 ? analyticsBadgeLabel(novos) : '';
+  });
+}
+/* Selo de novo acesso: busca leve ao abrir o BI (no máximo 1x/min nas
+ * navegações seguintes). Qualquer falha = sem selo, sem erro na tela. */
+async function loadAnalyticsBadge() {
+  if (!isAdmin() || state.page === 'acessos' || analyticsState.badgeLoading) return;
+  if (Date.now() - analyticsState.badgeAt < 60000) return;
+  analyticsState.badgeLoading = true;
+  analyticsState.badgeAt = Date.now();
+  try {
+    const session = await db.auth.getSession();
+    const exclude = [...new Set([...analyticsTeamIds(), analyticsOwnVisitorId()].filter(Boolean))];
+    const query = '/api/owner-profile?action=analytics-badge&since=' + encodeURIComponent(analyticsSeenUntil()) +
+      (exclude.length ? '&exclude=' + encodeURIComponent(exclude.join(',')) : '');
+    const response = await fetch(query, { headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') } });
+    const result = await response.json().catch(() => ({}));
+    analyticsState.novos = response.ok && Number.isFinite(Number(result.novos)) ? Number(result.novos) : 0;
+    analyticsUpdateBadgeDom();
+  } catch {
+    /* sem selo, sem barulho */
+  } finally {
+    analyticsState.badgeLoading = false;
+  }
+}
 async function loadAnalytics(force = false) {
   if (analyticsState.loading || (analyticsState.loaded && !force)) return;
   analyticsState.loading = true; analyticsState.error = '';
@@ -205,6 +267,7 @@ async function loadAnalytics(force = false) {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os acessos.');
     analyticsState.data = result; analyticsState.loaded = true;
+    if (state.page === 'acessos') analyticsMarkSeen(result.atualizadoEm);
   } catch (error) {
     analyticsState.error = error.message || 'Não foi possível carregar os acessos.';
   } finally {
@@ -255,6 +318,7 @@ async function analyticsClear(mode) {
     }
     analyticsState.visitorId = null;
     analyticsState.loaded = false;
+    analyticsMarkSeen();
     await loadAnalytics(true);
   } catch (error) {
     say(error.message || 'Não foi possível limpar os acessos.', true);

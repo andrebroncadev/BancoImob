@@ -3,9 +3,10 @@
  *
  * Mapa de rotas (URLs externas inalteradas):
  *   GET/POST /api/owner-profile  -> seção "owner-profile" (rota nativa;
- *                                   inclui ?action=list, ?action=save e
- *                                   ?action=analytics da inteligência
- *                                   do anúncio)
+ *                                   inclui ?action=list, ?action=save,
+ *                                   ?action=analytics e
+ *                                   ?action=analytics-badge da
+ *                                   inteligência do anúncio)
  *   GET/POST /api/team-users     -> seção "team-users" (rewrite em
  *                                   vercel.json para
  *                                   /api/owner-profile?__route=team-users)
@@ -380,6 +381,45 @@ async function handleAnalytics(cfg, res) {
   }
 }
 
+/* Selo de novo acesso (só admin): quantos acessos (pageviews) houve
+ * desde o "visto até" guardado no BI, sem contar os aparelhos da equipe
+ * (visitor_ids excluídos pelo front). Leve: contagem exata do PostgREST
+ * sem baixar eventos. Sem a tabela (migration pendente) ou qualquer
+ * falha, responde novos: 0 — o selo some em silêncio, sem erro no BI. */
+async function handleAnalyticsBadge(cfg, res, query) {
+  try {
+    const parsed = new Date(String(query?.since || ''));
+    const floor = Date.now() - 30 * DAY_MS;
+    const sinceMs = Number.isNaN(parsed.getTime()) ? floor : Math.max(parsed.getTime(), floor);
+    const since = new Date(sinceMs).toISOString();
+    const exclude = [...new Set(String(query?.exclude || '').split(',')
+      .map(id => id.trim())
+      .filter(id => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
+    let path = 'mare_anuncio_eventos?select=id&event_type=eq.pageview&created_at=gt.' + encodeURIComponent(since);
+    if (exclude.length) path += '&visitor_id=not.in.(' + exclude.join(',') + ')';
+    const response = await fetch(cfg.base + '/rest/v1/' + path, {
+      headers: {
+        apikey: cfg.secret,
+        Authorization: 'Bearer ' + cfg.secret,
+        Prefer: 'count=exact',
+        Range: '0-0'
+      }
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '');
+      const missingTable = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
+      if (!missingTable) console.error('[BancoImob analytics badge] HTTP ' + response.status, detail.slice(0, 300));
+      return respond(res, 200, { novos: 0, pendingMigration: missingTable });
+    }
+    const range = response.headers.get('content-range') || '';
+    const total = Number((range.split('/')[1] || '').trim());
+    return respond(res, 200, { novos: Number.isFinite(total) ? total : 0, pendingMigration: false });
+  } catch (error) {
+    console.error('[BancoImob analytics badge]', error?.message || error);
+    return respond(res, 200, { novos: 0, pendingMigration: false });
+  }
+}
+
 /* Limpeza de acessos (só admin): todos, ou só os aparelhos marcados como
  * equipe no painel (visitor_ids enviados pelo front). Apaga eventos de
  * mare_anuncio_eventos; sem a tabela (migration pendente), avisa sem erro. */
@@ -453,6 +493,11 @@ async function handler(req, res) {
     if (req.method === 'GET' && action === 'analytics') {
       stage = 'loading announcement analytics';
       return handleAnalytics(cfg, res);
+    }
+
+    if (req.method === 'GET' && action === 'analytics-badge') {
+      stage = 'counting new announcement accesses';
+      return handleAnalyticsBadge(cfg, res, req.query || {});
     }
 
     if (req.method === 'POST' && (action === 'analytics-clear-all' || action === 'analytics-clear-team')) {

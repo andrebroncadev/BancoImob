@@ -847,3 +847,11 @@ button.analytics-visitor:active{background:var(--theme-surface-2)}
 .analytics-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
 .analytics-report-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--theme-muted);border-top:1px solid var(--theme-line);padding-top:7px}
 .analytics-report-row b{color:var(--theme-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Selo de novo acesso aos anúncios (só admin): contador no botão Perfil
+ * da barra inferior e na entrada Acessos do menu de perfil. Some ao
+ * abrir a tela Acessos. */
+.nav-profile{position:relative}
+.acessos-badge{position:absolute;top:3px;right:calc(50% - 24px);min-width:18px;height:18px;padding:0 5px;border-radius:20px;background:var(--theme-red,#b52332);color:#fff;font-size:10px;font-weight:800;line-height:18px;text-align:center;pointer-events:none}
+.acessos-badge[hidden]{display:none}
+.profile-menu .acessos-badge{position:static;float:right;margin-left:10px}
