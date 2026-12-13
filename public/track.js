@@ -239,9 +239,11 @@
       setTimeout(function () { mo.disconnect(); }, 30000);
     }
 
-    /* Check-in de nome exatamente como o Andre pediu: sem título e sem
-     * explicações, só "Nome:", o campo, Ok (azul, salva e fecha) e
-     * Cancel (cinza, só fecha e a pessoa navega normal). O campo recebe
+    /* Check-in de nome amigável como o Andre pediu: "Insira seu nome:",
+     * o campo, a linha "Isso ajuda a equipe a saber o que você está
+     * buscando.", Ok (azul #4C8BF5, salva e fecha) e Cancel (cinza, só
+     * fecha e a pessoa navega normal). Fundo branco e borda arredondada.
+     * O campo recebe
      * foco ao aparecer para o navegador mostrar de imediato a sugestão
      * de preenchimento (autofill) — o navegador não pré-preenche
      * sozinho antes disso. Aparece logo ao abrir o anúncio (~1s depois
@@ -273,23 +275,25 @@
       var style = document.createElement('style');
       style.textContent =
         '.bi-name-wrap{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(9,15,23,.45)}' +
-        '.bi-name-card{width:min(360px,100%);background:#fffefa;color:#22303f;border:1px solid #e8e2d5;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 50px rgba(8,19,34,.35);font-family:Arial,Helvetica,sans-serif}' +
+        '.bi-name-card{width:min(360px,100%);background:#ffffff;color:#22303f;border:1px solid #e8e2d5;border-radius:16px;padding:24px 22px 18px;box-shadow:0 18px 50px rgba(8,19,34,.35);font-family:Arial,Helvetica,sans-serif}' +
         '.bi-name-card label{display:block;font-size:14px;font-weight:700;color:#17345b;margin:0 0 8px}' +
         '.bi-name-card input{width:100%;box-sizing:border-box;font-size:16px;padding:12px 14px;border:1px solid #d8d2c2;border-radius:10px;background:#fff;color:#22303f;outline:none}' +
-        '.bi-name-card input:focus{border-color:#a98d4f;box-shadow:0 0 0 3px rgba(169,141,79,.22)}' +
+        '.bi-name-card input:focus{border-color:#4C8BF5;box-shadow:0 0 0 3px rgba(76,139,245,.25)}' +
+        '.bi-name-help{margin:10px 2px 0;font-size:13px;line-height:1.45;color:#6f7377}' +
         '.bi-name-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}' +
         '.bi-name-actions button{font-family:inherit;font-size:14px;font-weight:700;border-radius:30px;padding:10px 22px;cursor:pointer;border:1px solid transparent}' +
         '.bi-name-cancel{background:#eceae4;color:#6f7377}' +
-        '.bi-name-ok{background:#1b66c9;color:#fff}' +
-        '.bi-name-ok:disabled{background:#b9c9dd;cursor:default}' +
-        '@media (prefers-color-scheme:dark){.bi-name-card{background:#182230;color:#e9e4d8;border-color:#263242}.bi-name-card label{color:#d9c9a3}.bi-name-card input{background:#101820;color:#e9e4d8;border-color:#334154}.bi-name-cancel{background:#263242;color:#9aa3ad}}';
+        '.bi-name-ok{background:#4C8BF5;color:#fff}' +
+        '.bi-name-ok:disabled{background:#bcd4f9;cursor:default}' +
+        '@media (prefers-color-scheme:dark){.bi-name-card{background:#182230;color:#e9e4d8;border-color:#263242}.bi-name-card label{color:#d9c9a3}.bi-name-card input{background:#101820;color:#e9e4d8;border-color:#334154}.bi-name-cancel{background:#263242;color:#9aa3ad}.bi-name-help{color:#9aa3ad}.bi-name-ok{background:#4C8BF5}}';
       document.head.appendChild(style);
       var wrap = document.createElement('div');
       wrap.className = 'bi-name-wrap';
       wrap.innerHTML =
-        '<div class="bi-name-card" role="dialog" aria-modal="true" aria-label="Nome">' +
-        '<label for="bi-name-input">Nome:</label>' +
+        '<div class="bi-name-card" role="dialog" aria-modal="true" aria-label="Insira seu nome">' +
+        '<label for="bi-name-input">Insira seu nome:</label>' +
         '<input id="bi-name-input" type="text" name="name" autocomplete="name" autocapitalize="words" enterkeyhint="done" maxlength="80">' +
+        '<p class="bi-name-help">Isso ajuda a equipe a saber o que você está buscando.</p>' +
         '<div class="bi-name-actions">' +
         '<button type="button" class="bi-name-cancel">Cancel</button>' +
         '<button type="button" class="bi-name-ok" disabled>Ok</button>' +

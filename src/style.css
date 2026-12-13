@@ -835,6 +835,15 @@ button.analytics-visitor:active{background:var(--theme-surface-2)}
 /* Acessos: um card por pessoa (nome ou #1, #2, #3...) com o relatório. */
 .analytics-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
 .analytics-actions .btn{min-height:42px}
+/* Menu flutuante da tela Acessos: botão flutuante + opções acima dele. */
+.analytics-fab-wrap{position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:35}
+.analytics-fab{width:52px;height:52px;border-radius:50%;border:1px solid var(--theme-line);background:var(--theme-surface);color:var(--theme-text);font-size:18px;font-weight:800;letter-spacing:1px;cursor:pointer;box-shadow:0 6px 18px #00000026;display:grid;place-items:center}
+.analytics-fab-menu{position:absolute;right:0;bottom:calc(100% + 10px);min-width:248px;background:var(--theme-surface);border:1px solid var(--theme-line);border-radius:14px;box-shadow:0 14px 36px #00000033;padding:6px;display:none}
+.analytics-fab-wrap.open .analytics-fab-menu{display:grid}
+.analytics-fab-menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:13px 14px;font:inherit;font-size:14px;font-weight:600;color:var(--theme-text);cursor:pointer}
+.analytics-fab-menu button:active{background:var(--theme-surface-2)}
+.analytics-fab-menu button:disabled{opacity:.55;cursor:default}
+.analytics-fab-menu .analytics-danger{color:#b3261e}
 .analytics-danger{color:#b3261e!important;border-color:#b3261e55!important}
 .analytics-people{display:grid;gap:10px;margin-bottom:18px}
 @media(min-width:700px){.analytics-people{grid-template-columns:repeat(2,minmax(0,1fr))}}
