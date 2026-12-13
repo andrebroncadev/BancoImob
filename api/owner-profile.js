@@ -79,7 +79,7 @@ function startOfDaySaoPaulo(now) {
 function emptyStats() {
   return {
     acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null,
-    fotosMedia: null, galeria: 0, whatsapp: 0,
+    fotosMedia: null, galeria: 0,
     origens: {}, aparelhos: {}
   };
 }
@@ -97,7 +97,6 @@ function summarize(events, fromMs) {
       if (e.device_type) stats.aparelhos[e.device_type] = (stats.aparelhos[e.device_type] || 0) + 1;
     }
     if (e.event_type === 'gallery_open') stats.galeria += 1;
-    if (e.event_type === 'whatsapp_click') stats.whatsapp += 1;
     const key = e.session_id;
     const s = sessions.get(key) || { duration: 0, scroll: 0, photo: 0, hasEngagement: false };
     if (e.event_type === 'engagement' || e.event_type === 'whatsapp_click' || e.event_type === 'gallery_open') {
@@ -125,15 +124,14 @@ function recentVisitors(events, limit) {
     if (!v) {
       v = {
         visitor_id: e.visitor_id,
-        nome: null, ultimoAcesso: e.created_at, visitas: 0,
+        ultimoAcesso: e.created_at, visitas: 0,
         tempoSeg: 0, rolagem: 0, fotos: 0, fotoTotal: 0, secoes: [],
         origem: e.origem || 'direto', aparelho: e.device_type || null,
-        navegador: e.browser || null, sistema: e.os || null, whatsapp: false,
+        navegador: e.browser || null, sistema: e.os || null,
         _sessions: new Set(), _ultimaSessao: e.session_id
       };
       byVisitor.set(e.visitor_id, v);
     }
-    if (!v.nome && e.visitor_name) v.nome = e.visitor_name;
     if (!v.aparelho && e.device_type) v.aparelho = e.device_type;
     if (!v.navegador && e.browser) v.navegador = e.browser;
     if (!v.sistema && e.os) v.sistema = e.os;
@@ -144,7 +142,6 @@ function recentVisitors(events, limit) {
       v.fotos = Math.max(v.fotos, Number(e.max_photo_index) || 0);
       v.fotoTotal = Math.max(v.fotoTotal, Number(e.photo_total) || 0);
       if (Array.isArray(e.sections)) v.secoes = [...new Set([...v.secoes, ...e.sections])];
-      if (e.event_type === 'whatsapp_click') v.whatsapp = true;
     }
   }
   return [...byVisitor.values()]
@@ -157,7 +154,7 @@ async function handleAnalytics(cfg, res) {
   try {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
-    const select = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
+    const select = 'imovel_id,visitor_id,session_id,event_type,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
     const url = cfg.base + '/rest/v1/mare_anuncio_eventos?select=' + select +
       '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000';
     const response = await fetch(url, {

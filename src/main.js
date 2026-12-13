@@ -189,8 +189,8 @@ function openAboutModal(){
 }
 /* ACESSOS AOS ANÚNCIOS (analytics, só admin): quem acessou cada anúncio,
  * tempo, rolagem, fotos, origem e aparelho. Leitura via /api/owner-profile?action=analytics
- * (admin autenticado); a tabela é fechada por RLS. Nome só aparece se o
- * visitante informou voluntariamente no contato do anúncio. */
+ * (admin autenticado); a tabela é fechada por RLS. Visitante é identificado
+ * só pelo código anônimo salvo no aparelho/browser dele. */
 const analyticsState = { loading: false, loaded: false, error: '', data: null, period: '7d', homeId: null };
 async function loadAnalytics(force = false) {
   if (analyticsState.loading || (analyticsState.loaded && !force)) return;
@@ -239,7 +239,6 @@ function analyticsMetricsHtml(stats) {
     item('Tempo médio', analyticsDuration(stats.tempoMedioSeg)) +
     item('Rolagem média', stats.rolagemMedia == null ? '—' : stats.rolagemMedia + '%') +
     item('Fotos alcançadas (média)', stats.fotosMedia == null ? '—' : String(stats.fotosMedia).replace('.', ',')) +
-    item('Cliques no WhatsApp', stats.whatsapp) +
     item('Aberturas da galeria', stats.galeria) +
     '</div>';
 }
@@ -262,7 +261,7 @@ function analyticsVisitorsHtml(list) {
   const originLabel = { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
   const deviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
   return '<section class="panel analytics-panel"><h2>Visitantes recentes</h2><div class="analytics-visitors">' + list.map(v => {
-    const name = v.nome || ('Visitante #' + String(v.visitor_id || '').replace(/-/g, '').slice(0, 6).toUpperCase());
+    const name = 'Visitante #' + String(v.visitor_id || '').replace(/-/g, '').slice(0, 6).toUpperCase();
     const reached = (v.secoes || []).map(s => sectionLabel[s]).filter(Boolean).join(' · ');
     const detail = [
       'último acesso ' + analyticsWhen(v.ultimoAcesso),
@@ -274,7 +273,6 @@ function analyticsVisitorsHtml(list) {
       'veio de ' + (originLabel[v.origem] || v.origem || 'link direto'),
       deviceLabel[v.aparelho] || '',
       [v.navegador, v.sistema].filter(Boolean).join(' · '),
-      v.whatsapp ? 'clicou no WhatsApp' : ''
     ].filter(Boolean).join(' · ');
     return '<div class="analytics-visitor"><b>' + safe(name) + '</b><small>' + safe(detail) + '</small></div>';
   }).join('') + '</div></section>';
@@ -290,7 +288,7 @@ function analyticsPage() {
   }
   const period = analyticsState.period;
   if (analyticsState.homeId) {
-    const stats = data.imoveis?.[analyticsState.homeId]?.[period] || { acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null, fotosMedia: null, galeria: 0, whatsapp: 0, origens: {}, aparelhos: {} };
+    const stats = data.imoveis?.[analyticsState.homeId]?.[period] || { acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null, fotosMedia: null, galeria: 0, origens: {}, aparelhos: {} };
     return head + '<button type="button" class="btn secondary analytics-back" data-analytics-back>‹ Todos os imóveis</button>' +
       '<h2 class="analytics-home-title">' + safe(analyticsHomeName(analyticsState.homeId)) + '</h2>' +
       analyticsPeriodTabsHtml() + analyticsMetricsHtml(stats) +
@@ -298,20 +296,20 @@ function analyticsPage() {
       analyticsBarsHtml('Aparelho', stats.aparelhos, { celular: 'Celular', tablet: 'Tablet', pc: 'Computador' }) +
       analyticsVisitorsHtml(data.visitantesRecentes?.[analyticsState.homeId] || []);
   }
-  const geral = data.geral?.[period] || { acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null, fotosMedia: null, galeria: 0, whatsapp: 0, origens: {}, aparelhos: {} };
+  const geral = data.geral?.[period] || { acessos: 0, visitantes: 0, tempoMedioSeg: null, rolagemMedia: null, fotosMedia: null, galeria: 0, origens: {}, aparelhos: {} };
   const rows = Object.entries(data.imoveis || {})
     .map(([id, periods]) => ({ id, stats: periods[period] }))
     .sort((a, b) => (b.stats?.acessos || 0) - (a.stats?.acessos || 0));
   const list = rows.length
     ? '<section class="panel analytics-panel"><h2>Por imóvel · ' + analyticsPeriodLabel[period].toLowerCase() + '</h2><div class="analytics-homes">' + rows.map(({ id, stats }) =>
-        '<button type="button" class="analytics-home" data-analytics-home="' + safe(id) + '"><span><b>' + safe(analyticsHomeName(id)) + '</b><small>' + stats.visitantes + ' visitante(s) · tempo médio ' + analyticsDuration(stats.tempoMedioSeg) + ' · rolagem ' + (stats.rolagemMedia == null ? '—' : stats.rolagemMedia + '%') + ' · WhatsApp ' + stats.whatsapp + '</small></span><strong>' + stats.acessos + '<small>acessos</small></strong></button>'
+        '<button type="button" class="analytics-home" data-analytics-home="' + safe(id) + '"><span><b>' + safe(analyticsHomeName(id)) + '</b><small>' + stats.visitantes + ' visitante(s) · tempo médio ' + analyticsDuration(stats.tempoMedioSeg) + ' · rolagem ' + (stats.rolagemMedia == null ? '—' : stats.rolagemMedia + '%') + '</small></span><strong>' + stats.acessos + '<small>acessos</small></strong></button>'
       ).join('') + '</div></section>'
     : '<section class="panel analytics-panel"><h2>Por imóvel</h2><p class="field-help">Nenhum acesso registrado nos últimos 30 dias. Assim que alguém abrir um anúncio, ele aparece aqui.</p></section>';
   return head + analyticsPeriodTabsHtml() + analyticsMetricsHtml(geral) +
     analyticsBarsHtml('De onde vieram', geral.origens, { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'Link direto', outros: 'Outros' }) +
     analyticsBarsHtml('Aparelho', geral.aparelhos, { celular: 'Celular', tablet: 'Tablet', pc: 'Computador' }) +
     list +
-    '<p class="field-help analytics-note">O nome do visitante só aparece se a pessoa informar no contato do anúncio — o navegador não revela o nome da conta nem do dono do aparelho. Sem nome, cada pessoa aparece como “Visitante #código”.</p>';
+    '<p class="field-help analytics-note">Cada pessoa aparece como “Visitante #código”: é um identificador anônimo salvo no aparelho/browser dela, para reconhecer retorno sem saber quem é.</p>';
 }
 
 /* Ordenação por distância: mais perto da praia primeiro; sem distância informada vai para o fim. */

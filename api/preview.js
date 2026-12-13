@@ -199,16 +199,6 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
     ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '' }
     : { type: 'image', url: item.url })).replace(/</g, '\\u003c');
-  // Contato de WhatsApp do anúncio: número vem do ambiente (nunca fixo no
-  // código). Sem número configurado, abre o WhatsApp com a mensagem pronta
-  // para a pessoa escolher o contato. Nome é opcional e voluntário.
-  const waDigits = String(process.env.BANCOIMOB_WHATSAPP_NUMBER || process.env.WHATSAPP_NUMBER || '').replace(/\D/g, '');
-  const waBase = waDigits ? 'https://wa.me/' + waDigits + '?text=' : 'https://wa.me/?text=';
-  const waMessage = 'Olá!{nome} Tenho interesse neste imóvel: ' + name + ' (' + canonical + '). Pode me passar disponibilidade e valores?';
-  const contactHtml = '<section class="section"><div class="contact"><div><span class="kicker contact-kicker">Disponibilidade e valores</span><h2>Quer saber se está livre nas suas datas?</h2><p>Chame no WhatsApp e consulte. Se quiser, deixe seu nome para a conversa começar mais fácil — é opcional.</p></div>' +
-    '<div class="contact-form"><label for="visitor-name">Seu nome (opcional)</label><input id="visitor-name" data-visitor-name type="text" autocomplete="name" maxlength="80" placeholder="Como posso te chamar?">' +
-    '<a class="wa-btn" data-wa-contact data-wa-base="' + escapeHtml(waBase) + '" data-wa-message="' + escapeHtml(waMessage) + '" href="' + escapeHtml(waBase + encodeURIComponent(waMessage.replace('{nome}', ''))) + '" target="_blank" rel="noopener"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Conversar no WhatsApp</a></div></div></section>';
-
 
   return `<!doctype html>
 <html lang="pt-BR">
@@ -281,17 +271,6 @@ ${imageTags}
 .description{margin:0;padding:clamp(22px,4vw,36px);background:#fffefa;border:1px solid var(--line);border-radius:14px}
 .description p{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:18px;line-height:1.95;color:#33383e;max-width:62ch;margin:0 0 1.1em}
 .description p:last-child{margin-bottom:0}
-.contact{display:grid;grid-template-columns:1.2fr .8fr;gap:22px;align-items:center;background:#fffefa;border:1px solid var(--line);border-radius:14px;padding:clamp(22px,4vw,34px)}
-.contact-kicker{color:var(--gold-deep)}
-.contact h2{font-family:'Lora',Georgia,serif;font-weight:600;font-size:24px;color:var(--navy);margin:6px 0 8px;letter-spacing:-.3px}
-.contact p{margin:0;color:#5b6066;font-size:14px;line-height:1.7}
-.contact-form{display:grid;gap:9px}
-.contact-form label{font-size:12px;font-weight:700;color:var(--navy)}
-.contact-form input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 13px;font:inherit;font-size:15px;background:#fff;color:#22303f;outline:none}
-.contact-form input:focus{border-color:var(--gold)}
-.wa-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;border-radius:9px;background:#1e5c46;color:#fff;font-weight:700;font-size:14px;text-decoration:none;padding:12px 16px}
-.wa-btn:hover{background:#174a38}
-@media(max-width:700px){.contact{grid-template-columns:1fr}}
 .footer{padding:24px 0;border-top:1px solid var(--line);margin-top:52px;color:#777;font-size:11px}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(9,15,23,.94);display:none;align-items:center;justify-content:center;flex-direction:column}
 .lightbox.open{display:flex}
@@ -332,9 +311,6 @@ ${imageTags}
 .footer{color:#8b939c}
 .mosaic figure,.strip figure{background:#1a2433}
 .gallery-btn{background:#182230;color:#ece5d3}
-.contact{background:#182230}
-.contact p{color:#aeb6bf}
-.contact-form input{background:#101820;border-color:#263242;color:#e9e4d8}
 }
 </style>
 </head>
@@ -345,7 +321,6 @@ ${imageTags}
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
-${contactHtml}
 <footer class="footer">BancoImob · Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</div>
 </main>
 <div class="photo-grid" id="photo-grid" role="dialog" aria-label="Galeria de fotos" aria-hidden="true">
@@ -403,8 +378,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'whatsapp_click', 'identify']);
-const SECTIONS = new Set(['fotos', 'descricao', 'contato', 'fim']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
+const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
 const BOT_UA = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|facebot|whatsapp|telegrambot|discordbot|slackbot|twitterbot|linkedinbot|pinterest|googlebot|google-inspectiontool|adsbot|mediapartners|applebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|headlesschrome|phantomjs|lighthouse|pagespeed|preview|curl\/|wget|python-requests|axios|node-fetch/i;
 
@@ -442,7 +417,6 @@ function cleanEvent(raw) {
     visitor_id: visitorId,
     session_id: sessionId,
     event_type: type,
-    visitor_name: text(raw.visitor_name, 80) || null,
     duration_seconds: intIn(raw.duration_seconds, 0, 86400),
     scroll_pct: intIn(raw.scroll_pct, 0, 100),
     sections,

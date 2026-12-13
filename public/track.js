@@ -1,7 +1,7 @@
 /* BancoImob — controle de acesso dos anúncios (leve, assíncrono).
- * Anônimo por padrão: visitor_id aleatório no aparelho. O nome só entra se a
- * pessoa informar voluntariamente no contato de WhatsApp (campo opcional).
- * Navegador não expõe nome da conta/dono do aparelho para sites.
+ * Só mede acesso e até onde a pessoa viu: pageview, rolagem/seções, tempo,
+ * foto alcançada e abertura da galeria. Identificação é um visitor_id
+ * aleatório salvo no aparelho/browser — sem nome, sem contato.
  * Sem fingerprinting: só UA/tela/idioma padrão. Nada bloqueia a página. */
 (function () {
   'use strict';
@@ -28,7 +28,8 @@
     if (!visitorId) { visitorId = newId(); save('localStorage', 'bancoimob:visitor-id', visitorId); }
     var sessionId = store('sessionStorage', 'bancoimob:session-id');
     if (!sessionId) { sessionId = newId(); save('sessionStorage', 'bancoimob:session-id', sessionId); }
-    var visitorName = store('localStorage', 'bancoimob:visitor-name').slice(0, 80);
+    /* Nome não é mais capturado; apaga o que uma versão anterior salvou. */
+    try { window.localStorage.removeItem('bancoimob:visitor-name'); } catch (e) {}
 
     var ua = navigator.userAgent || '';
     function browserName() {
@@ -97,7 +98,6 @@
     function push(type, extra) {
       var event = { type: type };
       for (var k in context) event[k] = context[k];
-      if (visitorName) event.visitor_name = visitorName;
       if (extra) for (var j in extra) event[j] = extra[j];
       queue.push(event);
     }
@@ -119,8 +119,6 @@
       if (gallery) out.push(['fotos', gallery.closest('section') || gallery]);
       var desc = document.querySelector('.description');
       if (desc) out.push(['descricao', desc.closest('section') || desc]);
-      var contact = document.querySelector('[data-wa-contact]');
-      if (contact) out.push(['contato', contact.closest('section') || contact]);
       var footer = document.querySelector('.footer, footer');
       if (footer) out.push(['fim', footer]);
       return out;
@@ -194,29 +192,7 @@
       push('engagement', snap);
     }
 
-    /* Nome voluntário no contato: preenche se já conhecido, salva ao clicar. */
-    function wireContact() {
-      var input = document.querySelector('[data-visitor-name]');
-      if (input && visitorName && !input.value) input.value = visitorName;
-      var button = document.querySelector('[data-wa-contact]');
-      if (!button || button.dataset.tracked) return;
-      button.dataset.tracked = '1';
-      button.addEventListener('click', function () {
-        var typed = input ? String(input.value || '').trim().slice(0, 80) : '';
-        if (typed) {
-          visitorName = typed;
-          save('localStorage', 'bancoimob:visitor-name', typed);
-        }
-        if (button.dataset.waBase && button.dataset.waMessage) {
-          var msg = button.dataset.waMessage.replace('{nome}', visitorName ? ' Sou ' + visitorName + '.' : '');
-          button.href = button.dataset.waBase + encodeURIComponent(msg);
-        }
-        push('whatsapp_click', snapshot());
-        pushEngagement(true);
-        flush();
-      }, true);
-    }
-    function wire() { watchCaption(); wireContact(); measureScroll(); }
+    function wire() { watchCaption(); measureScroll(); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
     else wire();
     /* O anúncio interno renderiza depois de buscar os dados. */

@@ -213,12 +213,6 @@ async function render() {
     : '';
   const descriptionHtml = description.split(/\n\s*\n/).map(block =>
     '<p>' + esc(block.trim()).replace(/\n/g, '<br>') + '</p>').join('');
-  const waDigits = String(import.meta.env.VITE_BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
-  const waBase = waDigits ? 'https://wa.me/' + waDigits + '?text=' : 'https://wa.me/?text=';
-  const waMessage = 'Olá!{nome} Tenho interesse neste imóvel: ' + title + ' (' + location.origin + '/imovel/' + id + '). Pode me passar disponibilidade e valores?';
-  const contactHtml = '<section class="section"><div class="contact"><div><div class="section-kicker">Disponibilidade e valores</div><h2>Quer saber se está livre nas suas datas?</h2><p>Chame no WhatsApp e consulte. Se quiser, deixe seu nome para a conversa começar mais fácil — é opcional.</p></div>' +
-    '<div class="contact-form"><label for="visitor-name">Seu nome (opcional)</label><input id="visitor-name" data-visitor-name type="text" autocomplete="name" maxlength="80" placeholder="Como posso te chamar?">' +
-    '<a class="wa-btn" data-wa-contact data-wa-base="' + esc(waBase) + '" data-wa-message="' + esc(waMessage) + '" href="' + esc(waBase + encodeURIComponent(waMessage.replace('{nome}', ''))) + '" target="_blank" rel="noopener">Conversar no WhatsApp</a></div></div></section>';
   app.innerHTML = '<div class="page">' +
     '<header class="topbar"><div class="brand"><span class="brand-mark">≈</span>BancoImob</div><span class="internal">ANÚNCIO INTERNO</span></header>' +
     '<section class="hero" id="hero">' + hero +
@@ -230,7 +224,6 @@ async function render() {
     (facts.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Características</div><h2>Detalhes do imóvel</h2></div><div class="facts">' + facts.map(item => '<article class="fact"><small>' + esc(item[0]) + '</small><strong>' + esc(item[1]) + '</strong></article>').join('') + '</div></section>' : '') +
     '<section class="section"><div class="section-head"><div class="section-kicker">Apresentação</div><h2>Sobre o imóvel</h2></div><div class="description">' + descriptionHtml + '</div></section>' +
     (amenities.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Conforto e lazer</div><h2>Comodidades</h2></div><div class="amenities">' + amenities.map(item => '<span>' + esc(item) + '</span>').join('') + '</div></section>' : '') +
-    contactHtml +
     '<footer class="footer"><div class="footer-top"><span class="footer-brand">BancoImob</span><small>Material de consulta comercial · Disponibilidade sujeita à confirmação</small></div></footer>' +
     '</div>';
   lightboxWire();
