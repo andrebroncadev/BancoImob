@@ -857,6 +857,8 @@ button.analytics-visitor:active{background:var(--theme-surface-2)}
 .analytics-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
 .analytics-report-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--theme-muted);border-top:1px solid var(--theme-line);padding-top:7px}
 .analytics-report-row b{color:var(--theme-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.analytics-report-row b.analytics-like{color:#1d7a43}
+.analytics-report-row b.analytics-dislike{color:#b3261e}
 
 /* Selo de novo acesso aos anúncios (só admin): contador no botão Perfil
  * da barra inferior e na entrada Acessos do menu de perfil. Some ao

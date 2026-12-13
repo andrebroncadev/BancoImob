@@ -195,12 +195,12 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   // dentro de `ordered` (a capa é 0), não dentro de `rest`. Vídeo entra
   // como miniatura (poster) com play; o arquivo só carrega no lightbox.
   const figureHtml = (item, index) => item.type === 'video'
-    ? '<figure class="video-figure" data-lb="' + index + '">' +
+    ? '<figure class="video-figure" data-lb="' + index + '"' + (item.ambiente ? ' data-ambiente="' + item.ambiente + '"' : '') + '>' +
       (item.poster
         ? '<img src="' + escapeHtml(item.poster) + '" alt="Vídeo do imóvel" loading="lazy" decoding="async">'
         : '<span class="video-thumb-placeholder">Vídeo do imóvel</span>') +
       playBadge + '</figure>'
-    : '<figure data-lb="' + index + '"><img src="' + escapeHtml(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
+    : '<figure data-lb="' + index + '"' + (item.ambiente ? ' data-ambiente="' + item.ambiente + '"' : '') + '><img src="' + escapeHtml(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
   const roomsPresent = ROOMS
     .map(([slug, label]) => ({ slug, label, count: ordered.filter(item => item.ambiente === slug).length }))
     .filter(room => room.count > 0);
@@ -223,23 +223,15 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
           : '<span>' + escapeHtml(item) + '</span>';
       }).join('') + '</div></section>'
     : '';
-  /* Quero reservar: abre o WhatsApp do Andre com a mensagem pronta
-   * (dados de contrato + datas + pessoas para a pessoa completar).
-   * Sem BANCOIMOB_WHATSAPP_NUMBER configurada, o botão não aparece —
-   * nunca número inventado. */
+  /* Quero reservar: abre o WhatsApp do Andre com uma mensagem curta,
+   * só quebrando o gelo, com o nome do anúncio (título público, nunca
+   * o apelido privado). Sem lista de dados: a pessoa pede o que
+   * precisa enviar e o Andre conduz. Sem BANCOIMOB_WHATSAPP_NUMBER
+   * configurada, o botão não aparece — nunca número inventado. */
   const whatsNumber = String(process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
   const reserveMessage = [
-    'Olá! Vi o anúncio "' + name + '" no BancoImob e tenho interesse em fazer a reserva.',
-    origin + '/imovel/' + id,
-    '',
-    'Para adiantar, seguem meus dados:',
-    'Nome completo:',
-    'RG:',
-    'CPF:',
-    'Endereço:',
-    'E-mail:',
-    'Datas pretendidas: entrada __/__ a saída __/__',
-    'Quantidade de pessoas:'
+    'Olá! Quero reservar o anúncio “' + name + '”. Me conta o que você precisa que eu te envie para fazer a reserva?',
+    origin + '/imovel/' + id
   ].join('\n');
   const whatsIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.6.2-.9l.5-.6c.1-.2.1-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.9.9-1.1 2.2-.2 3.9a11.6 11.6 0 0 0 4.5 4c1.7.8 2.4.9 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.5-.3z"/></svg>';
   const reserveHtml = /^\d{10,15}$/.test(whatsNumber)
@@ -475,7 +467,7 @@ document.addEventListener('keydown',function(e){if(!box.classList.contains('open
 var grid=document.getElementById('photo-grid');var gridBody=document.getElementById('photo-grid-body');var gridTitle=document.getElementById('photo-grid-title');var gridY=0;
 if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
 function gridClose(restore){if(!grid)return;grid.classList.remove('open');grid.setAttribute('aria-hidden','true');document.body.style.overflow='';if(restore)window.scrollTo(0,gridY);}
-function gridFigure(item,n,pos){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'" data-grid-pos="'+pos+'">'+thumb+'</figure>';}
+function gridFigure(item,n,pos){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'" data-grid-pos="'+pos+'"'+(item.ambiente?' data-grid-room="'+item.ambiente+'"':'')+'>'+thumb+'</figure>';}
 function gridOpen(room){if(!grid||!gridBody||!LB.length)return;gridFilter=room||'';var entries=LB.map(function(item,n){return{item:item,n:n};});var html='';
 if(gridFilter){var filtered=entries.filter(function(x){return x.item.ambiente===gridFilter;});html='<div class="photo-grid-cols">'+filtered.map(function(x,pos){return gridFigure(x.item,x.n,pos);}).join('')+'</div>';if(gridTitle)gridTitle.textContent=(ROOM_LABELS[gridFilter]||'Galeria')+' · '+filtered.length+(filtered.length===1?' foto':' fotos');}
 else{var anyRoom=entries.some(function(x){return x.item.ambiente;});if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
@@ -505,7 +497,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
 const AMBIENTES = new Set(['sala', 'cozinha', 'quarto', 'suite', 'banheiro', 'piscina', 'sauna', 'varanda', 'area-externa', 'fachada', 'outros']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
@@ -556,7 +548,7 @@ function cleanEvent(raw) {
     max_photo_index: intIn(raw.max_photo_index, 0, 1000),
     photo_total: intIn(raw.photo_total, 0, 1000),
     photos_viewed: intIn(raw.photos_viewed, 0, 1000),
-    ambiente: type === 'room_click' && AMBIENTES.has(text(raw.ambiente, 30)) ? text(raw.ambiente, 30) : null,
+    ambiente: (type === 'room_click' || type === 'slider_open' || type === 'slider_nav') && AMBIENTES.has(text(raw.ambiente, 30)) ? text(raw.ambiente, 30) : null,
     referrer: text(raw.referrer, 300) || null,
     origem: origemOf(raw),
     device_type: DEVICES.has(text(raw.device_type, 10)) ? text(raw.device_type, 10) : null,

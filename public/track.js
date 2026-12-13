@@ -154,6 +154,12 @@
     var galleryClicks = 0;
     var photoTotal = 0;
     var viewedPhotos = {};
+    /* Slider: índice atual da legenda, para detectar navegação
+     * (Próxima/Anterior, deslize, barrinha, teclado) sem confundir
+     * com a abertura. */
+    var sliderCaptionIndex = -1;
+    var sliderNavTimer = null;
+    var sliderNavPending = null;
     function notePhoto(index, total) {
       if (Number.isFinite(index) && index >= 0) {
         maxPhoto = Math.max(maxPhoto, index + 1);
@@ -178,15 +184,40 @@
       return '';
     }
     document.addEventListener('click', function (event) {
+      /* Tocar numa foto (mosaico, faixa ou grade da galeria) abre o
+       * slider: registra a abertura, com o cômodo quando a foto é de
+       * um cômodo ou a grade está filtrada por cômodo. */
       var figure = event.target.closest && event.target.closest('[data-lb],[data-grid-lb]');
-      if (figure) notePhoto(Number(figure.dataset.lb != null ? figure.dataset.lb : figure.dataset.gridLb), 0);
-      if (event.target.closest && event.target.closest('#photo-count')) {
-        notePhoto(0, 0);
-        push('counter_click', snapshot());
+      if (figure) {
+        var globalIndex = Number(figure.dataset.lb != null ? figure.dataset.lb : figure.dataset.gridLb);
+        var viewIndex = figure.dataset.gridPos != null ? Number(figure.dataset.gridPos) : globalIndex;
+        notePhoto(globalIndex, 0);
+        var sliderExtra = snapshot();
+        sliderExtra.max_photo_index = (Number.isFinite(viewIndex) ? viewIndex : 0) + 1;
+        var figureRoom = figure.dataset.gridRoom || figure.dataset.ambiente || '';
+        if (figureRoom) sliderExtra.ambiente = figureRoom;
+        push('slider_open', sliderExtra);
         flush();
         return;
       }
-      if (event.target.closest && event.target.closest('#hero')) notePhoto(0, 0);
+      if (event.target.closest && event.target.closest('#photo-count')) {
+        notePhoto(0, 0);
+        var counterExtra = snapshot();
+        counterExtra.max_photo_index = 1;
+        push('counter_click', counterExtra);
+        flush();
+        return;
+      }
+      /* Tocar no hero/capa também abre o slider. */
+      if (event.target.closest && event.target.closest('#hero') &&
+          !event.target.closest('[data-reactions]')) {
+        notePhoto(0, 0);
+        var heroExtra = snapshot();
+        heroExtra.max_photo_index = 1;
+        push('slider_open', heroExtra);
+        flush();
+        return;
+      }
       if (event.target.closest && event.target.closest('#reserve-btn')) {
         push('reserve_click', snapshot());
         flush();
@@ -222,12 +253,57 @@
       var caption = document.querySelector('#lightbox-caption');
       if (!caption || caption.dataset.tracked) return;
       caption.dataset.tracked = '1';
+      var box = document.querySelector('.lightbox, #lightbox');
       var read = function () {
         var m = String(caption.textContent || '').match(/(\d+)\s*\/\s*(\d+)/);
-        if (m) notePhoto(Number(m[1]) - 1, Number(m[2]));
+        if (!m) return;
+        var index = Number(m[1]) - 1;
+        var total = Number(m[2]);
+        notePhoto(index, total);
+        var isOpen = Boolean(box && box.classList.contains('open'));
+        if (!isOpen) { sliderCaptionIndex = -1; return; }
+        if (sliderCaptionIndex >= 0 && index !== sliderCaptionIndex) {
+          /* Navegou no slider: um evento por parada (arrastar a
+           * barrinha gera vários índices; espera assentar). */
+          if (sliderNavTimer) clearTimeout(sliderNavTimer);
+          sliderNavPending = { index: index, total: total };
+          sliderNavTimer = setTimeout(function () {
+            sliderNavTimer = null;
+            var pending = sliderNavPending;
+            sliderNavPending = null;
+            if (!pending) return;
+            var navExtra = snapshot();
+            navExtra.max_photo_index = pending.index + 1;
+            navExtra.photo_total = pending.total;
+            push('slider_nav', navExtra);
+            flush();
+          }, 700);
+        }
+        sliderCaptionIndex = index;
       };
       read();
-      if (window.MutationObserver) new MutationObserver(read).observe(caption, { childList: true, characterData: true, subtree: true });
+      if (window.MutationObserver) {
+        new MutationObserver(read).observe(caption, { childList: true, characterData: true, subtree: true });
+        /* Fechar o slider zera a base: reabrir noutra foto é abertura,
+         * não navegação. */
+        if (box) new MutationObserver(function () {
+          if (!box.classList.contains('open')) {
+            sliderCaptionIndex = -1;
+            /* Fechou logo depois de navegar: grava a navegação já. */
+            if (sliderNavTimer) { clearTimeout(sliderNavTimer); sliderNavTimer = null; }
+            if (sliderNavPending) {
+              var navExtra = snapshot();
+              navExtra.max_photo_index = sliderNavPending.index + 1;
+              navExtra.photo_total = sliderNavPending.total;
+              sliderNavPending = null;
+              push('slider_nav', navExtra);
+              flush();
+            }
+          } else {
+            read();
+          }
+        }).observe(box, { attributes: true, attributeFilter: ['class'] });
+      }
     }
 
     function snapshot() {

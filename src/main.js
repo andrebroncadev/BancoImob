@@ -351,7 +351,7 @@ function analyticsHomeName(id) {
 }
 const analyticsClickLabels = {
   share_click: 'Compartilhar/copiar', expand_click: 'Ver mais', location_click: 'Localização',
-  gallery_open: 'Galeria', counter_click: 'Contador de fotos', room_click: 'Fotos de cômodo', like_click: 'Like', dislike_click: 'Dislike', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Quero reservar', phone_click: 'Telefone', contact_click: 'Contato',
+  gallery_open: 'Galeria', counter_click: 'Contador de fotos', slider_open: 'Slider de fotos', slider_nav: 'Navegação no slider', room_click: 'Fotos de cômodo', like_click: 'Gostei', dislike_click: 'Não gostei', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Quero reservar', phone_click: 'Telefone', contact_click: 'Contato',
   availability_click: 'Disponibilidade'
 };
 const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
@@ -370,10 +370,16 @@ function analyticsClicksText(cliques) {
  * galeria, tempo TOTAL somando as sessões e número de acessos. */
 function analyticsReportHtml(v) {
   const galeria = v.galeria || 0;
-  const row = (label, value) => '<div class="analytics-report-row"><span>' + label + '</span><b>' + value + '</b></div>';
+  const slider = v.slider || 0;
+  const row = (label, value, cls) => '<div class="analytics-report-row"><span>' + label + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</b></div>';
+  const reacao = v.reacao === 'like' ? row('Reação', 'Gostei', 'analytics-like')
+    : v.reacao === 'dislike' ? row('Reação', 'Não gostei', 'analytics-dislike')
+    : row('Reação', 'Sem reação');
   return '<div class="analytics-report">' +
+    reacao +
     row('Rolagem', (v.rolagem || 0) + '%') +
     row('Galeria', galeria + (galeria === 1 ? ' vez' : ' vezes')) +
+    row('Slider', slider + (slider === 1 ? ' vez' : ' vezes')) +
     row('Tempo', analyticsDuration(v.tempoTotalSeg || 0)) +
     row('Acessos', v.acessos || v.visitas || 0) +
     '</div>';
@@ -450,7 +456,15 @@ function analyticsVisitorDetailHtml(v) {
     : '';
   const eventLabel = event => {
     if (event.tipo === 'pageview') return 'Abriu o anúncio';
-    if (event.tipo === 'identify') return 'Informou o nome na caixinha';
+    if (event.tipo === 'identify') return 'Confirmou o nome no check-in';
+    if (event.tipo === 'gallery_open') return 'Abriu a galeria';
+    if (event.tipo === 'counter_click') return 'Abriu o slider pelo contador de fotos';
+    if (event.tipo === 'slider_open') return 'Abriu o slider de fotos' + (event.foto ? ' na foto ' + event.foto : '');
+    if (event.tipo === 'slider_nav') return 'Navegou no slider' + (event.foto ? ' até a foto ' + event.foto + (event.fotoTotal ? ' de ' + event.fotoTotal : '') : '');
+    if (event.tipo === 'like_click') return 'Deu like (Gostei)';
+    if (event.tipo === 'dislike_click') return 'Deu dislike (Não gostei)';
+    if (event.tipo === 'reaction_remove') return 'Removeu o like/dislike';
+    if (event.tipo === 'reserve_click') return 'Tocou em Quero reservar';
     if (event.tipo === 'room_click') { const roomPhrase = { sala: 'da Sala', cozinha: 'da Cozinha', quarto: 'do Quarto', suite: 'da Suíte', banheiro: 'do Banheiro', piscina: 'da Piscina', sauna: 'da Sauna', varanda: 'da Varanda', 'area-externa': 'da Área externa', fachada: 'da Fachada', outros: 'de outros espaços' }; return 'Viu fotos ' + (roomPhrase[event.ambiente] || 'do cômodo'); }
     if (event.tipo === 'engagement') {
       const parts = [
