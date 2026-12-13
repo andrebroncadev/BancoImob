@@ -175,7 +175,7 @@ function aboutPanelHtml(){
  const active=total-archived;
  const hasDates=hasPeriod(state.filters);
  const avail=hasDates?state.homes.filter(h=>h.ativo!==false&&isHomeAvailable(h,state.filters)).length:null;
- const y=new Date().getFullYear(),revStart=y+'-12-27',revEnd=(y+1)+'-01-05';
+ const y=new Date().getFullYear(),revStart=y+'-12-27',revEnd=(y+1)+'-01-03';
  const revSet=new Set(state.reservations.filter(r=>['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<revEnd&&r.data_fim>revStart).map(r=>r.imovel_id));
  return '<dl><div><dt>Imóveis cadastrados</dt><dd>'+total+'</dd></div><div><dt>Arquivados</dt><dd>'+archived+'</dd></div><div><dt>Disponíveis no período</dt><dd>'+(avail===null?'Sem datas':avail+' de '+active)+'</dd></div><div><dt>Réveillon já reservados</dt><dd>'+revSet.size+' de '+active+'</dd></div></dl>';
 }
@@ -705,7 +705,6 @@ function homePriceSummary(home){const q=getStayQuote(home,state.filters);if(!q)r
  * mare_reservas, sem mudar o schema. */
 const cal={homeId:null,month:null,selStart:null,selEnd:null};
 const calIso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-const calNextDay=iso=>{const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+1);return calIso(d)};
 const calStatusLabel={bloqueado:'Bloqueado',reservado:'Reservado',confirmado:'Confirmado',concluido:'Concluído',cancelado:'Cancelado'};
 /* PREÇOS E DATAS — quando foram atualizados pela última vez (por imóvel).
  * O carimbo vive em mare_imoveis.precos_datas_atualizado_em (migration
@@ -739,7 +738,8 @@ async function stampPricesDatesUpdated(imovelId){
 }
 function calDailyRate(home,day){
  const rows=state.prices.filter(r=>r.imovel_id===home.id&&Number(r.valor)>0);
- const pack=rows.find(r=>r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim);
+ const packs=rows.filter(r=>r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<=r.data_fim);
+ const pack=packs.find(r=>r.data_inicio===day)||packs[0];
  if(pack){const packNights=Math.max(1,stayNights(pack.data_inicio,pack.data_fim)),share=Number(pack.valor)/packNights;return {label:'Pacote R$ '+share.toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'pacote',value:share,total:Number(pack.valor),nights:packNights,row:pack}}
  const daily=rows.filter(r=>r.tipo==='diaria');
  const seasonal=daily.filter(r=>r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim).sort((a,b)=>stayNights(a.data_inicio,a.data_fim)-stayNights(b.data_inicio,b.data_fim))[0];
@@ -748,26 +748,28 @@ function calDailyRate(home,day){
  if(base)return {label:'R$ '+Number(base.valor).toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'base',value:Number(base.valor)};
  return null;
 }
-function calDayReservation(home,day){return state.reservations.find(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<=day&&r.data_fim>day)||null}
-/* A selecao do calendario e por dia INCLUSIVO: o dia final tocado e um
- * dia da estadia (ex.: tocar 20 e 26 = 7 dias). O armazenamento continua
- * com data_fim EXCLUSIVA (convencao do app: check-out), por isso o fim
- * guardado e o dia seguinte ao ultimo dia selecionado. */
-function calSelRange(){if(!cal.selStart)return null;return {start:cal.selStart,end:cal.selEnd?calNextDay(cal.selEnd):calNextDay(cal.selStart)}}
-const calPrevDay=iso=>{const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()-1);return calIso(d)};
+function calDayReservation(home,day){return state.reservations.find(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<=day&&r.data_fim>=day)||null}
+/* SEMANTICA DE DATAS (regra do Andre): tocar no dia 1 e depois no dia 5
+ * = check-in dia 1, checkout dia 5, 4 diarias (checkout - check-in).
+ * Marcado/ocupado do check-in ate o checkout inclusive (1,2,3,4,5).
+ * Armazenamento: data_inicio = check-in, data_fim = checkout (exclusiva
+ * nas noites, como sempre foi no banco). Um toque so = check-in aguardando
+ * checkout: nao salva nada; tocar o mesmo dia de novo limpa a selecao. */
+function calSelRange(){if(!cal.selStart||!cal.selEnd||cal.selEnd<=cal.selStart)return null;return {start:cal.selStart,end:cal.selEnd}}
 /* Pacote que cobre um dia do calendario (tipo='pacote', valor total). */
-function calPackageForDay(home,day){if(!home)return null;return state.prices.find(r=>r.imovel_id===home.id&&r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim)||null}
+function calPackageForDay(home,day){if(!home)return null;const packs=state.prices.filter(r=>r.imovel_id===home.id&&r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<=r.data_fim);return packs.find(r=>r.data_inicio===day)||packs[0]||null}
 
 /* PACOTES DE FERIADO: feriado costuma ser pacote no litoral — os dias ja
  * vem agrupados e tocar em qualquer dia do pacote seleciona o pacote
  * inteiro. Fora de feriado e avulso: selecao manual dia a dia, como
  * sempre. Pacote de feriado e so agrupamento de dias: nao grava nada no
  * banco, nao tem valor preset e nao mexe em preco/reserva existente.
- * Datas inclusivas (start..end sao dias da estadia, mesma convencao da
- * selecao). Gerado por ano (computus p/ Pascoa), nao e lista de um ano so.
- * Regra de emenda p/ feriado fixo: seg = sab-seg; ter = sab-ter (emenda
- * seg); qua isolada = sem pacote; qui = qui-dom (emenda sex); sex =
- * sex-dom; sab = sex-dom; dom = sex-dom. */
+ * Datas em check-in -> checkout (start = check-in, end = checkout,
+ * diarias = end - start; faixa visual cobre start..end inclusive).
+ * Gerado por ano (computus p/ Pascoa), nao e lista de um ano so.
+ * Regra de emenda p/ feriado fixo: seg = sab->seg (2); ter = sab->ter
+ * (3, emenda seg); qua isolada = sem pacote; qui = qui->dom (3, emenda
+ * sex); sex = sex->dom (2); sab = sex->dom (2); dom = sex->dom (2). */
 /* HOLIDAY-PACKAGES:START */
 const calHolidayCache={};
 function calAddDays(iso,n){const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+n);return calIso(d)}
@@ -778,7 +780,7 @@ function calHolidayPackages(year){
  const easter=calEasterIso(year),fixed=(mo,d)=>calIso(new Date(year,mo-1,d));
  const list=[
   {name:'Aniversário de São Paulo',start:fixed(1,22),end:fixed(1,25)},
-  {name:'Carnaval',start:calAddDays(easter,-50),end:calAddDays(easter,-47)},
+  {name:'Carnaval',start:calAddDays(easter,-50),end:calAddDays(easter,-46)},
   {name:'Semana Santa',start:calAddDays(easter,-3),end:easter},
   calBridgePackage('Tiradentes',fixed(4,21)),
   calBridgePackage('Dia do Trabalho',fixed(5,1)),
@@ -789,14 +791,14 @@ function calHolidayPackages(year){
   calBridgePackage('Finados',fixed(11,2)),
   calBridgePackage('Proclamação da República',fixed(11,15)),
   calBridgePackage('Consciência Negra',fixed(11,20)),
-  {name:'Natal',start:fixed(12,22),end:fixed(12,26)},
+  {name:'Natal',start:fixed(12,22),end:fixed(12,27)},
   {name:'Réveillon',start:fixed(12,27),end:calIso(new Date(year+1,0,3))}
  ].filter(Boolean).sort((a,b)=>a.start.localeCompare(b.start));
  const merged=[];
- for(const p of list){const last=merged[merged.length-1];if(last&&p.start<=last.end){if(p.end>last.end)last.end=p.end;if(!last.name.includes(p.name))last.name+=' + '+p.name}else merged.push({...p})}
+ for(const p of list){const last=merged[merged.length-1];if(last&&p.start<last.end){if(p.end>last.end)last.end=p.end;if(!last.name.includes(p.name))last.name+=' + '+p.name}else merged.push({...p})}
  calHolidayCache[year]=merged;return merged;
 }
-function calHolidayForDay(day){const y=Number(day.slice(0,4));return [...calHolidayPackages(y-1),...calHolidayPackages(y)].find(p=>day>=p.start&&day<=p.end)||null}
+function calHolidayForDay(day){const y=Number(day.slice(0,4)),all=[...calHolidayPackages(y-1),...calHolidayPackages(y)];return all.find(p=>p.start===day)||all.find(p=>day>=p.start&&day<=p.end)||null}
 function calHolidayForRange(start,end){const p=calHolidayForDay(start);return p&&p.start===start&&p.end===end?p:null}
 /* Toque num dia do calendario -> nova selecao. Selecao manual em curso
  * (inicio sem fim) sempre fecha avulso, mesmo dentro de feriado. Pacote
@@ -805,7 +807,7 @@ function calHolidayForRange(start,end){const p=calHolidayForDay(start);return p&
  * de selecao avulsa. */
 function calNextSelection(sel,day,pricePack,holidayPack){
  if(sel.selStart&&!sel.selEnd){if(day>sel.selStart)return{selStart:sel.selStart,selEnd:day};if(day===sel.selStart)return{selStart:null,selEnd:null};return{selStart:day,selEnd:null}}
- if(pricePack){const s=pricePack.data_inicio,e=calAddDays(pricePack.data_fim,-1);return sel.selStart===s&&sel.selEnd===e?{selStart:null,selEnd:null}:{selStart:s,selEnd:e}}
+ if(pricePack){const s=pricePack.data_inicio,e=pricePack.data_fim;return sel.selStart===s&&sel.selEnd===e?{selStart:null,selEnd:null}:{selStart:s,selEnd:e}}
  if(holidayPack){return sel.selStart===holidayPack.start&&sel.selEnd===holidayPack.end?{selStart:day,selEnd:null}:{selStart:holidayPack.start,selEnd:holidayPack.end}}
  return{selStart:day,selEnd:null};
 }
@@ -839,11 +841,11 @@ function pricesAndDatesPage(){
  const rangeRates=range?Array.from({length:nights},(_,i)=>{const d=new Date(range.start+'T12:00:00');d.setDate(d.getDate()+i);return calDailyRate(home,calIso(d))}):[];
  const uniformRate=rangeRates.length&&rangeRates.every(r=>r&&r.type!=='pacote'&&r.value&&r.value===rangeRates[0].value)?rangeRates[0].value:'';
  const exactPack=range?state.prices.find(r=>r.imovel_id===home.id&&r.tipo==='pacote'&&r.data_inicio===range.start&&r.data_fim===range.end):null;
- const holidayPack=range?calHolidayForRange(range.start,cal.selEnd||cal.selStart):null;
+ const holidayPack=range?calHolidayForRange(range.start,range.end):null;
  const hasBlock=range?state.reservations.some(r=>r.imovel_id===home.id&&r.status==='bloqueado'&&r.data_inicio<range.end&&r.data_fim>range.start):false;
- const editor=range?'<section class="panel cal-editor"><h2>Período selecionado</h2><p>'+(holidayPack?'<b>'+safe(holidayPack.name)+'</b> · ':'')+'<b>'+date(range.start)+' → '+date(cal.selEnd||cal.selStart)+'</b> · '+nights+' diária'+(nights===1?'':'s')+(exactPack?' · Pacote completo de '+brlFormat(exactPack.valor)+' ('+brlFormat(Number(exactPack.valor)/Math.max(1,stayNights(exactPack.data_inicio,exactPack.data_fim)))+' por noite)':'')+'</p><label>Valor (R$)<input id="cal-price-input" type="text" inputmode="decimal" autocomplete="off" placeholder="Informe o valor da diária ou do pacote" value="'+(exactPack?brlFormat(exactPack.valor):uniformRate?brlFormat(uniformRate):'')+'"></label><div class="actions"><button type="button" class="btn primary" data-cal-save-price>Salvar preço do período</button><button type="button" class="btn secondary" data-cal-block>Bloquear datas</button><button type="button" class="btn secondary" data-cal-unblock '+(hasBlock?'':'disabled')+'>Liberar datas</button><button type="button" class="btn secondary" data-cal-clear>Limpar seleção</button></div><p class="field-help">Ao salvar, escolha Pacote (valor total do período) ou Diária (valor de cada noite). Feriado já vem agrupado em pacote: tocar num dia seleciona o pacote todo, tocar de novo deixa selecionar avulso. O pacote salvo fica com a faixa no topo do dia e a diária mostrada é o total dividido pelas noites.</p></section>':'<p class="field-help">Toque em um dia para marcar o início e em outro dia para fechar o período. Depois defina o preço ou bloqueie as datas.</p>';
+ const editor=range?'<section class="panel cal-editor"><h2>Período selecionado</h2><p>'+(holidayPack?'<b>'+safe(holidayPack.name)+'</b> · ':'')+'<b>'+date(range.start)+' → '+date(range.end)+'</b> · '+nights+' diária'+(nights===1?'':'s')+(exactPack?' · Pacote completo de '+brlFormat(exactPack.valor)+' ('+brlFormat(Number(exactPack.valor)/Math.max(1,stayNights(exactPack.data_inicio,exactPack.data_fim)))+' por noite)':'')+'</p><label>Valor (R$)<input id="cal-price-input" type="text" inputmode="decimal" autocomplete="off" placeholder="Informe o valor da diária ou do pacote" value="'+(exactPack?brlFormat(exactPack.valor):uniformRate?brlFormat(uniformRate):'')+'"></label><div class="actions"><button type="button" class="btn primary" data-cal-save-price>Salvar preço do período</button><button type="button" class="btn secondary" data-cal-block>Bloquear datas</button><button type="button" class="btn secondary" data-cal-unblock '+(hasBlock?'':'disabled')+'>Liberar datas</button><button type="button" class="btn secondary" data-cal-clear>Limpar seleção</button></div><p class="field-help">Primeiro toque é o check-in, segundo é o checkout: diárias são a diferença entre os dois, e fica marcado do check-in até o checkout. Ao salvar, escolha Pacote (valor total do período) ou Diária (valor de cada noite). Feriado já vem agrupado em pacote: tocar num dia seleciona o pacote todo, tocar de novo deixa selecionar avulso.</p></section>':cal.selStart?'<section class="panel cal-editor"><h2>Check-in selecionado</h2><p><b>'+date(cal.selStart)+'</b> · toque no dia do checkout para fechar o período.</p><div class="actions"><button type="button" class="btn secondary" data-cal-clear>Limpar seleção</button></div></section>':'<p class="field-help">Toque no dia do check-in e depois no dia do checkout. Diárias são a diferença entre os dois: dia 1 até dia 5 são 4 diárias, marcado do dia 1 ao dia 5.</p>';
  const periods=state.reservations.filter(r=>r.imovel_id===home.id).sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));
- const listHtml=periods.length?periods.map(r=>'<div class="reservation-row"><div><b>'+date(r.data_inicio)+' → '+date(r.data_fim)+'</b><small><span class="reservation-status '+safe(r.status)+'">'+safe(calStatusLabel[r.status]||r.status)+'</span>'+(r.cliente_nome?' · '+safe(r.cliente_nome):'')+'</small>'+(r.observacao?'<small>'+safe(r.observacao)+'</small>':'')+'</div><div class="reservation-row-actions"><button type="button" data-cal-edit-period="'+home.id+'">Editar</button><button type="button" class="danger-text" data-cal-del-period="'+r.id+'">Excluir</button></div></div>').join(''):'<p class="field-help">Nenhum período registrado para este imóvel.</p>';
+ const listHtml=periods.length?periods.map(r=>'<div class="reservation-row"><div><b>'+date(r.data_inicio)+' → '+date(r.data_fim)+'</b> · '+stayNights(r.data_inicio,r.data_fim)+' diária'+(stayNights(r.data_inicio,r.data_fim)===1?'':'s')+'<small><span class="reservation-status '+safe(r.status)+'">'+safe(calStatusLabel[r.status]||r.status)+'</span>'+(r.cliente_nome?' · '+safe(r.cliente_nome):'')+'</small>'+(r.observacao?'<small>'+safe(r.observacao)+'</small>':'')+'</div><div class="reservation-row-actions"><button type="button" data-cal-edit-period="'+home.id+'">Editar</button><button type="button" class="danger-text" data-cal-del-period="'+r.id+'">Excluir</button></div></div>').join(''):'<p class="field-help">Nenhum período registrado para este imóvel.</p>';
  return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios — como no Airbnb.</p></div></div><button type="button" class="btn secondary cal-home-picker-btn" data-cal-home-picker>Selecionar imóvel</button><section class="panel cal-panel" id="cal-panel"><div class="cal-summary"><div class="cal-summary-home">'+calHomeThumbHtml(home)+'<div><b>'+safe(home.titulo)+'</b><small class="management-sub">'+safe(home.bairro||'')+' · '+(home.dormitorios||0)+' dorm. · '+(home.capacidade||0)+' hóspedes</small>'+priceFreshnessHtml(home)+'</div></div><div class="cal-base"><span>Diária-base: <strong>'+(base?brlFormat(base.valor):'Não definida')+'</strong></span><button type="button" class="btn secondary" data-cal-edit-base="'+home.id+'">Alterar diária-base</button></div></div><div class="cal-month-nav"><button type="button" data-cal-prev aria-label="Mês anterior">‹</button><b>'+cal.month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</b><button type="button" data-cal-next aria-label="Próximo mês">›</button></div><div class="cal-grid">'+['D','S','T','Q','Q','S','S'].map(x=>'<b>'+x+'</b>').join('')+cells.join('')+'</div><div class="reservation-legend"><span><i class="free"></i>Disponível</span><span><i class="busy"></i>Ocupado</span><span><i class="package"></i>Pacote/Feriado</span><span><i class="cal-sel"></i>Selecionado</span></div>'+editor+'</section><section class="panel"><h2>Períodos registrados</h2>'+listHtml+'</section>';
 }
 /* SELETOR DE IMÓVEL (Preços e datas): menu flutuante com apelido +
@@ -867,7 +869,7 @@ function askCalPriceMode(){
  if(!Number.isFinite(value)||value<=0){say('Informe um valor válido para o período.',true);return}
  const nights=stayNights(range.start,range.end),perNight=value/nights,totalDaily=value*nights;
  const overlay=document.createElement('div');overlay.className='backdrop';
- const holidayPack=calHolidayForRange(range.start,cal.selEnd||cal.selStart);overlay.innerHTML='<section class="modal cal-price-choice" role="dialog" aria-modal="true" aria-labelledby="calPriceChoiceTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calPriceChoiceTitle">Salvar preço do período</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p>'+(holidayPack?'<b>'+safe(holidayPack.name)+'</b> · ':'')+'<b>'+date(range.start)+' → '+date(cal.selEnd||cal.selStart)+'</b> · '+nights+' diária'+(nights===1?'':'s')+' · Valor informado: <b>'+brlFormat(value)+'</b></p><div class="cal-price-choices"><button type="button" class="btn primary" data-mode="pacote">Pacote — '+brlFormat(value)+' no total ('+brlFormat(perNight)+' por noite)</button><button type="button" class="btn secondary" data-mode="diaria">Diária — '+brlFormat(value)+' por noite ('+brlFormat(totalDaily)+' no total)</button><button type="button" class="btn secondary" data-mode="cancelar">Cancelar</button></div><p class="field-help">Pacote é o valor fechado do período inteiro e fica marcado no calendário. Diária é o valor de cada noite, sem conta nenhuma.</p></section>';
+ const holidayPack=calHolidayForRange(range.start,range.end);overlay.innerHTML='<section class="modal cal-price-choice" role="dialog" aria-modal="true" aria-labelledby="calPriceChoiceTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calPriceChoiceTitle">Salvar preço do período</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p>'+(holidayPack?'<b>'+safe(holidayPack.name)+'</b> · ':'')+'<b>'+date(range.start)+' → '+date(range.end)+'</b> · '+nights+' diária'+(nights===1?'':'s')+' · Valor informado: <b>'+brlFormat(value)+'</b></p><div class="cal-price-choices"><button type="button" class="btn primary" data-mode="pacote">Pacote — '+brlFormat(value)+' no total ('+brlFormat(perNight)+' por noite)</button><button type="button" class="btn secondary" data-mode="diaria">Diária — '+brlFormat(value)+' por noite ('+brlFormat(totalDaily)+' no total)</button><button type="button" class="btn secondary" data-mode="cancelar">Cancelar</button></div><p class="field-help">Pacote é o valor fechado do período inteiro e fica marcado no calendário. Diária é o valor de cada noite, sem conta nenhuma.</p></section>';
  document.body.append(overlay);
  const close=()=>overlay.remove();
  overlay.querySelector('[data-close]').onclick=close;
@@ -888,7 +890,7 @@ async function saveCalPrice(mode){
   // O pacote e UMA linha so (tipo='pacote', valor total): e um bloco de
   // locacao, nao diarias avulsas. O calendario identifica os dias dele
   // e tocar num dia do pacote seleciona o pacote inteiro.
-  const holidayPack=calHolidayForRange(range.start,calPrevDay(range.end));rows=[{imovel_id:cal.homeId,user_id:state.user.id,tipo:'pacote',nome_periodo:holidayPack?holidayPack.name:'Pacote',data_inicio:range.start,data_fim:range.end,valor:value,noites_minimas:nights,observacao:'Pacote completo de '+nights+' diárias. Total: '+brlFormat(value)+' ('+brlFormat(value/nights)+' por noite).'}];
+  const holidayPack=calHolidayForRange(range.start,range.end);rows=[{imovel_id:cal.homeId,user_id:state.user.id,tipo:'pacote',nome_periodo:holidayPack?holidayPack.name:'Pacote',data_inicio:range.start,data_fim:range.end,valor:value,noites_minimas:nights,observacao:'Pacote completo de '+nights+' diárias. Total: '+brlFormat(value)+' ('+brlFormat(value/nights)+' por noite).'}];
  }else{
   rows=[{imovel_id:cal.homeId,user_id:state.user.id,tipo:'diaria',nome_periodo:'Tarifa do período',data_inicio:range.start,data_fim:range.end,valor:value,noites_minimas:1,observacao:'Definida no calendário de preços e datas como valor por diária.'}];
  }
@@ -1169,8 +1171,8 @@ function openReservationCalendar(imovelId){
   const rows=state.reservations.filter(r=>r.imovel_id===imovelId).sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));
   const year=month.getFullYear(),mo=month.getMonth(),first=new Date(year,mo,1),offset=first.getDay(),days=new Date(year,mo+1,0).getDate();
   const cells=Array.from({length:offset},()=>'<span class="reservation-day empty"></span>');
-  for(let day=1;day<=days;day++){const key=iso(new Date(year,mo,day));const hit=rows.find(r=>active.includes(r.status)&&r.data_inicio<=key&&r.data_fim>key);cells.push('<span class="reservation-day '+(hit?'busy '+safe(hit.status):'')+'" title="'+(hit?safe(statusLabel[hit.status]+' · '+date(hit.data_inicio)+' a '+date(hit.data_fim)):'Disponível')+'">'+day+'</span>')}
-  const list=rows.length?rows.map(r=>'<div class="reservation-row"><div><b>'+date(r.data_inicio)+' → '+date(r.data_fim)+'</b><small><span class="reservation-status '+safe(r.status)+'">'+safe(statusLabel[r.status]||r.status)+'</span>'+(r.cliente_nome?' · '+safe(r.cliente_nome):'')+'</small>'+(r.observacao?'<small>'+safe(r.observacao)+'</small>':'')+'</div>'+(isAdmin()?'<div class="reservation-row-actions"><button type="button" data-res-edit="'+r.id+'">Editar</button><button type="button" class="danger-text" data-res-delete="'+r.id+'">Excluir</button></div>':'')+'</div>').join(''):'<p class="field-help">Nenhum período registrado para este imóvel.</p>';
+  for(let day=1;day<=days;day++){const key=iso(new Date(year,mo,day));const hit=rows.find(r=>active.includes(r.status)&&r.data_inicio<=key&&r.data_fim>=key);cells.push('<span class="reservation-day '+(hit?'busy '+safe(hit.status):'')+'" title="'+(hit?safe(statusLabel[hit.status]+' · '+date(hit.data_inicio)+' a '+date(hit.data_fim)):'Disponível')+'">'+day+'</span>')}
+  const list=rows.length?rows.map(r=>'<div class="reservation-row"><div><b>'+date(r.data_inicio)+' → '+date(r.data_fim)+'</b> · '+stayNights(r.data_inicio,r.data_fim)+' diária'+(stayNights(r.data_inicio,r.data_fim)===1?'':'s')+'<small><span class="reservation-status '+safe(r.status)+'">'+safe(statusLabel[r.status]||r.status)+'</span>'+(r.cliente_nome?' · '+safe(r.cliente_nome):'')+'</small>'+(r.observacao?'<small>'+safe(r.observacao)+'</small>':'')+'</div>'+(isAdmin()?'<div class="reservation-row-actions"><button type="button" data-res-edit="'+r.id+'">Editar</button><button type="button" class="danger-text" data-res-delete="'+r.id+'">Excluir</button></div>':'')+'</div>').join(''):'<p class="field-help">Nenhum período registrado para este imóvel.</p>';
   overlay.querySelector('.reservation-calendar-body').innerHTML='<div class="reservation-month"><button type="button" data-month-prev aria-label="Mês anterior">‹</button><b>'+month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</b><button type="button" data-month-next aria-label="Próximo mês">›</button></div><div class="reservation-grid">'+['D','S','T','Q','Q','S','S'].map(x=>'<b>'+x+'</b>').join('')+cells.join('')+'</div><div class="reservation-legend"><span><i class="free"></i>Disponível</span><span><i class="busy"></i>Ocupado</span></div><h3>Períodos registrados</h3><div class="reservation-list">'+list+'</div>'+(isAdmin()?'<form class="reservation-form" id="reservation-form"><h3 id="reservation-form-title">Registrar período</h3><input type="hidden" name="id"><div class="row"><label>Entrada<input type="date" name="data_inicio" required></label><label>Saída<input type="date" name="data_fim" required></label></div><div class="row"><label>Situação<select name="status"><option value="reservado">Reservado</option><option value="confirmado">Confirmado</option><option value="bloqueado">Bloqueado pelo proprietário</option><option value="concluido">Concluído</option><option value="cancelado">Cancelado</option></select></label><label>Cliente (opcional)<input name="cliente_nome" maxlength="120" placeholder="Nome do locatário"></label></div><label>Observação (opcional)<input name="observacao" maxlength="500" placeholder="Ex.: sinal recebido, aguardando contrato…"></label><div class="actions"><button type="button" class="btn secondary" data-res-reset>Limpar</button><button type="submit" class="btn primary">Salvar período</button></div></form>':'');
   overlay.querySelectorAll('[data-month-prev]').forEach(b=>b.onclick=()=>{month.setMonth(month.getMonth()-1);render()});
   overlay.querySelectorAll('[data-month-next]').forEach(b=>b.onclick=()=>{month.setMonth(month.getMonth()+1);render()});
