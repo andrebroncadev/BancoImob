@@ -22,15 +22,53 @@ function normalizeOwnerName(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+/* Tipo de casamento entre o nome guardado no imóvel e o perfil:
+ * 3 exato, 2 prefixo (nome curto -> nome completo), 1 grafia próxima
+ * no primeiro nome (ex.: Terezinha/Teresinha). 0 = não casa. */
+function ownerMatchType(input, candidate) {
+  if (!input || !candidate) return 0;
+  if (candidate === input) return 3;
+  if (candidate.startsWith(input + ' ')) return 2;
+  const inTokens = input.split(' ');
+  const candTokens = candidate.split(' ');
+  if (inTokens[0].length >= 4 && editDistance(inTokens[0], candTokens[0]) <= 1 &&
+      inTokens.slice(1).every((token, i) => candTokens[i + 1] === token)) return 1;
+  return 0;
+}
+function hasMeaningfulOwnerDetails(details) {
+  const d = normalizeOwnerDetails(details);
+  return Boolean(d.cpf || d.cnpj || d.rg || d.street || d.cep || d.account || d.pix || d.job || d.civil);
+}
+/* Resolve o proprietário do imóvel para o perfil com dados contratuais.
+ * Perfil duplicado de nome curto e vazio não torna a relação ambígua:
+ * entre os que casam, vale o único com dados. Dois perfis com dados
+ * casando = ambiguidade de verdade, e nada é preenchido. */
 async function resolveOwnerProfile(cfg, propertyOwnerName) {
   const input = normalizeOwnerName(propertyOwnerName);
   if (!input) return null;
-  const profiles = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name');
-  const matches = (profiles || []).filter(profile => {
-    const candidate = normalizeOwnerName(profile.owner_name);
-    return candidate === input || candidate.startsWith(input + ' ');
-  });
-  return matches.length === 1 ? matches[0] : null;
+  const profiles = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details');
+  const matches = (profiles || [])
+    .map(profile => ({ profile, type: ownerMatchType(input, normalizeOwnerName(profile.owner_name)) }))
+    .filter(match => match.type > 0);
+  if (!matches.length) return null;
+  const withData = matches.filter(match => hasMeaningfulOwnerDetails(match.profile.details));
+  const pool = withData.length ? withData : matches.filter(match => match.type === 3);
+  if (!pool.length) return null;
+  const best = Math.max(...pool.map(match => match.type));
+  const winners = pool.filter(match => match.type === best);
+  return winners.length === 1 ? winners[0].profile : null;
 }
 function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
@@ -43,6 +81,87 @@ function cleanOwnerDetails(input) {
   for (const k of OWNER_DETAIL_KEYS) {
     const v = String(input[k] ?? '').trim().slice(0, 200);
     if (v) out[k] = v;
+  }
+  return out;
+}
+/* Normaliza details gravados em schemas diferentes (estruturado do modal,
+ * objeto em português vindo de importação, endereço/banco aninhados ou em
+ * texto livre) para as chaves que o Contract Generator lê. Campo ausente
+ * continua ausente — nada é inventado. */
+const BANK_CODES_BY_NAME = [
+  [/itau/, '341'], [/c6/, '336'], [/bradesco/, '237'], [/santander/, '033'],
+  [/caixa/, '104'], [/banco do brasil/, '001'], [/nubank|nu pagamentos/, '260'],
+  [/inter/, '077'], [/btg/, '208'], [/sicoob/, '756'], [/sicredi/, '748']
+];
+function normalizeOwnerDetails(input) {
+  const out = cleanOwnerDetails(input);
+  if (!input || typeof input !== 'object') return out;
+  const addr = (input.endereco && typeof input.endereco === 'object') ? input.endereco : {};
+  const bank = (input.banco && typeof input.banco === 'object') ? input.banco
+    : (input.dadosBancarios && typeof input.dadosBancarios === 'object') ? input.dadosBancarios : {};
+  const pick = (...values) => {
+    for (const value of values) {
+      const text = String(value ?? '').trim().slice(0, 200);
+      if (text) return text;
+    }
+    return '';
+  };
+  const set = (key, ...values) => { if (!out[key]) { const v = pick(...values); if (v) out[key] = v; } };
+  set('rg', input.documento, input.rgDocumento);
+  set('cpf', input.cpfCnpj && String(input.cpfCnpj).replace(/\D/g, '').length <= 11 ? input.cpfCnpj : '');
+  set('cnpj', input.cnpjCpf && String(input.cnpjCpf).replace(/\D/g, '').length > 11 ? input.cnpjCpf : '',
+      input.cpfCnpj && String(input.cpfCnpj).replace(/\D/g, '').length > 11 ? input.cpfCnpj : '');
+  set('civil', input.estadoCivil);
+  set('job', input.profissao);
+  set('cep', addr.cep);
+  set('street', input.logradouro, input.rua, addr.logradouro, addr.rua, addr.street,
+      typeof input.endereco === 'string' ? input.endereco : '', input.enderecoCompleto);
+  set('number', input.numero, addr.numero, addr.number);
+  set('comp', input.complemento, addr.complemento, addr.comp);
+  set('bairro', addr.bairro);
+  set('city', input.cidade, addr.cidade, addr.city);
+  set('uf', input.estado, addr.uf, addr.estado);
+  set('bankCode', input.codigoBanco, bank.codigo, bank.code, bank.bankCode);
+  set('bankName', typeof input.banco === 'string' ? input.banco : '', bank.nome, bank.name, bank.bankName);
+  set('agency', input.agencia, bank.agencia, bank.agency);
+  set('accountType', input.tipoConta, bank.tipoConta, bank.accountType);
+  set('account', input.conta, bank.conta, bank.account);
+  set('pix', input.chavePix, bank.pix, bank.chavePix);
+  set('repName', input.representante, input.representanteLegal);
+  set('repRg', input.rgRepresentante);
+  set('repCpf', input.cpfRepresentante);
+  if (!out.kind) {
+    const kindText = normalizeOwnerName(pick(input.tipo, input.type));
+    if (kindText === 'pj' || kindText.includes('juridica')) out.kind = 'PJ';
+    else if (kindText === 'pf' || kindText.includes('fisica')) out.kind = 'PF';
+    else if (out.cnpj && !out.cpf) out.kind = 'PJ';
+  }
+  if (out.civil) {
+    const civil = normalizeOwnerName(out.civil);
+    if (civil.startsWith('solteir')) out.civil = 'solteiro(a)';
+    else if (civil.startsWith('casad')) out.civil = 'casado(a)';
+    else if (civil.startsWith('divorciad')) out.civil = 'divorciado(a)';
+    else if (civil.startsWith('viuv')) out.civil = 'viúvo(a)';
+    else if (civil.includes('uniao')) out.civil = 'união estável';
+  }
+  if (!out.bankCode && out.bankName) {
+    const bankName = normalizeOwnerName(out.bankName);
+    const found = BANK_CODES_BY_NAME.find(([pattern]) => pattern.test(bankName));
+    if (found) out.bankCode = found[1];
+  }
+  if (out.accountType && !/corrente|poupanca/.test(normalizeOwnerName(out.accountType))) {
+    out.accountType = normalizeOwnerName(out.accountType).includes('poup') ? 'Poupança' : 'CC (Corrente)';
+  }
+  if (typeof input.dadosBancarios === 'string' && input.dadosBancarios.trim()) {
+    const text = input.dadosBancarios;
+    const agency = text.match(/ag[êe]ncia\D{0,12}([\d.-]+)/i);
+    const account = text.match(/conta\D{0,12}([\d.-]+)/i);
+    if (!out.agency && agency) out.agency = agency[1];
+    if (!out.account && account) out.account = account[1];
+    if (!out.bankCode) {
+      const found = BANK_CODES_BY_NAME.find(([pattern]) => pattern.test(normalizeOwnerName(text)));
+      if (found) out.bankCode = found[1];
+    }
   }
   return out;
 }
@@ -95,12 +214,12 @@ async function saveOwnerProfile(cfg, handoff, owner, linkKey) {
     if (!existing?.[0]) throw new Error('Proprietário não encontrado no BancoImob.');
     key = existing[0].owner_key;
     name = existing[0].owner_name;
-    details = { ...(existing[0].details || {}), ...cleanOwnerDetails(owner) };
+    details = { ...normalizeOwnerDetails(existing[0].details), ...normalizeOwnerDetails(owner) };
   } else {
     name = String(owner.name || '').trim();
     if (!name) throw new Error('Informe o nome do proprietário.');
     key = ownerKey(name);
-    details = cleanOwnerDetails(owner);
+    details = normalizeOwnerDetails(owner);
   }
   await dbRequest(cfg, 'mare_owner_profiles', 'POST', {
     owner_key: key, owner_name: name, details, updated_by: handoff.user_id, updated_at: new Date().toISOString()
@@ -264,9 +383,17 @@ export default async function handler(req, res) {
       if (!home) return respond(res, 404, { error: 'O imóvel não está mais disponível no catálogo.' });
       /* Dados contratuais do proprietário e endereço do imóvel, quando já cadastrados. */
       const [profiles, propertyDetailsRows] = await Promise.all([
-        dbRequest(cfg, 'mare_owner_profiles?select=details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
+        dbRequest(cfg, 'mare_owner_profiles?select=owner_name,details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
         dbRequest(cfg, 'mare_contract_property_details?select=*&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1')
       ]);
+      /* Handoff antigo pode apontar para perfil de nome curto e vazio.
+       * Se o perfil gravado não tem dados, resolve de novo a partir do
+       * proprietário do imóvel (nome curto -> perfil completo com dados). */
+      let ownerProfileRow = profiles?.[0] || null;
+      if (!hasMeaningfulOwnerDetails(ownerProfileRow?.details)) {
+        const resolved = await resolveOwnerProfile(cfg, home.proprietario || handoff.owner_name || '');
+        if (resolved && hasMeaningfulOwnerDetails(resolved.details)) ownerProfileRow = resolved;
+      }
       /* Cidade e UF são aproveitadas do cadastro do imóvel como fallback.
        * Logradouro, número e CEP só vêm do endereço contratual informado. */
       const savedPropertyDetails = propertyDetailsRows?.[0] || {};
@@ -285,8 +412,8 @@ export default async function handler(req, res) {
       return respond(res, 200, {
         source: 'BancoImob',
         property: { id: home.id, title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {} },
-        ownerName: handoff.owner_name || home.proprietario || '',
-        ownerProfile: profiles?.[0]?.details || null,
+        ownerName: ownerProfileRow?.owner_name || handoff.owner_name || home.proprietario || '',
+        ownerProfile: ownerProfileRow ? normalizeOwnerDetails(ownerProfileRow.details) : null,
         propertyDetails,
         agencyProfile
       });

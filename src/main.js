@@ -1289,18 +1289,40 @@ async function ensureOwnerProfiles(){
   }catch(e){ownerProfilesLoaded=false;}
   return state.ownerProfiles;
 }
+/* Relação proprietário do imóvel (nome curto) -> perfil com dados
+ * contratuais (nome completo): mesmo critério do handoff do CG.
+ * Só resolve quando um único perfil com dados casa (prefixo ou grafia
+ * próxima do primeiro nome); ambíguo não associa. */
+const normOwnerName=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+const ownerEditDistance=(a,b)=>{if(Math.abs(a.length-b.length)>1)return 2;let prev=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){const cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur}return prev[b.length]};
+const ownerHasData=o=>{const d=o?.details||{};return Boolean(d.cpf||d.cnpj||d.rg||d.street||d.cep||d.account||d.pix||d.job||d.civil)};
+const ownerProfileForName=name=>{
+  const input=normOwnerName(name);if(!input)return null;
+  const matches=(state.ownerProfiles||[]).filter(o=>{
+    const cand=normOwnerName(o.owner_name);
+    if(cand===input||cand.startsWith(input+' '))return true;
+    const it=input.split(' '),ct=cand.split(' ');
+    return it[0].length>=4&&ownerEditDistance(it[0],ct[0])<=1&&it.slice(1).every((t,i)=>ct[i+1]===t);
+  });
+  const withData=matches.filter(ownerHasData);
+  if(withData.length===1)return withData[0];
+  if(!withData.length&&matches.length===1)return matches[0];
+  return null;
+};
 const ownerOptionsHtml=current=>{
   const names=new Map();
   (state.ownerProfiles||[]).forEach(o=>{const n=String(o.owner_name||'').trim();if(n)names.set(n.toLowerCase(),n)});
-  state.homes.forEach(h=>{const n=String(h.proprietario||'').trim();if(n&&!names.has(n.toLowerCase()))names.set(n.toLowerCase(),n)});
+  state.homes.forEach(h=>{const n=String(h.proprietario||'').trim();if(!n)return;const profile=ownerProfileForName(n);const label=profile?String(profile.owner_name||'').trim():n;if(label&&!names.has(label.toLowerCase()))names.set(label.toLowerCase(),label)});
+  if(current&&![...names.values()].includes(current))names.set(String(current).toLowerCase(),current);
   return [...names.values()].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(n=>'<option value="'+safe(n)+'"'+(n===current?' selected':'')+'>'+safe(n)+'</option>').join('');
 };
 function ownersPage(){
   const before=state.ownerProfiles.length;
   ensureOwnerProfiles().then(list=>{if(state.page==='proprietarios'&&list.length!==before)page();});
   const byKey=new Map();
-  (state.ownerProfiles||[]).forEach(o=>{const n=String(o.owner_name||'').trim();if(n)byKey.set(n.toLowerCase(),{name:n,hasData:true})});
-  state.homes.forEach(h=>{const n=String(h.proprietario||'').trim();if(n&&!byKey.has(n.toLowerCase()))byKey.set(n.toLowerCase(),{name:n,hasData:false})});
+  (state.ownerProfiles||[]).forEach(o=>{const n=String(o.owner_name||'').trim();if(n)byKey.set(n.toLowerCase(),{name:n,hasData:ownerHasData(o)})});
+  state.homes.forEach(h=>{const n=String(h.proprietario||'').trim();if(!n||byKey.has(n.toLowerCase()))return;const profile=ownerProfileForName(n);if(profile&&ownerHasData(profile))return;byKey.set(n.toLowerCase(),{name:n,hasData:false})});
+  [...byKey.values()].forEach(o=>{if(o.hasData)return;const profile=ownerProfileForName(o.name);if(profile&&ownerHasData(profile)&&normOwnerName(profile.owner_name)!==normOwnerName(o.name))byKey.delete(o.name.toLowerCase())});
   const list=[...byKey.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   return '<div class="heading"><div><small class="kicker">CONTRATOS</small><h1>Proprietários</h1><p>Dados contratuais usados para pré-preencher o contrato no Contract Generator.</p></div></div>'
   +'<section class="panel"><h2>Cadastrar proprietário</h2><form id="owner-new-form" class="form"><div><label>Nome do proprietário</label><input name="name" placeholder="Nome completo ou razão social" required></div><button class="btn primary">Cadastrar dados contratuais</button></form></section>'
