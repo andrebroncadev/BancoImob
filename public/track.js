@@ -192,6 +192,20 @@
         flush();
         return;
       }
+      var roomBtn = event.target.closest && event.target.closest('[data-room]');
+      if (roomBtn) {
+        var room = roomBtn.dataset.room;
+        galleryClicks += 1;
+        if (!room || room === '__all') {
+          push('gallery_open', snapshot());
+        } else {
+          var roomExtra = snapshot();
+          roomExtra.ambiente = room;
+          push('room_click', roomExtra);
+        }
+        flush();
+        return;
+      }
       if (event.target.closest && event.target.closest('#gallery-open')) {
         galleryClicks += 1;
         push('gallery_open', snapshot());

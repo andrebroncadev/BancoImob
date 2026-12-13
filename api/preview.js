@@ -306,8 +306,9 @@ ${imageTags}
 .reserve-btn svg{width:20px;height:20px;flex:0 0 auto;color:#1faa55}
 .reserve-btn:active{transform:scale(.98)}
 .reserve-spacer{height:78px}
-.reactions{position:absolute;z-index:3;top:14px;right:14px;display:flex;gap:6px;padding:6px;border:1px solid rgba(23,52,91,.14);background:rgba(255,254,250,.95);border-radius:30px;box-shadow:0 6px 22px rgba(8,19,34,.28)}
-.reaction-btn{display:inline-flex;align-items:center;gap:7px;min-height:48px;border:0;border-radius:30px;background:transparent;color:#17345b;cursor:pointer;padding:0 16px;font-family:inherit;font-size:14px;font-weight:700}
+.reactions-row{margin-top:14px}
+.reactions{display:flex;gap:6px;padding:6px;border:1px solid rgba(23,52,91,.16);background:#fffefa;border-radius:30px;box-shadow:0 4px 16px rgba(23,52,91,.14)}
+.reaction-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:52px;border:0;border-radius:30px;background:transparent;color:#17345b;cursor:pointer;padding:0 16px;font-family:inherit;font-size:15px;font-weight:700}
 .reaction-btn svg{width:22px;height:22px;flex:0 0 auto}
 .reaction-down svg{transform:scaleY(-1)}
 .reaction-btn[data-reaction="like"].is-active{background:#dcf2e3;color:#0f7a3d}
@@ -363,9 +364,10 @@ ${imageTags}
 .lb-scrub-track{position:relative;flex:1;height:6px;border-radius:3px;background:#ffffff30}
 .lb-scrub-track i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#e8d6aa}
 .lb-scrub-track b{position:absolute;top:50%;width:24px;height:24px;border-radius:50%;background:#e8d6aa;border:3px solid #17345b;transform:translate(-50%,-50%);box-shadow:0 2px 10px rgba(0,0,0,.5)}
-.lb-buttons{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
-.lightbox-bar button{background:rgba(255,255,255,.08);border:1px solid #ffffff44;color:#fff;border-radius:30px;min-height:52px;padding:12px 20px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
-#lightbox-next{background:#e8d6aa;border-color:#e8d6aa;color:#17345b;min-width:136px}
+.lb-buttons{display:flex;align-items:center;gap:10px;width:100%}
+.lightbox-bar button{flex:1;background:rgba(255,255,255,.08);border:1px solid #ffffff44;color:#fff;border-radius:30px;min-height:52px;padding:12px 10px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
+#lightbox-next{background:#e8d6aa;border-color:#e8d6aa;color:#17345b}
+#lightbox-close-bottom{background:rgba(255,255,255,.16);border-color:#ffffff66}
 .lb-hint{position:absolute;left:50%;bottom:162px;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:10px;background:rgba(10,20,34,.78);color:#fff;border:1px solid #ffffff33;border-radius:30px;padding:9px 16px;font-size:13px;font-weight:600;pointer-events:none;white-space:nowrap}
 .lb-hint[hidden]{display:none}
 .lb-hint svg{animation:lb-swipe 1.6s ease-in-out infinite}
@@ -377,7 +379,7 @@ ${imageTags}
 .photo-grid-body figure{position:relative}
 .photo-grid-body .video-thumb-placeholder{aspect-ratio:16/9}
 .lightbox video,.lightbox iframe{width:min(100%,1100px);max-height:100%;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:8px;background:#111}
-@media(max-width:700px){.lb-stage{padding:64px 10px 8px}.lightbox-bar{padding-left:12px;padding-right:12px}.lightbox-bar button{padding:12px 14px}#lightbox-next{min-width:132px;flex:1}.lb-hint{font-size:12px;max-width:calc(100vw - 24px)}}
+@media(max-width:700px){.lb-stage{padding:64px 10px 8px}.lightbox-bar{padding-left:12px;padding-right:12px}.lightbox-bar button{padding:12px 6px;font-size:14px}.lb-hint{font-size:12px;max-width:calc(100vw - 24px)}}
 .lightbox [hidden]{display:none!important}
 @media(max-width:700px){
 .gallery-head{flex-wrap:wrap}
@@ -411,6 +413,8 @@ ${imageTags}
 .gallery-btn{background:#e8d6aa;border-color:#e8d6aa;color:#17345b}
 .photo-count{background:#182230;border-color:#c2a869;color:#ece5d3}
 .room-chip{background:#182230;color:#ece5d3}
+.reactions{background:#182230;border-color:#263242}
+.reaction-btn{color:#ece5d3}
 .reserve-bar{background:linear-gradient(0deg,rgba(16,24,32,.92) 45%,rgba(16,24,32,0))}
 .reserve-btn{background:#182230;color:#4ade80}
 .tags .tag-btn{border-color:#3a3325;background:#1c2430;color:#cbbd93}
@@ -421,7 +425,8 @@ ${imageTags}
 <body>
 <header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>
 <main class="container">
-<section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></section>
+<section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
+<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
@@ -438,7 +443,7 @@ ${reserveHtml}
 <video id="lightbox-video" controls playsinline preload="none" hidden></video>
 <iframe id="lightbox-frame" title="Vídeo do imóvel" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen hidden></iframe></div>
 <div class="lb-hint" id="lightbox-hint" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11.5V6a1.8 1.8 0 0 1 3.6 0v4.5"/><path d="M12.6 10.5V5.2a1.8 1.8 0 0 1 3.6 0V12"/><path d="M16.2 11V7a1.8 1.8 0 0 1 3.6 0v6.5c0 4-2.6 7-6.8 7S6 17.8 5 14.6L3.6 10.4A1.8 1.8 0 0 1 6.9 9L9 12"/></svg><span>Deslize o dedo ou toque em Próxima</span></div>
-<div class="lightbox-bar"><div class="lb-scrub" id="lightbox-scrub" role="slider" aria-label="Escolher foto"><span id="lightbox-caption"></span><span class="lb-scrub-track"><i id="lightbox-scrub-fill"></i><b id="lightbox-scrub-thumb"></b></span></div><div class="lb-buttons"><button id="lightbox-prev" type="button">‹ Anterior</button><button id="lightbox-next" type="button">Próxima ›</button></div></div>
+<div class="lightbox-bar"><div class="lb-scrub" id="lightbox-scrub" role="slider" aria-label="Escolher foto"><span id="lightbox-caption"></span><span class="lb-scrub-track"><i id="lightbox-scrub-fill"></i><b id="lightbox-scrub-thumb"></b></span></div><div class="lb-buttons"><button id="lightbox-prev" type="button">‹ Anterior</button><button id="lightbox-close-bottom" type="button">Fechar</button><button id="lightbox-next" type="button">Próxima ›</button></div></div>
 </div>
 <script>
 (function(){
@@ -458,6 +463,7 @@ document.getElementById('hero').addEventListener('click',function(e){if(e.target
 var pc=document.getElementById('photo-count');if(pc)pc.addEventListener('click',function(e){e.stopPropagation();view=LB;show(0);});
 document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){view=LB;show(Number(f.dataset.lb));});});
 document.getElementById('lightbox-close').addEventListener('click',function(e){e.stopPropagation();hide();});
+var lbCloseBottom=document.getElementById('lightbox-close-bottom');if(lbCloseBottom)lbCloseBottom.addEventListener('click',function(e){e.stopPropagation();hide();});
 var stage=box.querySelector('.lb-stage');var suppressClickUntil=0;
 box.addEventListener('click',function(e){if(Date.now()<suppressClickUntil)return;if(e.target===box||e.target===stage)hide();});
 document.getElementById('lightbox-prev').addEventListener('click',function(e){e.stopPropagation();dismissHint();show(i-1);});
@@ -499,7 +505,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
+const AMBIENTES = new Set(['sala', 'cozinha', 'quarto', 'suite', 'banheiro', 'piscina', 'sauna', 'varanda', 'area-externa', 'fachada', 'outros']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
@@ -549,6 +556,7 @@ function cleanEvent(raw) {
     max_photo_index: intIn(raw.max_photo_index, 0, 1000),
     photo_total: intIn(raw.photo_total, 0, 1000),
     photos_viewed: intIn(raw.photos_viewed, 0, 1000),
+    ambiente: type === 'room_click' && AMBIENTES.has(text(raw.ambiente, 30)) ? text(raw.ambiente, 30) : null,
     referrer: text(raw.referrer, 300) || null,
     origem: origemOf(raw),
     device_type: DEVICES.has(text(raw.device_type, 10)) ? text(raw.device_type, 10) : null,
@@ -600,7 +608,7 @@ async function handleTrackEvent(req, res) {
        * (sem ref/fotos distintas/cliques novos) para não parar a medição. */
       const legacyRows = rows
         .filter(row => LEGACY_EVENT_TYPES.has(row.event_type))
-        .map(({ photos_viewed, ...row }) => row);
+        .map(({ photos_viewed, ambiente, ...row }) => row);
       if (legacyRows.length) response = await insert(legacyRows);
     }
     if (!response.ok) {

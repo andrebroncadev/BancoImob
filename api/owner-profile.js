@@ -101,7 +101,7 @@ function startOfDaySaoPaulo(now) {
   shifted.setUTCHours(0, 0, 0, 0);
   return shifted.getTime() + 3 * 3600000;
 }
-const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'counter_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'phone_click', 'contact_click', 'availability_click'];
+const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'counter_click', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'phone_click', 'contact_click', 'availability_click'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function emptyStats() {
@@ -274,7 +274,7 @@ function visitorDetails(events, limit = 100) {
       entry.fotosDistintas = Math.max(entry.fotosDistintas, Number(e.photos_viewed) || 0);
       entry.foto = Math.max(entry.foto, Number(e.max_photo_index) || 0);
     } else if (e.event_type === 'pageview' || e.event_type === 'identify' || CLICK_TYPES.includes(e.event_type)) {
-      v.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id });
+      v.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id, ambiente: e.ambiente || null });
     }
   }
   /* Código sequencial #1, #2, #3... pela ordem do primeiro acesso
@@ -322,17 +322,19 @@ async function handleAnalytics(cfg, res) {
       '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
       { headers }
     );
-    const fullSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,origem,device_type,browser,os,created_at';
+    const fullSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ambiente,origem,device_type,browser,os,created_at';
+    const midSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,origem,device_type,browser,os,created_at';
     const legacySelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os,created_at';
     let pendingIntelligenceMigration = false;
     let response = await fetchEvents(fullSelect);
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
       const missingTable = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
-      const missingColumns = /photos_viewed|PGRST204|42703|column/i.test(detail);
+      const missingColumns = /photos_viewed|ambiente|PGRST204|42703|column/i.test(detail);
       if (missingColumns && !/relation .* does not exist/i.test(detail)) {
         pendingIntelligenceMigration = true;
-        response = await fetchEvents(legacySelect);
+        response = await fetchEvents(midSelect);
+        if (!response.ok) response = await fetchEvents(legacySelect);
       }
       if (!response.ok) {
         if (missingTable) {

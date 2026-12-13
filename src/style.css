@@ -887,5 +887,13 @@ button.analytics-visitor:active{background:var(--theme-surface-2)}
 .room-chip-edit.is-current{border-color:var(--theme-gold,#a98d4f);background:#fbf3df;color:#6f5a32}
 html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d6aa}
 .room-chip-edit:disabled{opacity:.55}
-.room-actions{display:flex;gap:8px;margin-top:16px}
+.room-actions{display:flex;gap:8px;margin-top:12px}
 .room-actions .btn{flex:1;min-height:48px}
+/* Barra flutuante na área do polegar: status de salvamento + chips de
+ * cômodo + ações grudados embaixo enquanto a foto rola. */
+.room-thumb-bar{position:sticky;bottom:0;margin:14px -16px calc(-16px - env(safe-area-inset-bottom,0px));padding:10px 16px calc(14px + env(safe-area-inset-bottom,0px));background:var(--theme-surface,#fff);border-top:1px solid var(--theme-line);box-shadow:0 -8px 24px rgba(8,19,34,.12)}
+.room-thumb-bar .room-chips-edit{margin-top:10px}
+.room-save-status{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--theme-muted)}
+.room-save-status.is-error{color:#b3261e;font-weight:700}
+.room-save-status button{border:1px solid currentColor;background:transparent;color:inherit;border-radius:30px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;font:inherit}
+.photo-room-badge{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.72);color:#e8d6aa;border:1px solid #ffffff33;border-radius:30px;padding:5px 10px;font-size:11px;font-weight:700;pointer-events:none}
