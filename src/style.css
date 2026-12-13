@@ -899,3 +899,12 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 .room-save-status.is-error{color:#b3261e;font-weight:700}
 .room-save-status button{border:1px solid currentColor;background:transparent;color:inherit;border-radius:30px;padding:7px 13px;font-size:12px;font-weight:700;cursor:pointer;font:inherit}
 .photo-room-badge{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.72);color:#e8d6aa;border:1px solid #ffffff33;border-radius:30px;padding:5px 10px;font-size:11px;font-weight:700;pointer-events:none}
+
+/* Acessos em três níveis: pessoas -> imóveis da pessoa -> log do imóvel. */
+.analytics-breadcrumb{margin:0 2px 8px;color:var(--theme-muted);font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.cal-home-list button.analytics-visited-home{font:inherit;cursor:pointer;min-height:72px}
+.cal-home-list button.analytics-visited-home:active{background:var(--theme-surface-2)}
+.analytics-home-chevron{flex:0 0 auto;color:var(--theme-muted);font-size:26px;line-height:1;padding-left:2px}
+.cal-home-list .analytics-home-reaction{font-weight:700}
+.cal-home-list .analytics-home-reaction.analytics-like{color:#1d7a43}
+.cal-home-list .analytics-home-reaction.analytics-dislike{color:#b3261e}

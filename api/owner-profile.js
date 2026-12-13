@@ -211,8 +211,9 @@ function recentVisitors(events, limit) {
     .map(({ _sessions, _ultimaSessao, _reacaoVista, ...v }) => v);
 }
 
-/* Detalhe por visitante (painel Acessos): tocar num nome/identificador
- * mostra sessões, imóveis visitados e a linha do tempo daquela pessoa. */
+/* Detalhe por visitante (painel Acessos): hierarquia pessoas ->
+ * imóveis visitados pela pessoa -> log só daquele imóvel. Os eventos
+ * ficam dentro de cada imóvel para nunca misturar logs diferentes. */
 function visitorDetails(events, limit = 100) {
   const byVisitor = new Map();
   const sortedAsc = [...events].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
@@ -226,7 +227,7 @@ function visitorDetails(events, limit = 100) {
         navegador: e.browser || null, sistema: e.os || null,
         rolagem: 0, galeria: 0, slider: 0, reacao: null,
         _pageviews: 0, _tempoSessoes: new Map(),
-        _sessions: new Set(), _homes: new Map(), _engagement: new Map(), eventos: []
+        _sessions: new Set(), _homes: new Map(), _engagement: new Map()
       };
       byVisitor.set(e.visitor_id, v);
     }
@@ -243,20 +244,24 @@ function visitorDetails(events, limit = 100) {
     let home = v._homes.get(e.imovel_id);
     if (!home) {
         home = {
-        imovel_id: e.imovel_id, ultimoAcesso: e.created_at, tempoSeg: 0, rolagem: 0, reacao: null,
+        imovel_id: e.imovel_id, primeiroAcesso: e.created_at, ultimoAcesso: e.created_at,
+        acessos: 0, tempoSeg: 0, rolagem: 0, galeria: 0, slider: 0, reacao: null,
         fotos: 0, fotosDistintas: 0, fotoTotal: 0, secoes: [],
         cliques: Object.fromEntries(CLICK_TYPES.map(type => [type, 0])),
-        _sessions: new Set()
+        _sessions: new Set(), eventos: []
       };
       v._homes.set(e.imovel_id, home);
     }
     home.ultimoAcesso = e.created_at;
-    if (e.event_type === 'pageview') home._sessions.add(e.session_id);
+    if (e.event_type === 'pageview') {
+      home._sessions.add(e.session_id);
+      home.acessos += 1;
+    }
     v.rolagem = Math.max(v.rolagem, Number(e.scroll_pct) || 0);
-    if (e.event_type === 'gallery_open') v.galeria += 1;
+    if (e.event_type === 'gallery_open') { v.galeria += 1; home.galeria += 1; }
     /* Slider abre pelo contador, tocando na capa/foto ou pela grade;
      * contador e slider_open contam como abertura do slider. */
-    if (e.event_type === 'slider_open' || e.event_type === 'counter_click') v.slider += 1;
+    if (e.event_type === 'slider_open' || e.event_type === 'counter_click') { v.slider += 1; home.slider += 1; }
     if (e.event_type === 'like_click' || e.event_type === 'dislike_click' || e.event_type === 'reaction_remove') {
       const reacao = e.event_type === 'like_click' ? 'like' : e.event_type === 'dislike_click' ? 'dislike' : null;
       v.reacao = reacao;
@@ -279,7 +284,7 @@ function visitorDetails(events, limit = 100) {
       if (!entry) {
         entry = { t: e.created_at, tipo: 'engagement', imovel_id: e.imovel_id, duracao: 0, rolagem: 0, fotosDistintas: 0, foto: 0 };
         v._engagement.set(key, entry);
-        v.eventos.push(entry);
+        home.eventos.push(entry);
       }
       entry.t = e.created_at;
       entry.duracao = Math.max(entry.duracao, Number(e.duration_seconds) || 0);
@@ -287,7 +292,7 @@ function visitorDetails(events, limit = 100) {
       entry.fotosDistintas = Math.max(entry.fotosDistintas, Number(e.photos_viewed) || 0);
       entry.foto = Math.max(entry.foto, Number(e.max_photo_index) || 0);
     } else if (e.event_type === 'pageview' || e.event_type === 'identify' || CLICK_TYPES.includes(e.event_type)) {
-      v.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id, ambiente: e.ambiente || null, foto: Number(e.max_photo_index) || 0, fotoTotal: Number(e.photo_total) || 0 });
+      home.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id, ambiente: e.ambiente || null, foto: Number(e.max_photo_index) || 0, fotoTotal: Number(e.photo_total) || 0 });
     }
   }
   /* Código sequencial #1, #2, #3... pela ordem do primeiro acesso
@@ -315,14 +320,19 @@ function visitorDetails(events, limit = 100) {
         rolagem: v.rolagem, galeria: v.galeria, slider: v.slider, reacao: v.reacao, tempoTotalSeg,
         primeiroAcesso: v.primeiroAcesso, ultimoAcesso: v.ultimoAcesso,
         origem: v.origem, aparelho: v.aparelho, navegador: v.navegador, sistema: v.sistema,
+        /* Um card por imóvel visitado; dentro dele, só o log daquela
+         * pessoa naquele imóvel, na ordem em que aconteceu. O teto é
+         * por imóvel, para um imóvel não empurrar o log do outro. */
         imoveis: [...v._homes.values()]
           .sort((a, b) => new Date(b.ultimoAcesso) - new Date(a.ultimoAcesso))
-          .map(({ _sessions, ...home }) => ({ ...home, tempoSeg: tempoPorImovel.get(home.imovel_id) || 0, visitas: _sessions.size })),
-        /* Linha do tempo na ordem em que aconteceu (antigo -> novo);
-         * se passar do teto, ficam as atividades mais recentes. */
-        eventos: [...v.eventos]
-          .sort((a, b) => new Date(a.t) - new Date(b.t))
-          .slice(-160)
+          .map(({ _sessions, eventos, ...home }) => ({
+            ...home,
+            tempoSeg: tempoPorImovel.get(home.imovel_id) || 0,
+            visitas: _sessions.size,
+            eventos: [...eventos]
+              .sort((a, b) => new Date(a.t) - new Date(b.t))
+              .slice(-160)
+          }))
       };
     });
 }
