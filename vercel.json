@@ -7,6 +7,22 @@
     {
       "source": "/imovel/:id",
       "destination": "/api/preview?id=:id"
+    },
+    {
+      "source": "/api/import-image",
+      "destination": "/api/import-url?__route=image"
+    },
+    {
+      "source": "/api/team-users",
+      "destination": "/api/owner-profile?__route=team-users"
+    },
+    {
+      "source": "/api/whatsapp-autoresponder-control",
+      "destination": "/api/whatsapp-autoresponder?__route=control"
+    },
+    {
+      "source": "/api/whatsapp-control",
+      "destination": "/api/webhook-whatsapp?__route=control"
     }
   ]
 }

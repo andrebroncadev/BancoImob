@@ -1,6 +1,30 @@
+/* ==========================================================================
+ * api/whatsapp-autoresponder.js — BOT AutoResponder (2 em 1 arquivo)
+ *
+ * Mapa de rotas (URLs externas inalteradas):
+ *   POST /api/whatsapp-autoresponder          -> seção "autoresponder"
+ *       (rota nativa; é a URL configurada no app AutoResponder no celular
+ *        do Andre — NÃO mudar, senão o bot quebra até reconfigurar o app)
+ *   GET/POST /api/whatsapp-autoresponder-control -> seção "control"
+ *       (rewrite em vercel.json para
+ *        /api/whatsapp-autoresponder?__route=control)
+ *
+ * Consolidação de 2026-12-13 para liberar vagas no limite de 12 funções
+ * serverless do plano Hobby da Vercel, sem mudar comportamento. Cada seção
+ * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
+ * Para mexer num endpoint, edite só a seção dele.
+ * ========================================================================== */
 import { timingSafeEqual } from 'node:crypto';
 
 export const config = { maxDuration: 60 };
+
+/* ==========================================================================
+ * SEÇÃO: autoresponder — webhook do app no celular (bot vivo)
+ * Rota: POST /api/whatsapp-autoresponder
+ * Código original preservado abaixo, isolado nesta seção.
+ * ========================================================================== */
+const handleAutoresponder = (() => {
+
 
 const clean = (value, limit = 4000) => String(value == null ? '' : value).replace(/\u0000/g, '').trim().slice(0, limit);
 const digits = value => String(value == null ? '' : value).replace(/\D/g, '');
@@ -94,21 +118,21 @@ function parseJson(raw) {
 // ---------------------------------------------------------------------------
 
 // Só dígitos. Ex.: '5511998887766@c.us' -> '5511998887766'.
-export function normalizePhoneDigits(value) {
+function normalizePhoneDigits(value) {
   return digits(value);
 }
 
 // Chave canônica de identidade do lead: últimos 11 dígitos quando houver 11+
 // dígitos. O JID traz 55+DDD+número (13 dígitos) e o cadastro manual pode ter
 // só DDD+número (11 dígitos); os últimos 11 casam os dois.
-export function canonicalPhoneKey(value) {
+function canonicalPhoneKey(value) {
   const d = digits(value);
   if (!d) return '';
   return d.length >= 11 ? d.slice(-11) : d;
 }
 
 // Telefone com DDI para gravar em bancolead_leads.phone. Ex.: '+5511998887766'.
-export function formatPhoneWithDdi(value) {
+function formatPhoneWithDdi(value) {
   const d = digits(value);
   if (!d) return '';
   if (d.length >= 12 && d.startsWith('55')) return '+' + d;
@@ -116,7 +140,7 @@ export function formatPhoneWithDdi(value) {
 }
 
 // Nome placeholder de telefone, nunca nome de pessoa: 'WhatsApp +5511...'.
-export function isPlaceholderLeadName(name, phoneValue) {
+function isPlaceholderLeadName(name, phoneValue) {
   const n = String(name || '').trim();
   if (!n) return false;
   if (/^whatsapp\s+\+?[\d\s().-]+$/i.test(n)) return true;
@@ -144,7 +168,7 @@ function qualificationBool(value) {
 
 // Normaliza a "qualificacao" do Gemini: só campos conhecidos, ausentes = null.
 // Nunca inventa: qualquer valor fora do formato esperado vira null.
-export function sanitizeQualification(raw) {
+function sanitizeQualification(raw) {
   const q = raw && typeof raw === 'object' ? raw : {};
   const comodidades = q.comodidades && typeof q.comodidades === 'object' ? q.comodidades : {};
   const cleanedComodidades = {};
@@ -176,7 +200,7 @@ export function sanitizeQualification(raw) {
 // Decisão de orçamento: 'total'/'pacote' é valor do período e vira
 // orcamento_max; 'diaria' NUNCA vira orcamento_max (valor por noite não é
 // teto do período) e fica só registrado em regras.
-export function decideBudget(qualification) {
+function decideBudget(qualification) {
   const q = sanitizeQualification(qualification);
   if (q.orcamento_valor == null) return { orcamento_max: null };
   if (q.orcamento_tipo === 'total' || q.orcamento_tipo === 'pacote') {
@@ -189,7 +213,7 @@ export function decideBudget(qualification) {
 // Regra central: campo não informado NÃO apaga o que já existe.
 // localizacoes = união sem duplicar; comodidades = merge (só true soma);
 // observacoes = acrescenta sem apagar a anterior (máx. ~1000 caracteres).
-export function mergeSearchProfile(existing, qualification) {
+function mergeSearchProfile(existing, qualification) {
   const q = sanitizeQualification(qualification);
   const prev = existing && typeof existing === 'object' ? existing : {};
   const patch = {};
@@ -228,7 +252,7 @@ export function mergeSearchProfile(existing, qualification) {
 
 // Regras (jsonb) do perfil: rastreabilidade da origem WhatsApp + dados que
 // não têm coluna própria (ou que não podem virar teto de orçamento).
-export function buildBancoLeadRegras({ qualification, conversationKey, phoneDigits, nowIso, lastMessages }) {
+function buildBancoLeadRegras({ qualification, conversationKey, phoneDigits, nowIso, lastMessages }) {
   const q = sanitizeQualification(qualification);
   return {
     origem: 'whatsapp',
@@ -265,7 +289,7 @@ async function resolveBancoLeadWorkspaceId(cfg) {
 
 // Sincroniza a conversa qualificada com o BancoLead (mesmo projeto Supabase).
 // Best-effort: qualquer erro é logado e retorna null; nunca lança.
-export async function syncToBancoLead(cfg, { phoneDigits, senderName, conversationKey, qualification, history }) {
+async function syncToBancoLead(cfg, { phoneDigits, senderName, conversationKey, qualification, history }) {
   try {
     const key = canonicalPhoneKey(phoneDigits);
     if (!key) {
@@ -442,7 +466,7 @@ function promptFor(history, catalog, message) {
   ].join('\n\n');
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   if (req.method !== 'POST') {
@@ -582,4 +606,133 @@ export default async function handler(req, res) {
       replies: [{ message: 'Recebi sua mensagem! Vou conferir as informações e já retorno.' }]
     });
   }
+}
+
+return handler;
+})();
+
+/* ==========================================================================
+ * SEÇÃO: control — pausar/retomar o bot por lead
+ * Rota: GET/POST /api/whatsapp-autoresponder-control (rewrite)
+ * Código original preservado abaixo, isolado nesta seção.
+ * ========================================================================== */
+const handleAutoresponderControl = (() => {
+const ADMIN_EMAIL = 'andrebronca60@gmail.com';
+const ALLOWED_ORIGINS = new Set([
+  'https://bancoimob-bronca.vercel.app',
+  'https://bancoimob-git-main-bronca.vercel.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173'
+]);
+
+function send(res, status, payload) {
+  return res.status(status).json(payload);
+}
+
+function config() {
+  const url = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+  const publicKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '';
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!url || !publicKey || !secret) throw new Error('Missing server configuration.');
+  return { url, publicKey, secret };
+}
+
+async function verifyUser(cfg, authorization) {
+  if (!/^Bearer\s+\S+/i.test(String(authorization || ''))) return null;
+  const response = await fetch(cfg.url + '/auth/v1/user', {
+    headers: { apikey: cfg.publicKey, Authorization: authorization },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) return null;
+  return response.json();
+}
+
+async function db(cfg, path, method = 'GET', body, prefer) {
+  const response = await fetch(cfg.url + '/rest/v1/' + path, {
+    method,
+    headers: {
+      apikey: cfg.secret,
+      Authorization: 'Bearer ' + cfg.secret,
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {})
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const raw = await response.text();
+  let data = null;
+  try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+  if (!response.ok) throw new Error('Database request failed (' + response.status + ').');
+  return data;
+}
+
+async function handler(req, res) {
+  const origin = req.headers.origin || '';
+  if (ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'Method not allowed.' });
+
+  try {
+    const cfg = config();
+    const user = await verifyUser(cfg, req.headers.authorization);
+    if (!user || !user.id) return send(res, 401, { error: 'Entre novamente no BancoImob.' });
+    if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) {
+      return send(res, 403, { error: 'Apenas o administrador pode controlar o agente.' });
+    }
+
+    const action = String(req.query && req.query.action || req.body && req.body.action || '');
+    if (req.method === 'GET' && action === 'list') {
+      const rows = await db(
+        cfg,
+        'whatsapp_bot_conversations?select=id,chat_id,sender_name,sender_id,bot_paused,last_message_at,updated_at&order=updated_at.desc&limit=100'
+      );
+      return send(res, 200, { conversations: rows || [] });
+    }
+
+    if (req.method === 'POST' && action === 'set') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const id = String(body.conversation_id || '');
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+        return send(res, 400, { error: 'Conversa inválida.' });
+      }
+      if (typeof body.bot_paused !== 'boolean') {
+        return send(res, 400, { error: 'Informe bot_paused como true ou false.' });
+      }
+      const rows = await db(
+        cfg,
+        'whatsapp_bot_conversations?id=eq.' + encodeURIComponent(id),
+        'PATCH',
+        { bot_paused: body.bot_paused, updated_at: new Date().toISOString() },
+        'return=representation'
+      );
+      const conversation = Array.isArray(rows) ? rows[0] : rows;
+      if (!conversation) return send(res, 404, { error: 'Conversa não encontrada.' });
+      return send(res, 200, { conversation });
+    }
+
+    return send(res, 400, { error: 'Ação inválida.' });
+  } catch (error) {
+    console.error('[BancoImob AutoResponder control]', error && error.message ? error.message : 'Unknown error');
+    return send(res, 500, { error: 'Não foi possível controlar o agente agora.' });
+  }
+}
+
+return handler;
+})();
+
+/* ==========================================================================
+ * ROTEADOR — decide a seção pelo parâmetro interno __route (só o rewrite
+ * de vercel.json manda esse parâmetro; o app no celular não muda nada).
+ * ========================================================================== */
+export default async function handler(req, res) {
+  const route = String(req.query?.__route || '');
+  if (req.query) delete req.query.__route;
+  if (route === 'control') return handleAutoresponderControl(req, res);
+  return handleAutoresponder(req, res);
 }

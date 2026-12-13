@@ -1,7 +1,30 @@
+/* ==========================================================================
+ * api/owner-profile.js — endpoints de ADMINISTRAÇÃO (2 em 1 arquivo)
+ *
+ * Mapa de rotas (URLs externas inalteradas):
+ *   GET/POST /api/owner-profile  -> seção "owner-profile" (rota nativa;
+ *                                   inclui ?action=list, ?action=save e
+ *                                   ?action=analytics do controle de acesso)
+ *   GET/POST /api/team-users     -> seção "team-users" (rewrite em
+ *                                   vercel.json para
+ *                                   /api/owner-profile?__route=team-users)
+ *
+ * Consolidação de 2026-12-13 para liberar vagas no limite de 12 funções
+ * serverless do plano Hobby da Vercel, sem mudar comportamento. Cada seção
+ * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
+ * Para mexer num endpoint, edite só a seção dele.
+ * ========================================================================== */
+import { createHash } from 'node:crypto';
+
+/* ==========================================================================
+ * SEÇÃO: owner-profile — proprietários + analytics
+ * Rota: GET/POST /api/owner-profile
+ * Código original preservado abaixo, isolado nesta seção.
+ * ========================================================================== */
+const handleOwnerProfile = (() => {
 /* API de perfis contratuais de proprietários: leitura e gravação de mare_owner_profiles.
  * A tabela só permite service_role (RLS) — o front nunca a toca direto; tudo passa por aqui,
  * com a sessão do Supabase conferida e o acesso restrito ao administrador do BancoImob. */
-import { createHash } from 'node:crypto';
 
 const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
@@ -201,7 +224,7 @@ async function handleAnalytics(cfg, res) {
       }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
@@ -259,4 +282,101 @@ export default async function handler(req, res) {
     console.error('[BancoImob owner profile]', stage, error?.message || error);
     return respond(res, 500, { error: 'Falha ao ' + stage + '. ' + (error.message || 'Erro interno ao processar os dados do proprietário.'), stage });
   }
+}
+
+return handler;
+})();
+
+/* ==========================================================================
+ * SEÇÃO: team-users — usuários da equipe
+ * Rota: GET/POST /api/team-users (rewrite)
+ * Código original preservado abaixo, isolado nesta seção.
+ * ========================================================================== */
+const handleTeamUsers = (() => {
+const clean = (value, max = 200) => String(value ?? '').trim().slice(0, max);
+
+async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Método não permitido.' });
+
+  const url = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').replace(/\/$/, '');
+  const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '';
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!url || !publishableKey) return res.status(503).json({ error: 'Supabase não está configurado.' });
+  if (!token) return res.status(401).json({ error: 'Entre novamente.' });
+
+  try {
+    const verified = await fetch(url + '/auth/v1/user', {
+      headers: { apikey: publishableKey, Authorization: 'Bearer ' + token }
+    });
+    if (!verified.ok) return res.status(401).json({ error: 'Sessão inválida ou expirada.' });
+    const currentUser = await verified.json();
+    if (String(currentUser.email || '').toLowerCase() !== 'andrebronca60@gmail.com') {
+      return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
+    }
+    if (!serviceKey) return res.status(503).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY na Vercel para habilitar o gerenciamento de usuários.' });
+
+    const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
+    if (req.method === 'GET') {
+      const response = await fetch(url + '/auth/v1/admin/users?page=1&per_page=100', { headers: adminHeaders });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar os usuários.' });
+      const users = (result.users || []).map(user => ({
+        id: user.id,
+        email: user.email,
+        name: clean(user.user_metadata?.full_name || user.user_metadata?.name || ''),
+        created_at: user.created_at,
+        last_sign_in_at: user.last_sign_in_at,
+        role: String(user.email || '').toLowerCase() === 'andrebronca60@gmail.com' ? 'Administrador' : 'Consulta'
+      }));
+      return res.status(200).json({ users });
+    }
+
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    const name = clean(body.name, 100);
+    const email = clean(body.email, 254).toLowerCase();
+    const password = String(body.password || '');
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Informe nome e e-mail válidos.' });
+    if (email === 'andrebronca60@gmail.com') return res.status(400).json({ error: 'Este e-mail já é reservado ao administrador.' });
+    if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'A senha inicial deve ter entre 10 e 128 caracteres.' });
+
+    const response = await fetch(url + '/auth/v1/admin/users', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { full_name: name },
+        app_metadata: { bancoimob_role: 'viewer' }
+      })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = String(result.msg || result.message || result.error_description || '');
+      return res.status(response.status === 422 ? 409 : 400).json({
+        error: /already|registered|exists/i.test(message) ? 'Este e-mail já possui uma conta.' : 'Não foi possível criar a conta. Confira os dados e tente novamente.'
+      });
+    }
+    return res.status(201).json({ user: { id: result.id, email: result.email, name, role: 'Consulta' } });
+  } catch (error) {
+    console.error('[BancoImob team users]', error?.message || error);
+    return res.status(502).json({ error: 'Falha ao acessar o serviço de autenticação.' });
+  }
+}
+
+return handler;
+})();
+
+/* ==========================================================================
+ * ROTEADOR — decide a seção pelo parâmetro interno __route (só o rewrite
+ * de vercel.json manda esse parâmetro; quem chama de fora não muda nada).
+ * ========================================================================== */
+export default async function handler(req, res) {
+  const route = String(req.query?.__route || '');
+  if (req.query) delete req.query.__route;
+  if (route === 'team-users') return handleTeamUsers(req, res);
+  return handleOwnerProfile(req, res);
 }
