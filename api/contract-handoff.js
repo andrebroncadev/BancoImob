@@ -16,6 +16,22 @@ function respond(res, status, payload) {
 function ownerKey(name) {
   return createHash('sha256').update(String(name || '').trim().toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ')).digest('hex');
 }
+/* Resolve nomes abreviados do anúncio apenas quando identificam um único
+ * perfil. Ex.: "Ana" -> "Ana Paula ..."; nomes ambíguos não são associados. */
+function normalizeOwnerName(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
+}
+async function resolveOwnerProfile(cfg, propertyOwnerName) {
+  const input = normalizeOwnerName(propertyOwnerName);
+  if (!input) return null;
+  const profiles = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name');
+  const matches = (profiles || []).filter(profile => {
+    const candidate = normalizeOwnerName(profile.owner_name);
+    return candidate === input || candidate.startsWith(input + ' ');
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
 function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
 }
@@ -216,18 +232,23 @@ export default async function handler(req, res) {
       const imovelId = String(req.body?.imovelId || '');
       if (!/^[0-9a-f-]{36}$/i.test(imovelId)) return respond(res, 400, { error: 'Imóvel inválido.' });
       stage = 'loading property from BancoImob';
-      const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,proprietario,capacidade,detalhes&id=eq.' + encodeURIComponent(imovelId) + '&limit=1');
+      const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,cidade,uf,proprietario,capacidade,detalhes&id=eq.' + encodeURIComponent(imovelId) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'Imóvel não encontrado.' });
       const name = String(home.proprietario || '').trim();
       if (!name) return respond(res, 422, { error: 'Cadastre o nome do proprietário no imóvel antes de gerar o contrato.' });
+      /* O anúncio pode guardar só o primeiro nome/apelido. Usa o perfil
+       * completo apenas quando a correspondência é única; senão mantém o
+       * comportamento anterior e não arrisca preencher dados de outra pessoa. */
+      const matchedOwner = await resolveOwnerProfile(cfg, name);
       const token = randomBytes(32).toString('hex');
-      const key = ownerKey(name);
+      const key = matchedOwner?.owner_key || ownerKey(name);
+      const resolvedName = matchedOwner?.owner_name || name;
       const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
       stage = 'creating temporary contract handoff';
       await dbRequest(cfg, 'mare_contract_handoffs', 'POST', {
         token_hash: tokenHash(token), user_id: user.id, imovel_id: home.id,
-        owner_key: key, owner_name: name, expires_at: expiresAt
+        owner_key: key, owner_name: resolvedName, expires_at: expiresAt
       }, 'return=minimal');
       return respond(res, 200, { token, expiresAt });
     }
@@ -238,14 +259,22 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET' && action === 'load') {
       stage = 'loading property reference for Contract Generator';
-      const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,capacidade,detalhes,proprietario&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1');
+      const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,cidade,uf,capacidade,detalhes,proprietario&id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'O imóvel não está mais disponível no catálogo.' });
-      /* Dados contratuais do proprietário e endereço contratual do imóvel, quando já cadastrados no BancoImob. */
+      /* Dados contratuais do proprietário e endereço do imóvel, quando já cadastrados. */
       const [profiles, propertyDetailsRows] = await Promise.all([
         dbRequest(cfg, 'mare_owner_profiles?select=details&owner_key=eq.' + encodeURIComponent(handoff.owner_key) + '&limit=1'),
         dbRequest(cfg, 'mare_contract_property_details?select=*&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) + '&limit=1')
       ]);
+      /* Cidade e UF são aproveitadas do cadastro do imóvel como fallback.
+       * Logradouro, número e CEP só vêm do endereço contratual informado. */
+      const savedPropertyDetails = propertyDetailsRows?.[0] || {};
+      const propertyDetails = {
+        ...savedPropertyDetails,
+        cidade: savedPropertyDetails.cidade || home.cidade || '',
+        uf: savedPropertyDetails.uf || home.uf || ''
+      };
       /* Dados bancários da imobiliária (registro único). A tabela pode ainda
        * não existir no banco — nesse caso só não pré-preenche, sem quebrar o load. */
       let agencyProfile = null;
@@ -256,9 +285,9 @@ export default async function handler(req, res) {
       return respond(res, 200, {
         source: 'BancoImob',
         property: { id: home.id, title: home.titulo || '', bairro: home.bairro || '', capacity: home.capacidade || '', details: home.detalhes || {} },
-        ownerName: home.proprietario || handoff.owner_name || '',
+        ownerName: handoff.owner_name || home.proprietario || '',
         ownerProfile: profiles?.[0]?.details || null,
-        propertyDetails: propertyDetailsRows?.[0] || null,
+        propertyDetails,
         agencyProfile
       });
     }
