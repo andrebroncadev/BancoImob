@@ -13,7 +13,16 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
 }[char]));
 const isVideo = item => /^video(?::|$)/i.test(String(item?.legenda || '')) ||
-  /(?:youtube\.com|youtu\.be|vimeo\.com)/i.test(String(item?.url || ''));
+  /(?:youtube\.com|youtu\.be|vimeo\.com)/i.test(String(item?.url || '')) ||
+  /\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(String(item?.url || ''));
+// Capa (poster) do vídeo: legenda "VIDEO:<url do poster>"; YouTube tem
+// miniatura pública derivável. Vídeo antigo sem poster usa o 1º frame.
+const posterUrl = item => {
+  const match = String(item?.legenda || '').match(/^video:(https?:\/\/\S+)$/i);
+  if (match) return match[1];
+  const yt = String(item?.url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^/?&]+)/);
+  return yt ? 'https://img.youtube.com/vi/' + yt[1] + '/hqdefault.jpg' : '';
+};
 const videoUrl = raw => {
   try {
     const url = new URL(raw);
@@ -110,6 +119,8 @@ async function render() {
   const images = photos.filter(item => !isVideo(item));
   const videos = photos.filter(isVideo);
   const cover = images.find(item => item.capa) || images[0] || null;
+  const heroVideo = !cover ? (videos[0] || null) : null;
+  const coverImageUrl = cover?.url || (heroVideo ? posterUrl(heroVideo) : '');
   const ordered = cover ? [cover, ...images.filter(item => item !== cover)] : images;
   const title = String(home.nome_anuncio || home.titulo || 'Imóvel para temporada').trim();
   const description = String(home.descricao || 'Descrição não cadastrada.');
@@ -148,18 +159,18 @@ async function render() {
   setMeta('og:type', 'website', true);
   setMeta('og:title', title, true);
   setMeta('og:description', description.slice(0, 250), true);
-  setMeta('og:image', cover?.url || '', true);
+  setMeta('og:image', coverImageUrl, true);
   setMeta('og:locale', 'pt_BR', true);
   setMeta('twitter:card', 'summary_large_image');
   setMeta('twitter:title', title);
   setMeta('twitter:description', description.slice(0, 200));
-  setMeta('twitter:image', cover?.url || '');
+  setMeta('twitter:image', coverImageUrl);
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'Accommodation',
     name: title,
     description,
-    image: imageUrls,
+    image: imageUrls.length ? imageUrls : (coverImageUrl ? [coverImageUrl] : []),
     address: { '@type': 'PostalAddress', addressLocality: neighborhood, addressRegion: 'SP', addressCountry: 'BR' },
     numberOfBedrooms: Number(home.dormitorios || 0)
   };
@@ -176,7 +187,11 @@ async function render() {
   ].filter(Boolean);
   const hero = cover
     ? '<img class="hero-photo" src="' + esc(cover.url) + '" alt="Foto de capa de ' + esc(title) + '" fetchpriority="high" decoding="async">'
-    : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
+    : heroVideo
+      ? (videoUrl(heroVideo.url)
+        ? '<iframe class="hero-video" src="' + esc(videoUrl(heroVideo.url)) + '" title="Vídeo do imóvel" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
+        : '<video class="hero-video" src="' + esc(heroVideo.url) + '"' + (posterUrl(heroVideo) ? ' poster="' + esc(posterUrl(heroVideo)) + '"' : '') + ' controls playsinline preload="metadata"></video>')
+      : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
   const rest = ordered.slice(1);
   // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
   // dentro de `ordered` (a capa é 0), não dentro de `rest`.
@@ -192,7 +207,7 @@ async function render() {
       const embed = videoUrl(item.url);
       return '<figure>' + (embed
         ? '<iframe src="' + esc(embed) + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
-        : '<video src="' + esc(item.url) + '" controls preload="metadata"></video>') +
+        : '<video src="' + esc(item.url) + '"' + (posterUrl(item) ? ' poster="' + esc(posterUrl(item)) + '"' : '') + ' controls playsinline preload="metadata"></video>') +
         '<figcaption>Vídeo ' + (index + 1) + '</figcaption></figure>';
     }).join('') + '</div></section>'
     : '';
@@ -212,7 +227,7 @@ async function render() {
     '<footer class="footer"><div class="footer-top"><span class="footer-brand">BancoImob</span><small>Material de consulta comercial · Disponibilidade sujeita à confirmação</small></div></footer>' +
     '</div>';
   lightboxWire();
-  document.querySelector('#hero')?.addEventListener('click', () => lightboxShow(0));
+  if (ordered.length) document.querySelector('#hero')?.addEventListener('click', () => lightboxShow(0));
   document.querySelector('#photo-count')?.addEventListener('click', event => { event.stopPropagation(); lightboxShow(0); });
   // Grade "Galeria": 3 fotos por linha com todas as fotos; tocar numa foto
   // abre só ela no mesmo lightbox. Fechar volta à posição de rolagem.

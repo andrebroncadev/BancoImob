@@ -775,3 +775,18 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .cal-alpha-rail.is-collapsed[data-alpha-rail="homes"]{top:auto;bottom:230px;transform:none;max-height:48px}
 @media(max-width:600px){.cal-alpha-rail[data-alpha-rail="homes"]{top:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));width:38px}.cal-alpha-rail[data-alpha-rail="homes"] .cal-alpha-letters button{min-height:14px;font-size:10px}}
 .cal-alpha-rail:not(.is-collapsed) .cal-alpha-letters button{min-height:0}
+
+/* Vídeo no anúncio: capa (poster) do vídeo e selo de play */
+.video-cover{position:relative;overflow:hidden}
+.video-cover.has-poster{background:#101820}
+.video-cover.has-poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.video-cover .video-play{position:relative;z-index:1;box-shadow:0 4px 16px rgba(8,19,34,.45)}
+.card-video-badge{position:absolute;left:10px;bottom:10px;z-index:2;background:#172536d9;color:#fff;padding:5px 9px;border-radius:999px;font-size:11px;font-weight:700}
+.review-video-thumb{position:relative;flex:0 0 min(76%,620px);width:min(76%,620px);scroll-snap-align:center}
+.review-video-thumb img{width:100%;height:300px;object-fit:cover;border-radius:12px;display:block;background:#d9d9d9}
+.review-video-thumb .video-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:rgba(23,52,91,.88);color:#fff;font-size:21px;padding-left:4px;box-shadow:0 6px 20px rgba(8,19,34,.4)}
+@media(max-width:650px){.review-video-thumb{flex-basis:84%;width:84%}.review-video-thumb img{height:225px}}
+.public-hero-video video,.public-hero-video iframe{display:block;width:100%;height:clamp(280px,48vw,560px);object-fit:cover;border:0;background:#101820}
+.public-gallery figure.public-video{margin:0}
+.public-gallery .public-video video,.public-gallery .public-video iframe{display:block;width:100%;height:210px;object-fit:cover;border:0;background:#101820}
+@media(max-width:650px){.public-hero-video video,.public-hero-video iframe{height:260px}.public-gallery .public-video video,.public-gallery .public-video iframe{height:145px}}

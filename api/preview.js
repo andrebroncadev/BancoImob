@@ -12,6 +12,38 @@ function isPublicImage(photo) {
   } catch { return false; }
 }
 
+// Vídeo no anúncio: legenda "VIDEO" ou "VIDEO:<url do poster (capa)>".
+// Sem fotos, a capa do vídeo vira a capa do anúncio (hero e og:image).
+function videoPosterUrl(photo) {
+  const match = String(photo?.legenda || '').match(/^video:(https?:\/\/\S+)$/i);
+  if (match) return match[1];
+  const yt = String(photo?.url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^/?&]+)/);
+  return yt ? 'https://img.youtube.com/vi/' + yt[1] + '/hqdefault.jpg' : '';
+}
+
+function videoEmbedUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (!['https:', 'http:'].includes(u.protocol)) return '';
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    if (host === 'youtu.be') { const id = u.pathname.split('/').filter(Boolean)[0]; return id ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) : ''; }
+    if (['youtube.com', 'm.youtube.com', 'youtube-nocookie.com'].includes(host)) {
+      const id = u.searchParams.get('v') || u.pathname.match(/\/(?:embed|shorts)\/([^/?]+)/)?.[1];
+      return id ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) : '';
+    }
+    if (['vimeo.com', 'player.vimeo.com'].includes(host)) {
+      const id = u.pathname.match(/\/(?:video\/)?(\d+)/)?.[1];
+      return id ? 'https://player.vimeo.com/video/' + id : '';
+    }
+    return /\.(mp4|webm|mov|m4v)$/i.test(u.pathname) ? u.href : '';
+  } catch { return ''; }
+}
+
+function isPublicVideo(photo) {
+  if (!photo?.url) return false;
+  return /^video(?::|$)/i.test(String(photo.legenda || '')) || Boolean(videoEmbedUrl(photo.url));
+}
+
 function isSupabaseStorageImage(photo) {
   try {
     const imageUrl = new URL(photo?.url || '');
@@ -37,17 +69,50 @@ async function getListing(id) {
   return Array.isArray(payload) ? (payload[0] || null) : payload;
 }
 
+// A RPC é a fonte principal; a leitura direta das mídias (chave pública,
+// mesma do anúncio) complementa caso a RPC filtre vídeos. União por URL.
+async function getFotos(id) {
+  const base = String(process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
+  if (!base || !key) return [];
+  try {
+    const response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', {
+      headers: { apikey: key, Authorization: 'Bearer ' + key }
+    });
+    if (!response.ok) return [];
+    const rows = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  } catch { return []; }
+}
+
+function mergeFotos(listing, extraFotos) {
+  if (!listing || !extraFotos.length) return listing;
+  const seen = new Set((Array.isArray(listing.fotos) ? listing.fotos : []).map(f => String(f?.url || '')));
+  const merged = [...(Array.isArray(listing.fotos) ? listing.fotos : [])];
+  for (const foto of extraFotos) {
+    if (foto?.url && !seen.has(String(foto.url))) { merged.push(foto); seen.add(String(foto.url)); }
+  }
+  return { ...listing, fotos: merged };
+}
+
 // Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
 function pageHtml({ id, listing, canonical, version }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
-  const photos = (Array.isArray(listing?.fotos) ? listing.fotos : [])
-    .filter(isPublicImage)
-    .sort((a, b) => Number(a.ordem ?? 999999) - Number(b.ordem ?? 999999));
+  const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
+  const byOrdem = (a, b) => Number(a.ordem ?? 999999) - Number(b.ordem ?? 999999);
+  const photos = allFotos.filter(isPublicImage).sort(byOrdem);
+  const videos = allFotos.filter(isPublicVideo).sort(byOrdem);
   const cover = photos.find(photo => photo.capa) || photos[0] || null;
-  const ordered = cover ? [cover, ...photos.filter(photo => photo.url !== cover.url)] : photos;
+  const toItem = (foto, type) => type === 'video'
+    ? { type, url: foto.url, poster: videoPosterUrl(foto), embed: videoEmbedUrl(foto.url), ordem: foto.ordem }
+    : { type, url: foto.url, ordem: foto.ordem };
+  const ordered = cover
+    ? [toItem(cover, 'image'), ...[...photos.filter(photo => photo.url !== cover.url).map(f => toItem(f, 'image')), ...videos.map(f => toItem(f, 'video'))].sort(byOrdem)]
+    : videos.map(f => toItem(f, 'video'));
+  const heroItem = ordered[0] || null;
   const rest = ordered.slice(1);
   const location = [listing?.bairro, listing?.cidade].filter(Boolean).join(' · ');
   const d = (listing?.detalhes && typeof listing.detalhes === 'object') ? listing.detalhes : {};
@@ -84,10 +149,11 @@ function pageHtml({ id, listing, canonical, version }) {
     facts.join(' · ')
   ].filter(Boolean).join(' — ') || 'Veja fotos e detalhes deste imóvel para temporada no BancoImob.';
 
-  const optimizedSocialImage = Boolean(cover && isSupabaseStorageImage(cover));
-  const socialImage = !cover ? '' : optimizedSocialImage
+  const socialCoverUrl = cover?.url || videos.map(videoPosterUrl).find(Boolean) || '';
+  const optimizedSocialImage = Boolean(socialCoverUrl && isSupabaseStorageImage({ url: socialCoverUrl }));
+  const socialImage = !socialCoverUrl ? '' : optimizedSocialImage
     ? origin + '/api/og-image?id=' + encodeURIComponent(id) + (version ? '&v=' + encodeURIComponent(version) : '')
-    : cover.url;
+    : socialCoverUrl;
   const imageTags = socialImage ? `
 <meta property="og:image" content="${escapeHtml(socialImage)}">
 <meta property="og:image:url" content="${escapeHtml(socialImage)}">
@@ -96,17 +162,30 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
 <meta property="og:image:alt" content="${escapeHtml(name)}">
 <meta name="twitter:image" content="${escapeHtml(socialImage)}">` : '';
 
-  const hero = cover
-    ? '<img class="hero-image" src="' + escapeHtml(cover.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async">'
-    : '<div class="hero-placeholder">Fotos em breve</div>';
+  const playBadge = '<span class="play-badge" aria-hidden="true">▶</span>';
+  const hero = !heroItem
+    ? '<div class="hero-placeholder">Fotos em breve</div>'
+    : heroItem.type === 'image'
+      ? '<img class="hero-image" src="' + escapeHtml(heroItem.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async">'
+      : heroItem.poster
+        ? '<img class="hero-image" src="' + escapeHtml(heroItem.poster) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async"><span class="hero-play" aria-hidden="true">▶</span>'
+        : heroItem.embed && !/\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(heroItem.embed)
+          ? '<div class="hero-placeholder">Vídeo do imóvel</div><span class="hero-play" aria-hidden="true">▶</span>'
+          : '<video class="hero-image" src="' + escapeHtml(heroItem.url) + '" preload="metadata" muted playsinline></video><span class="hero-play" aria-hidden="true">▶</span>';
   // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
-  // dentro de `ordered` (a capa é 0), não dentro de `rest`.
-  const figureHtml = (photo, index) =>
-    '<figure data-lb="' + index + '"><img src="' + escapeHtml(photo.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
+  // dentro de `ordered` (a capa é 0), não dentro de `rest`. Vídeo entra
+  // como miniatura (poster) com play; o arquivo só carrega no lightbox.
+  const figureHtml = (item, index) => item.type === 'video'
+    ? '<figure class="video-figure" data-lb="' + index + '">' +
+      (item.poster
+        ? '<img src="' + escapeHtml(item.poster) + '" alt="Vídeo do imóvel" loading="lazy" decoding="async">'
+        : '<span class="video-thumb-placeholder">Vídeo do imóvel</span>') +
+      playBadge + '</figure>'
+    : '<figure data-lb="' + index + '"><img src="' + escapeHtml(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
   const galleryHtml = rest.length
-    ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>Fotos do imóvel</h2></div><button type="button" class="gallery-btn" id="gallery-open">▦ Galeria</button></div>' +
-      '<div class="mosaic">' + rest.map((photo, i) => figureHtml(photo, i + 1)).join('') + '</div>' +
-      '<div class="strip">' + rest.map((photo, i) => figureHtml(photo, i + 1)).join('') + '</div></section>'
+    ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><button type="button" class="gallery-btn" id="gallery-open">▦ Galeria</button></div>' +
+      '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
+      '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
     : '';
   const factsHtml = facts.map(fact => '<span class="fact">' + escapeHtml(fact) + '</span>').join('');
   const amenitiesHtml = amenities.length
@@ -117,7 +196,9 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\n/g, '<br>') + '</p>').join('') +
       '</div></section>'
     : '';
-  const lightboxData = JSON.stringify(ordered.map(photo => ({ url: photo.url }))).replace(/</g, '\\u003c');
+  const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
+    ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '' }
+    : { type: 'image', url: item.url })).replace(/</g, '\\u003c');
 
   return `<!doctype html>
 <html lang="pt-BR">
@@ -197,6 +278,13 @@ ${imageTags}
 .lightbox-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;width:min(94vw,1100px);margin-top:14px;color:#e8e6e1;font-size:13px}
 .lightbox-bar button{background:transparent;border:1px solid #ffffff44;color:#fff;border-radius:30px;padding:9px 16px;font-size:13px;cursor:pointer;font-family:inherit}
 .lightbox-close{position:absolute;top:16px;right:16px;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:transparent;color:#fff;font-size:20px;cursor:pointer;line-height:1}
+.hero-play{position:absolute;z-index:3;left:50%;top:42%;transform:translate(-50%,-50%);display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:rgba(23,52,91,.88);color:#fff;font-size:26px;padding-left:5px;box-shadow:0 8px 28px rgba(8,19,34,.45);pointer-events:none}
+.play-badge{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:rgba(23,52,91,.88);color:#fff;font-size:17px;padding-left:3px;box-shadow:0 4px 16px rgba(8,19,34,.4);pointer-events:none}
+.video-thumb-placeholder{display:grid;place-items:center;width:100%;aspect-ratio:4/3;background:linear-gradient(140deg,#273d5b,#17345b);color:#e8d6aa;font-size:13px;font-weight:700}
+.photo-grid-body figure{position:relative}
+.photo-grid-body .video-thumb-placeholder{aspect-ratio:4/3}
+.lightbox video,.lightbox iframe{width:min(94vw,1100px);max-height:78vh;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:8px;background:#111}
+.lightbox [hidden]{display:none!important}
 @media(max-width:700px){
 .container{margin-top:15px}
 .hero{min-height:430px;border-radius:14px}
@@ -242,13 +330,20 @@ ${descriptionHtml}
 <div class="lightbox" id="lightbox" role="dialog" aria-label="Fotos do imóvel" aria-hidden="true">
 <button class="lightbox-close" id="lightbox-close" aria-label="Fechar">×</button>
 <img id="lightbox-img" src="" alt="">
+<video id="lightbox-video" controls playsinline preload="none" hidden></video>
+<iframe id="lightbox-frame" title="Vídeo do imóvel" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen hidden></iframe>
 <div class="lightbox-bar"><button id="lightbox-prev" type="button">‹ Anterior</button><span class="lb-progress"><span id="lightbox-caption"></span><span class="lb-bar"><i id="lightbox-bar-fill"></i></span></span><button id="lightbox-next" type="button">Próxima ›</button></div>
 </div>
 <script>
 (function(){
-var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;
-function show(n){if(!LB.length)return;i=(n+LB.length)%LB.length;img.src=LB[i].url;img.alt='Foto do imóvel';cap.textContent=(i+1)+' / '+LB.length;var fill=document.getElementById('lightbox-bar-fill');if(fill)fill.style.width=((i+1)/LB.length*100)+'%';box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
-function hide(){box.classList.remove('open');box.setAttribute('aria-hidden','true');document.body.style.overflow='';}
+var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;
+function stopMedia(){if(vid){vid.pause();vid.removeAttribute('src');vid.load();}if(frame)frame.removeAttribute('src');}
+function show(n){if(!LB.length)return;i=(n+LB.length)%LB.length;var item=LB[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
+if(item.type==='video'&&item.embed&&!/\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
+else if(item.type==='video'){vid.src=item.url;if(item.poster)vid.poster=item.poster;else vid.removeAttribute('poster');vid.hidden=false;}
+else{img.src=item.url;img.alt='Foto do imóvel';img.hidden=false;}
+cap.textContent=(i+1)+' / '+LB.length;var fill=document.getElementById('lightbox-bar-fill');if(fill)fill.style.width=((i+1)/LB.length*100)+'%';box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
+function hide(){stopMedia();box.classList.remove('open');box.setAttribute('aria-hidden','true');document.body.style.overflow='';}
 document.getElementById('hero').addEventListener('click',function(){show(0);});
 var pc=document.getElementById('photo-count');if(pc)pc.addEventListener('click',function(e){e.stopPropagation();show(0);});
 document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){show(Number(f.dataset.lb));});});
@@ -260,9 +355,9 @@ box.addEventListener('touchstart',function(e){sx=e.touches[0].clientX;},{passive
 box.addEventListener('touchend',function(e){if(sx==null)return;var dx=e.changedTouches[0].clientX-sx;if(Math.abs(dx)>40)show(i+(dx<0?1:-1));sx=null;},{passive:true});
 document.addEventListener('keydown',function(e){if(!box.classList.contains('open'))return;if(e.key==='Escape')hide();if(e.key==='ArrowLeft')show(i-1);if(e.key==='ArrowRight')show(i+1);});
 var grid=document.getElementById('photo-grid');var gridBody=document.getElementById('photo-grid-body');var gridTitle=document.getElementById('photo-grid-title');var gridY=0;
-if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+' fotos';
+if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
 function gridClose(restore){if(!grid)return;grid.classList.remove('open');grid.setAttribute('aria-hidden','true');document.body.style.overflow='';if(restore)window.scrollTo(0,gridY);}
-function gridOpen(){if(!grid||!gridBody||!LB.length)return;if(!gridBody.children.length){gridBody.innerHTML=LB.map(function(item,n){return '<figure data-grid-lb="'+n+'"><img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';}).join('');gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListener('click',function(){gridClose(false);show(Number(f.dataset.gridLb));});});}gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
+function gridOpen(){if(!grid||!gridBody||!LB.length)return;if(!gridBody.children.length){gridBody.innerHTML=LB.map(function(item,n){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'">'+thumb+'</figure>';}).join('');gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListener('click',function(){gridClose(false);show(Number(f.dataset.gridLb));});});}gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 var go=document.getElementById('gallery-open');if(go)go.addEventListener('click',gridOpen);
 var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('click',function(){gridClose(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
@@ -282,7 +377,10 @@ export default async function handler(req, res) {
   }
 
   let listing = null;
-  try { listing = await getListing(id); }
+  try {
+    const [found, extraFotos] = await Promise.all([getListing(id), getFotos(id)]);
+    listing = mergeFotos(found, extraFotos);
+  }
   catch (error) { console.error('[BancoImob OG] listing lookup failed:', error?.message || error); }
 
   if (!listing) {
@@ -292,12 +390,14 @@ export default async function handler(req, res) {
     return;
   }
 
-  const photos = Array.isArray(listing.fotos) ? listing.fotos.filter(isPublicImage) : [];
+  const fotos = Array.isArray(listing.fotos) ? listing.fotos : [];
+  const photos = fotos.filter(isPublicImage);
   const cover = photos.find(photo => photo.capa) || photos.sort((a, b) => Number(a.ordem ?? 999999) - Number(b.ordem ?? 999999))[0] || null;
+  const hasSocialCover = Boolean(cover || fotos.filter(isPublicVideo).map(videoPosterUrl).find(Boolean));
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Content-Language', 'pt-BR');
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-BancoImob-OG', cover ? 'listing-and-cover' : 'listing-without-cover');
+  res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
   res.status(200).send(pageHtml({ id, listing, canonical, version }));
 }
