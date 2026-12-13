@@ -339,7 +339,7 @@ ${descriptionHtml}
 var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;
 function stopMedia(){if(vid){vid.pause();vid.removeAttribute('src');vid.load();}if(frame)frame.removeAttribute('src');}
 function show(n){if(!LB.length)return;i=(n+LB.length)%LB.length;var item=LB[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
-if(item.type==='video'&&item.embed&&!/\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
+if(item.type==='video'&&item.embed&&!/\\.(mp4|webm|mov|m4v)(?:$|\\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
 else if(item.type==='video'){vid.src=item.url;if(item.poster)vid.poster=item.poster;else vid.removeAttribute('poster');vid.hidden=false;}
 else{img.src=item.url;img.alt='Foto do imóvel';img.hidden=false;}
 cap.textContent=(i+1)+' / '+LB.length;var fill=document.getElementById('lightbox-bar-fill');if(fill)fill.style.width=((i+1)/LB.length*100)+'%';box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
@@ -428,7 +428,6 @@ function cleanEvent(raw) {
     max_photo_index: intIn(raw.max_photo_index, 0, 1000),
     photo_total: intIn(raw.photo_total, 0, 1000),
     photos_viewed: intIn(raw.photos_viewed, 0, 1000),
-    ref_code: /^[A-Za-z0-9_-]{6,32}$/.test(text(raw.ref_code, 32)) ? text(raw.ref_code, 32) : null,
     referrer: text(raw.referrer, 300) || null,
     origem: origemOf(raw),
     device_type: DEVICES.has(text(raw.device_type, 10)) ? text(raw.device_type, 10) : null,
@@ -480,7 +479,7 @@ async function handleTrackEvent(req, res) {
        * (sem ref/fotos distintas/cliques novos) para não parar a medição. */
       const legacyRows = rows
         .filter(row => LEGACY_EVENT_TYPES.has(row.event_type))
-        .map(({ photos_viewed, ref_code, ...row }) => row);
+        .map(({ photos_viewed, ...row }) => row);
       if (legacyRows.length) response = await insert(legacyRows);
     }
     if (!response.ok) {

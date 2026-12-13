@@ -794,7 +794,6 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .analytics-periods{display:flex;gap:6px;align-items:center;margin:0 0 14px;flex-wrap:wrap}
 .analytics-periods button{border:1px solid var(--theme-line);background:var(--theme-surface);color:var(--theme-text);border-radius:8px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;min-height:40px}
 .analytics-periods button.active{background:var(--theme-ink,#1a1a1a);color:#fff;border-color:var(--theme-ink,#1a1a1a)}
-.analytics-periods .analytics-refresh{margin-left:auto;font-weight:500;color:var(--theme-muted)}
 .analytics-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .analytics-metric{background:var(--theme-surface);border:1px solid var(--theme-line);border-radius:10px;padding:14px}
 .analytics-metric small{display:block;color:var(--theme-muted);font-size:11px;margin-bottom:5px}
@@ -813,7 +812,9 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .analytics-home>strong{font-size:20px;font-variant-numeric:tabular-nums;text-align:right}
 .analytics-home>strong small{display:block;font-size:10px;font-weight:500}
 .analytics-visitors{display:grid}
-.analytics-visitor{display:grid;gap:3px;padding:11px 0;border-bottom:1px solid var(--theme-line)}
+.analytics-visitor{display:grid;gap:3px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--theme-line);padding:11px 2px;font:inherit;min-height:56px}
+button.analytics-visitor{cursor:pointer}
+button.analytics-visitor:active{background:var(--theme-surface-2)}
 .analytics-visitor:last-child{border-bottom:0}
 .analytics-visitor b{font-size:14px;color:var(--theme-text)}
 .analytics-visitor small{color:var(--theme-muted);font-size:12px;line-height:1.6}
@@ -821,19 +822,13 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .analytics-home-title{font-size:19px;margin:0 0 14px;color:var(--theme-text)}
 .analytics-note{margin:4px 2px 18px}
 
-/* Inteligência do anúncio: link identificado (admin, mobile-first). */
-.analytics-ref-form{display:grid;gap:10px;margin-top:12px}
-.analytics-ref-form label{display:grid;gap:6px;font-size:12px;font-weight:600;color:var(--theme-text)}
-.analytics-ref-form select,.analytics-ref-form input,.analytics-ref-result input{width:100%;min-height:44px;border:1px solid var(--theme-line);border-radius:8px;background:var(--theme-surface);color:var(--theme-text);padding:10px 12px;font:inherit;font-size:14px}
-.analytics-ref-form .btn,.analytics-ref-result .btn,.analytics-ref-row .btn{min-height:44px;white-space:nowrap}
-.analytics-ref-result{display:grid;gap:8px;margin-top:12px}
-.analytics-ref-error{color:var(--theme-red,#b52332)}
-.analytics-refs{display:grid;margin-top:12px}
-.analytics-ref-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid var(--theme-line)}
-.analytics-ref-row>span{display:grid;gap:3px;min-width:0}
-.analytics-ref-row b{font-size:14px;color:var(--theme-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.analytics-ref-row small{color:var(--theme-muted);font-size:11px;line-height:1.5;word-break:break-all}
-@media(min-width:720px){
-  .analytics-ref-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end}
-  .analytics-ref-result{grid-template-columns:minmax(0,1fr) auto}
-}
+/* Detalhe por visitante: identidade e linha do tempo (admin, mobile-first). */
+
+.analytics-visitor-identity{margin:0 2px 14px}
+.analytics-timeline{display:grid}
+.analytics-event{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--theme-line)}
+.analytics-event:last-child{border-bottom:0}
+.analytics-event-when{color:var(--theme-muted);font-size:11px;line-height:1.5;padding-top:2px}
+.analytics-event-what{display:grid;gap:2px;min-width:0}
+.analytics-event-what b{font-size:13px;font-weight:600;color:var(--theme-text);line-height:1.5}
+.analytics-event-what small{color:var(--theme-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

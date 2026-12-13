@@ -1,8 +1,7 @@
 /* BancoImob — inteligência do anúncio (leve, assíncrono).
  * Mede acesso, até onde a pessoa viu, fotos distintas abertas e cliques nos
  * elementos que já existem. Identificação é um visitor_id aleatório salvo
- * no aparelho/browser; se o Andre enviar um link identificado (?ref=), o
- * código fica ligado a este imóvel neste browser. Depois de engajamento,
+ * no aparelho/browser. Depois de engajamento,
  * uma caixinha opcional pede o nome (autofill do navegador, Ok salva,
  * Sair só fecha; uma vez por visitante). Sem fingerprinting: só
  * UA/tela/idioma padrão. Nada bloqueia a página. */
@@ -32,16 +31,6 @@
     var sessionId = store('sessionStorage', 'bancoimob:session-id');
     if (!sessionId) { sessionId = newId(); save('sessionStorage', 'bancoimob:session-id', sessionId); }
     var qs = new URLSearchParams(location.search);
-    /* Link identificado: o código enviado pelo Andre fica salvo por imóvel
-     * neste browser, para reconhecer retorno sem pedir nada ao visitante. */
-    var refByHome = {};
-    try { refByHome = JSON.parse(store('localStorage', 'bancoimob:anuncio-refs') || '{}') || {}; } catch (e) { refByHome = {}; }
-    var incomingRef = String(qs.get('ref') || '');
-    if (/^[A-Za-z0-9_-]{6,32}$/.test(incomingRef)) {
-      refByHome[imovelId] = incomingRef;
-      save('localStorage', 'bancoimob:anuncio-refs', JSON.stringify(refByHome));
-    }
-    var refCode = /^[A-Za-z0-9_-]{6,32}$/.test(String(refByHome[imovelId] || '')) ? String(refByHome[imovelId]) : '';
     /* Nome informado voluntariamente na caixinha (Ok salva, Sair não). */
     var visitorName = store('localStorage', 'bancoimob:visitor-name').replace(/\s+/g, ' ').trim().slice(0, 80);
 
@@ -90,7 +79,6 @@
       utm_source: utm('utm_source'),
       utm_medium: utm('utm_medium'),
       utm_campaign: utm('utm_campaign'),
-      ref_code: refCode,
       visitor_name: visitorName
     };
 
@@ -163,6 +151,7 @@
     /* Fotos: maior índice alcançado + quantidade distinta aberta
      * (hero, lightbox, grade e mosaico). */
     var maxPhoto = 0;
+    var galleryClicks = 0;
     var photoTotal = 0;
     var viewedPhotos = {};
     function notePhoto(index, total) {
@@ -193,6 +182,7 @@
       if (figure) notePhoto(Number(figure.dataset.lb != null ? figure.dataset.lb : figure.dataset.gridLb), 0);
       if (event.target.closest && event.target.closest('#hero,#photo-count')) notePhoto(0, 0);
       if (event.target.closest && event.target.closest('#gallery-open')) {
+        galleryClicks += 1;
         push('gallery_open', snapshot());
         flush();
         return;
@@ -253,18 +243,20 @@
      * oferece preencher com o nome que a pessoa costuma usar (autofill).
      * Ok (azul) salva o nome e fecha; Sair (cinza) só fecha. Aparece uma
      * única vez por visitante, só no anúncio público e só depois de
-     * engajamento: 25s ativos + (3 fotos vistas ou 55% de rolagem),
-     * ou 60s ativos, ou 6 fotos vistas. Quem já informou o nome, já
-     * dispensou ou chegou por link identificado não vê a caixinha. */
+     * engajamento: 15s ativos + (2 fotos vistas ou 40% de rolagem),
+     * ou 35s ativos, ou 4 fotos vistas, ou 2 cliques na galeria.
+     * Quem já informou o nome ou já dispensou não vê a caixinha. */
     var nameBoxState = store('localStorage', 'bancoimob:name-box');
     var nameBoxShown = false;
     function nameBoxEligible() {
-      return Boolean(pathMatch) && !visitorName && !refCode && !nameBoxState && !nameBoxShown;
+      return Boolean(pathMatch) && !visitorName && !nameBoxState && !nameBoxShown;
     }
     function engagedEnough() {
+      measureScroll();
       var secs = activeSeconds();
       var photos = viewedPhotoCount();
-      return secs >= 60 || photos >= 6 || (secs >= 25 && (photos >= 3 || maxScroll >= 55));
+      return secs >= 35 || photos >= 4 || galleryClicks >= 2 ||
+        (secs >= 15 && (photos >= 2 || maxScroll >= 40));
     }
     function closeNameBox(state) {
       nameBoxState = state;
@@ -337,7 +329,7 @@
       var nameBoxTimer = setInterval(function () {
         if (!nameBoxEligible()) { clearInterval(nameBoxTimer); return; }
         if (engagedEnough()) { showNameBox(); if (nameBoxShown) clearInterval(nameBoxTimer); }
-      }, 4000);
+      }, 2000);
     }
 
     push('pageview', {});
