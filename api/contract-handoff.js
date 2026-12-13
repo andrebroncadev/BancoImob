@@ -74,6 +74,62 @@ async function saveOwnerProfile(cfg, handoff, owner, linkKey) {
   }, 'resolution=merge-duplicates,return=minimal');
   return { ownerKey: key, ownerName: name, linked: Boolean(linkKey) };
 }
+/* Reserva vinda do contrato gerado no CG: bloqueia as datas no calendário
+ * do BancoImob (mare_reservas). É o único lugar onde nome do locatário,
+ * datas e valor do contrato são guardados — os dados reutilizáveis do
+ * proprietário continuam sem locatário/valor/data, como sempre. */
+function cleanReserva(input) {
+  if (!input || typeof input !== 'object') return null;
+  const dateOk = value => {
+    const text = String(value || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+    const parsed = new Date(text + 'T00:00:00Z');
+    return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text ? null : text;
+  };
+  const valor = Number(input.valor);
+  return {
+    data_inicio: dateOk(input.data_inicio),
+    data_fim: dateOk(input.data_fim),
+    cliente_nome: String(input.cliente_nome || '').trim().replace(/\s+/g, ' ').slice(0, 180) || null,
+    valor: Number.isFinite(valor) && valor > 0 ? Math.round(valor * 100) / 100 : null
+  };
+}
+const RESERVA_CANCELADA = /(cancelad|liberad|dispon[ií]vel)/i;
+async function saveReservaFromContract(cfg, handoff, rawReserva) {
+  const reserva = cleanReserva(rawReserva);
+  if (!reserva || !reserva.data_inicio || !reserva.data_fim || reserva.data_fim <= reserva.data_inicio) {
+    return { status: 'invalida', warning: 'As datas do contrato estão inválidas, então o calendário não foi bloqueado. Confira entrada e saída e bloqueie manualmente se precisar.' };
+  }
+  const overlaps = await dbRequest(cfg,
+    'mare_reservas?select=id,data_inicio,data_fim,status,cliente_nome&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) +
+    '&data_inicio=lt.' + reserva.data_fim + '&data_fim=gt.' + reserva.data_inicio + '&order=data_inicio.asc');
+  const active = (Array.isArray(overlaps) ? overlaps : []).filter(row => !RESERVA_CANCELADA.test(String(row.status || '')));
+  const sameClient = row => String(row.cliente_nome || '').trim().toLocaleLowerCase('pt-BR') ===
+    String(reserva.cliente_nome || '').trim().toLocaleLowerCase('pt-BR');
+  const identical = active.find(row => row.data_inicio === reserva.data_inicio && row.data_fim === reserva.data_fim && sameClient(row));
+  if (identical) return { status: 'existente', reservaId: identical.id };
+  if (active.length) {
+    const first = active[0];
+    const br = iso => iso.split('-').reverse().join('/');
+    return { status: 'conflito', warning: 'Já existe período bloqueado sobreposto (' + br(first.data_inicio) + ' a ' + br(first.data_fim) +
+      (first.cliente_nome ? ', ' + first.cliente_nome : '') + '), então o calendário não foi alterado. Confira se está certo.' };
+  }
+  const today = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const observacao = 'Contrato gerado pelo CG em ' + today +
+    (reserva.valor ? ' · valor ' + reserva.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '');
+  const created = await dbRequest(cfg, 'mare_reservas', 'POST', {
+    imovel_id: handoff.imovel_id, user_id: handoff.user_id,
+    data_inicio: reserva.data_inicio, data_fim: reserva.data_fim,
+    status: 'reservado', cliente_nome: reserva.cliente_nome, observacao
+  }, 'return=representation');
+  const row = Array.isArray(created) ? created[0] : created;
+  /* Disponibilidade mudou: carimba o frescor de preços/datas do imóvel. */
+  try {
+    await dbRequest(cfg, 'mare_imoveis?id=eq.' + encodeURIComponent(handoff.imovel_id), 'PATCH',
+      { precos_datas_atualizado_em: new Date().toISOString() }, 'return=minimal');
+  } catch { /* carimbo é best-effort; a reserva já existe */ }
+  return { status: 'criada', reservaId: row?.id || null };
+}
 function config() {
   const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -206,13 +262,15 @@ export default async function handler(req, res) {
       }
     }
     if (req.method === 'POST' && action === 'save-contract') {
-      /* Salva tudo do contrato atual, EXCETO locatário, valores e datas (que
-       * mudam a cada contrato): locador, endereço contratual do imóvel e
-       * dados bancários da imobiliária. Falhas parciais viram avisos — o
-       * contrato é gerado mesmo assim. */
+      /* Salva os dados reutilizáveis do contrato (locador, endereço
+       * contratual do imóvel e dados bancários da imobiliária) — nunca
+       * locatário/valor/data nesses dados. Se vier o bloco reserva, bloqueia
+       * as datas no calendário (mare_reservas). Falhas parciais viram
+       * avisos — o contrato é gerado mesmo assim. */
       stage = 'saving contract data from Contract Generator';
       const warnings = [];
-      const saved = { owner: false, propertyDetails: false, agency: false };
+      const saved = { owner: false, propertyDetails: false, agency: false, reserva: false };
+      let reservaResult = null;
       let ownerResult = null;
       const owner = req.body?.owner || {};
       const linkKey = String(req.body?.linkOwnerKey || '').trim();
@@ -258,7 +316,18 @@ export default async function handler(req, res) {
           warnings.push('Os dados bancários da imobiliária não foram salvos: ' + (error.message || 'erro ao gravar.'));
         }
       }
-      return respond(res, 200, { ownerKey: ownerResult?.ownerKey || null, ownerName: ownerResult?.ownerName || null, linked: Boolean(ownerResult?.linked), saved, warnings });
+      /* Bloqueio do calendário a partir do contrato gerado. */
+      if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'reserva') && req.body.reserva) {
+        try {
+          reservaResult = await saveReservaFromContract(cfg, handoff, req.body.reserva);
+          saved.reserva = reservaResult.status === 'criada' || reservaResult.status === 'existente';
+          if (reservaResult.warning) warnings.push(reservaResult.warning);
+        } catch (error) {
+          reservaResult = { status: 'erro' };
+          warnings.push('As datas do contrato não foram bloqueadas no calendário: ' + (error.message || 'erro ao gravar.'));
+        }
+      }
+      return respond(res, 200, { ownerKey: ownerResult?.ownerKey || null, ownerName: ownerResult?.ownerName || null, linked: Boolean(ownerResult?.linked), saved, reserva: reservaResult, warnings });
     }
 
     return respond(res, 400, { error: 'Ação inválida.' });
