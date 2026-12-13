@@ -42,7 +42,11 @@ function cleanPropertyDetails(input) {
   }
   return out;
 }
-/* Chaves dos dados bancários da imobiliária (mare_agency_profile, registro único). */
+/* Chaves dos dados bancários da imobiliária (mare_agency_profile, registro único).
+ * Além da conta vigente, o registro guarda presets por banco (Itaú/C6) para o
+ * Contract Generator preencher agência/conta/PIX ao trocar o banco — os valores
+ * vivem só no banco de dados e chegam ao CG pelo handoff autenticado, nunca
+ * embutidos no JS público. */
 const AGENCY_DETAIL_KEYS = ['bankCode', 'bankName', 'agency', 'accountType', 'account', 'pix'];
 function cleanAgencyDetails(input) {
   const out = {};
@@ -50,6 +54,19 @@ function cleanAgencyDetails(input) {
   for (const k of AGENCY_DETAIL_KEYS) {
     const v = String(input[k] ?? '').trim().slice(0, 200);
     if (v) out[k] = v;
+  }
+  if (input.presets && typeof input.presets === 'object') {
+    const presets = {};
+    for (const [code, preset] of Object.entries(input.presets)) {
+      if (!/^\d{3}$/.test(code) || !preset || typeof preset !== 'object') continue;
+      const clean = {};
+      for (const k of AGENCY_DETAIL_KEYS) {
+        const v = String(preset[k] ?? '').trim().slice(0, 200);
+        if (v) clean[k] = v;
+      }
+      if (Object.keys(clean).length) presets[code] = clean;
+    }
+    if (Object.keys(presets).length) out.presets = presets;
   }
   return out;
 }
