@@ -4,8 +4,9 @@
  * Mapa de rotas (URLs externas inalteradas):
  *   GET/POST /api/owner-profile  -> seção "owner-profile" (rota nativa;
  *                                   inclui ?action=list, ?action=save,
- *                                   ?action=analytics e
- *                                   ?action=analytics-badge da
+ *                                   ?action=analytics,
+ *                                   ?action=analytics-badge e
+ *                                   ?action=analytics-groups[-save] da
  *                                   inteligência do anúncio)
  *   GET/POST /api/team-users     -> seção "team-users" (rewrite em
  *                                   vercel.json para
@@ -522,6 +523,82 @@ async function handleAnalyticsClear(cfg, res, mode, body) {
     return respond(res, 500, { error: 'Não foi possível limpar os acessos.' });
   }
 }
+/* Pastas de pessoas nos Acessos (só admin): mare_acesso_grupos +
+ * mare_acesso_grupo_membros. O front manda o estado inteiro das pastas
+ * (analytics-groups-save) e o servidor substitui o conjunto do admin;
+ * pessoa pertence a no máximo uma pasta (PK user_id+visitor_id e
+ * exclusividade também na limpeza do payload). Enquanto as tabelas não
+ * existirem, responde pendingMigration e o front guarda local. */
+/* GRUPOS-ACESSOS-SERVER-INICIO */
+function isMissingGroupsTable(error) {
+  return /mare_acesso_grupo|PGRST205|42P01|does not exist|schema cache/i.test(String(error?.message || error || ''));
+}
+function cleanGroupsPayload(body) {
+  const seenVisitors = new Set();
+  const seenGroups = new Set();
+  const grupos = [];
+  for (const g of Array.isArray(body?.grupos) ? body.grupos.slice(0, 200) : []) {
+    if (!g || typeof g !== 'object') continue;
+    const id = String(g.id || '').trim();
+    const nome = String(g.nome || '').trim().slice(0, 80);
+    if (!UUID_RE.test(id) || !nome || seenGroups.has(id)) continue;
+    seenGroups.add(id);
+    const membros = [];
+    for (const m of Array.isArray(g.membros) ? g.membros.slice(0, 500) : []) {
+      const visitorId = String(m || '').trim();
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(visitorId) || seenVisitors.has(visitorId)) continue;
+      seenVisitors.add(visitorId);
+      membros.push(visitorId);
+    }
+    grupos.push({ id, nome, membros });
+  }
+  return grupos;
+}
+/* GRUPOS-ACESSOS-SERVER-FIM */
+async function handleAnalyticsGroupsList(cfg, res, user) {
+  try {
+    const grupos = await dbRequest(cfg, 'mare_acesso_grupos?select=id,nome,created_at,updated_at&user_id=eq.' + user.id + '&order=created_at.asc');
+    const membros = await dbRequest(cfg, 'mare_acesso_grupo_membros?select=grupo_id,visitor_id&user_id=eq.' + user.id);
+    const byGroup = new Map((Array.isArray(grupos) ? grupos : []).map(g => [g.id, { id: g.id, nome: g.nome, membros: [] }]));
+    for (const m of Array.isArray(membros) ? membros : []) {
+      const grupo = byGroup.get(m.grupo_id);
+      if (grupo) grupo.membros.push(m.visitor_id);
+    }
+    return respond(res, 200, { ok: true, pendingMigration: false, grupos: [...byGroup.values()] });
+  } catch (error) {
+    if (isMissingGroupsTable(error)) return respond(res, 200, { ok: true, pendingMigration: true, grupos: [] });
+    console.error('[BancoImob analytics groups]', error?.message || error);
+    return respond(res, 500, { error: 'Não foi possível carregar as pastas de acessos.' });
+  }
+}
+async function handleAnalyticsGroupsSave(cfg, res, user, body) {
+  try {
+    const grupos = cleanGroupsPayload(body);
+    if (grupos.length) {
+      /* Não deixar um upsert tomar a pasta de outro usuário pelo id. */
+      const existing = await dbRequest(cfg, 'mare_acesso_grupos?select=id,user_id&id=in.(' + grupos.map(g => g.id).join(',') + ')');
+      if ((Array.isArray(existing) ? existing : []).some(g => g.user_id !== user.id)) {
+        return respond(res, 409, { error: 'Uma das pastas pertence a outro usuário.' });
+      }
+      await dbRequest(cfg, 'mare_acesso_grupos', 'POST',
+        grupos.map(g => ({ id: g.id, user_id: user.id, nome: g.nome, updated_at: new Date().toISOString() })),
+        'resolution=merge-duplicates,return=minimal');
+      await dbRequest(cfg, 'mare_acesso_grupos?user_id=eq.' + user.id + '&id=not.in.(' + grupos.map(g => g.id).join(',') + ')', 'DELETE', undefined, 'return=minimal');
+    } else {
+      await dbRequest(cfg, 'mare_acesso_grupos?user_id=eq.' + user.id, 'DELETE', undefined, 'return=minimal');
+    }
+    await dbRequest(cfg, 'mare_acesso_grupo_membros?user_id=eq.' + user.id, 'DELETE', undefined, 'return=minimal');
+    const memberRows = grupos.flatMap(g => g.membros.map(visitorId => ({ grupo_id: g.id, user_id: user.id, visitor_id: visitorId })));
+    for (let i = 0; i < memberRows.length; i += 500) {
+      await dbRequest(cfg, 'mare_acesso_grupo_membros', 'POST', memberRows.slice(i, i + 500), 'return=minimal');
+    }
+    return respond(res, 200, { ok: true, pendingMigration: false, grupos });
+  } catch (error) {
+    if (isMissingGroupsTable(error)) return respond(res, 200, { ok: true, pendingMigration: true, grupos: [] });
+    console.error('[BancoImob analytics groups save]', error?.message || error);
+    return respond(res, 500, { error: 'Não foi possível salvar as pastas de acessos.' });
+  }
+}
 
 async function handler(req, res) {
   const origin = req.headers.origin || '';
@@ -545,7 +622,7 @@ async function handler(req, res) {
     stage = 'validating BancoImob session';
     const user = await verifyUser(cfg, req.headers.authorization);
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
-    if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: action === 'analytics' ? 'Somente o administrador pode ver os acessos aos anúncios.' : 'Somente o administrador pode gerenciar dados contratuais.' });
+    if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: action.startsWith('analytics') ? 'Somente o administrador pode ver os acessos aos anúncios.' : 'Somente o administrador pode gerenciar dados contratuais.' });
 
     if (req.method === 'GET' && action === 'analytics') {
       stage = 'loading announcement analytics';
@@ -562,6 +639,18 @@ async function handler(req, res) {
       let body = req.body;
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
       return handleAnalyticsClear(cfg, res, action === 'analytics-clear-all' ? 'all' : 'team', body || {});
+    }
+
+    if (req.method === 'GET' && action === 'analytics-groups') {
+      stage = 'loading announcement access groups';
+      return handleAnalyticsGroupsList(cfg, res, user);
+    }
+
+    if (req.method === 'POST' && action === 'analytics-groups-save') {
+      stage = 'saving announcement access groups';
+      let body = req.body;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      return handleAnalyticsGroupsSave(cfg, res, user, body || {});
     }
 
     if (req.method === 'GET' && action === 'list') {

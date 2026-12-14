@@ -203,7 +203,7 @@ function openAboutModal(){
  * marcados neste navegador (visitor_id salvo) ou tocando num visitante
  * e marcando como equipe; "Limpar acessos da equipe" apaga só os
  * acessos desses aparelhos. */
-const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, homeId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false, refreshOnEnter: false, refreshQueued: false };
+const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, homeId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false, refreshOnEnter: false, refreshQueued: false, groupId: null, selecting: false, selected: [], grupos: null, gruposSynced: false, gruposServer: null, gruposLoading: false, gruposTried: false, gruposPushing: false, gruposPushQueued: false };
 const ANALYTICS_SEEN_KEY = 'bancoimob:acessos-vistos-ate';
 function analyticsSeenUntil() {
   try {
@@ -270,6 +270,7 @@ async function loadAnalytics(force = false) {
     if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os acessos.');
     analyticsState.data = result; analyticsState.loaded = true;
     if (state.page === 'acessos') analyticsMarkSeen(result.atualizadoEm);
+    analyticsGroupsLoad(force);
   } catch (error) {
     analyticsState.error = error.message || 'Não foi possível carregar os acessos.';
   } finally {
@@ -291,6 +292,236 @@ function analyticsSaveTeamIds(ids) {
 function analyticsOwnVisitorId() {
   try { return localStorage.getItem('bancoimob:visitor-id') || ''; } catch { return ''; }
 }
+/* GRUPOS DE PESSOAS NOS ACESSOS (pastas): Andre junta manualmente quem
+ * acessou junto (ex.: o link que virou discussão no grupo da Ana Luiza)
+ * numa pasta com nome, como pseudo-organização. Ninguém é agrupado
+ * automaticamente por horário. A pasta guarda visitor_ids (a identidade
+ * estável do card, com ou sem nome confirmado); pessoa pertence a no
+ * máximo uma pasta — atribuir a outra move. Persistência: servidor
+ * (mare_acesso_grupos + mare_acesso_grupo_membros via
+ * /api/owner-profile, só admin) pra valer no celular e no PC; enquanto
+ * as tabelas não existirem, funciona no localStorage deste aparelho e
+ * sincroniza pro servidor na primeira vez que ele responder, sem perder
+ * o que foi organizado localmente. Excluir a pasta não apaga pessoas
+ * nem acessos. */
+/* GRUPOS-ACESSOS-INICIO */
+const ANALYTICS_GROUPS_KEY = 'bancoimob:acessos-grupos';
+const ANALYTICS_FOLDER_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+function analyticsNormalizeGroups(list) {
+  const seen = new Set();
+  const out = [];
+  for (const g of Array.isArray(list) ? list : []) {
+    if (!g || typeof g !== 'object') continue;
+    const id = String(g.id || '').trim();
+    const nome = String(g.nome || '').trim().slice(0, 80);
+    if (!id || !nome || out.some(x => x.id === id)) continue;
+    const membros = [];
+    for (const m of Array.isArray(g.membros) ? g.membros : []) {
+      const vid = String(m || '').trim();
+      /* Exclusividade: a primeira pasta que contém a pessoa fica com ela. */
+      if (vid && !seen.has(vid)) { seen.add(vid); membros.push(vid); }
+    }
+    out.push({ id, nome, membros });
+  }
+  return out;
+}
+function analyticsGroupsLocal() {
+  try {
+    const raw = localStorage.getItem(ANALYTICS_GROUPS_KEY);
+    if (!raw) return { grupos: [], synced: false, exists: false };
+    const parsed = JSON.parse(raw);
+    return { grupos: analyticsNormalizeGroups(parsed?.grupos), synced: Boolean(parsed?.synced), exists: true };
+  } catch { return { grupos: [], synced: false, exists: false }; }
+}
+function analyticsGroups() {
+  if (!analyticsState.grupos) analyticsState.grupos = analyticsGroupsLocal().grupos;
+  return analyticsState.grupos;
+}
+function analyticsGroupsSaveLocal(synced) {
+  analyticsState.gruposSynced = Boolean(synced);
+  try {
+    localStorage.setItem(ANALYTICS_GROUPS_KEY, JSON.stringify({ grupos: analyticsGroups(), synced: Boolean(synced) }));
+  } catch {}
+}
+function analyticsGroupOf(visitorId) {
+  return analyticsGroups().find(g => g.membros.includes(visitorId)) || null;
+}
+function analyticsNewGroupId() {
+  try { return crypto.randomUUID(); } catch {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
+  }
+}
+/* União servidor + local ainda não sincronizado: o que foi organizado
+ * neste aparelho vence (nome e atribuição), sem perder o resto. */
+function analyticsMergeGroups(serverGroups, localGroups) {
+  const merged = analyticsNormalizeGroups(serverGroups).map(g => ({ ...g, membros: [...g.membros] }));
+  for (const local of analyticsNormalizeGroups(localGroups)) {
+    for (const g of merged) g.membros = g.membros.filter(id => !local.membros.includes(id));
+    const existing = merged.find(g => g.id === local.id);
+    if (existing) {
+      existing.nome = local.nome;
+      existing.membros = [...new Set([...existing.membros, ...local.membros])];
+    } else {
+      merged.push({ id: local.id, nome: local.nome, membros: [...local.membros] });
+    }
+  }
+  return analyticsNormalizeGroups(merged);
+}
+function analyticsGroupStats(grupo, visitantes) {
+  const byId = new Map((visitantes || []).map(v => [v.visitor_id, v]));
+  const presentes = (grupo?.membros || []).map(id => byId.get(id)).filter(Boolean);
+  const sum = fn => presentes.reduce((total, v) => total + (Number(fn(v)) || 0), 0);
+  const likes = presentes.filter(v => v.reacao === 'like').length;
+  const dislikes = presentes.filter(v => v.reacao === 'dislike').length;
+  return {
+    pessoas: (grupo?.membros || []).length,
+    presentes: presentes.length,
+    ultimoAcesso: presentes.reduce((max, v) => (!max || new Date(v.ultimoAcesso) > new Date(max) ? v.ultimoAcesso : max), null),
+    tempoTotalSeg: sum(v => v.tempoTotalSeg),
+    acessos: sum(v => v.acessos || v.visitas),
+    rolagemMax: presentes.reduce((max, v) => Math.max(max, Number(v.rolagem) || 0), 0),
+    galeria: sum(v => v.galeria),
+    slider: sum(v => v.slider),
+    likes, dislikes,
+    semReacao: presentes.length - likes - dislikes
+  };
+}
+function analyticsGroupReactionText(stats) {
+  const parts = [];
+  if (stats.likes) parts.push('Gostei ' + stats.likes);
+  if (stats.dislikes) parts.push('Não gostei ' + stats.dislikes);
+  return parts.length ? parts.join(' · ') : 'Sem reação';
+}
+/* Toda mudança vale na tela na hora, grava local e empurra pro servidor;
+ * se as tabelas ainda não existirem, fica só local até a migration. */
+function analyticsGroupsChanged(message) {
+  analyticsState.grupos = analyticsNormalizeGroups(analyticsGroups());
+  analyticsGroupsSaveLocal(false);
+  page();
+  /* Primeiro contato com o servidor é sempre leitura+merge (load);
+   * só empurra estado inteiro depois que ele já foi lido, pra um
+   * envio velho não atropelar pasta criada no outro aparelho. */
+  if (analyticsState.gruposServer === true) analyticsGroupsPush();
+  else if (analyticsState.gruposServer === null) analyticsGroupsLoad();
+  if (message) say(message);
+}
+function analyticsCreateGroup(nome) {
+  const clean = String(nome || '').trim().slice(0, 80);
+  if (!clean) return null;
+  const grupo = { id: analyticsNewGroupId(), nome: clean, membros: [] };
+  analyticsGroups().push(grupo);
+  analyticsGroupsChanged();
+  return grupo;
+}
+function analyticsRenameGroup(groupId, nome) {
+  const clean = String(nome || '').trim().slice(0, 80);
+  const grupo = analyticsGroups().find(g => g.id === groupId);
+  if (!grupo || !clean) return false;
+  grupo.nome = clean;
+  analyticsGroupsChanged('Pasta renomeada para ' + clean + '.');
+  return true;
+}
+function analyticsDeleteGroup(groupId) {
+  const grupo = analyticsGroups().find(g => g.id === groupId);
+  if (!grupo) return false;
+  analyticsState.grupos = analyticsGroups().filter(g => g.id !== groupId);
+  if (analyticsState.groupId === groupId) analyticsState.groupId = null;
+  analyticsGroupsChanged('Pasta ' + grupo.nome + ' excluída. As pessoas e os acessos continuam.');
+  return true;
+}
+/* Atribuir move (exclusividade); groupId null tira da pasta. */
+function analyticsAssignVisitors(visitorIds, groupId) {
+  const ids = [...new Set((visitorIds || []).map(id => String(id || '').trim()).filter(Boolean))];
+  if (!ids.length) return false;
+  for (const g of analyticsGroups()) g.membros = g.membros.filter(id => !ids.includes(id));
+  const destino = groupId ? analyticsGroups().find(g => g.id === groupId) : null;
+  if (destino) destino.membros = [...new Set([...destino.membros, ...ids])];
+  analyticsGroupsChanged();
+  return true;
+}
+async function analyticsGroupsRequest(action, body) {
+  const session = await db.auth.getSession();
+  const response = await fetch('/api/owner-profile?action=' + action, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: 'Bearer ' + (session.data.session?.access_token || ''),
+      ...(body ? { 'Content-Type': 'application/json' } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'Não foi possível sincronizar as pastas.');
+  return result;
+}
+async function analyticsGroupsPush() {
+  if (analyticsState.gruposPushing) { analyticsState.gruposPushQueued = true; return; }
+  analyticsState.gruposPushing = true;
+  const snapshot = JSON.stringify(analyticsGroups());
+  try {
+    const result = await analyticsGroupsRequest('analytics-groups-save', { grupos: JSON.parse(snapshot) });
+    if (result.pendingMigration) {
+      analyticsState.gruposServer = false;
+    } else {
+      analyticsState.gruposServer = true;
+      /* Só marca sincronizado se nada mudou durante o envio. */
+      if (JSON.stringify(analyticsGroups()) === snapshot) analyticsGroupsSaveLocal(true);
+    }
+  } catch {
+    /* Sem rede/servidor: fica local e tenta de novo na próxima abertura. */
+  } finally {
+    analyticsState.gruposPushing = false;
+    if (analyticsState.gruposPushQueued) {
+      analyticsState.gruposPushQueued = false;
+      analyticsGroupsPush();
+    }
+  }
+}
+async function analyticsGroupsLoad(force = false) {
+  if (analyticsState.gruposLoading) return;
+  if (analyticsState.gruposTried && !force) return;
+  analyticsState.gruposLoading = true;
+  analyticsState.gruposTried = true;
+  try {
+    /* Não ler o servidor com um envio em voo: ele gravaria estado
+     * velho por cima do que a leitura acabou de trazer. */
+    while (analyticsState.gruposPushing) await new Promise(r => setTimeout(r, 50));
+    const result = await analyticsGroupsRequest('analytics-groups');
+    if (result.pendingMigration) {
+      /* Tabelas ainda não existem: pastas vivem neste aparelho. */
+      analyticsState.gruposServer = false;
+      analyticsState.grupos = analyticsGroupsLocal().grupos;
+      return;
+    }
+    analyticsState.gruposServer = true;
+    const serverGroups = analyticsNormalizeGroups(result.grupos);
+    const local = analyticsGroupsLocal();
+    if (!local.exists || local.synced) {
+      /* Servidor é a fonte da verdade (vale no celular e no PC). */
+      analyticsState.grupos = serverGroups;
+      analyticsGroupsSaveLocal(true);
+    } else if (!local.grupos.length && serverGroups.length) {
+      /* Aparelho esvaziou as pastas sem sincronizar: vale o local. */
+      analyticsState.grupos = [];
+      analyticsGroupsSaveLocal(false);
+      analyticsGroupsPush();
+    } else {
+      /* Organizado local antes das tabelas existirem: une e sobe. */
+      analyticsState.grupos = analyticsMergeGroups(serverGroups, local.grupos);
+      analyticsGroupsSaveLocal(false);
+      analyticsGroupsPush();
+    }
+  } catch {
+    analyticsState.grupos = analyticsGroupsLocal().grupos;
+  } finally {
+    analyticsState.gruposLoading = false;
+    if (state.page === 'acessos' && !analyticsState.visitorId) page();
+  }
+}
+/* GRUPOS-ACESSOS-FIM */
+
 async function analyticsClear(mode) {
   if (analyticsState.clearing) return;
   const teamIds = analyticsTeamIds();
@@ -395,6 +626,8 @@ function analyticsActionsHtml() {
   const busy = analyticsState.clearing ? ' disabled' : '';
   return '<div class="analytics-fab-wrap">' +
     '<div class="analytics-fab-menu" role="menu" aria-label="Opções de acessos">' +
+    '<button type="button" role="menuitem" id="analytics-new-group"' + busy + '>Novo grupo</button>' +
+    '<button type="button" role="menuitem" id="analytics-select-mode"' + busy + '>Selecionar pessoas</button>' +
     '<button type="button" role="menuitem" id="analytics-refresh"' + busy + '>Atualizar</button>' +
     '<button type="button" role="menuitem" id="analytics-mark-device"' + busy + '>' + (ownMarked ? 'Este aparelho é da equipe ✓' : 'Marcar este aparelho como equipe') + '</button>' +
     '<button type="button" role="menuitem" id="analytics-clear-team"' + busy + '>Limpar acessos da equipe</button>' +
@@ -403,19 +636,221 @@ function analyticsActionsHtml() {
     '<button type="button" class="analytics-fab" id="analytics-menu-btn" aria-haspopup="true" aria-expanded="false" aria-label="Opções de acessos">•••</button>' +
     '</div>';
 }
-function analyticsPersonCardsHtml(list) {
-  if (!list?.length) {
-    return '<section class="panel analytics-panel"><p class="field-help">Nenhum acesso registrado ainda. Assim que alguém abrir um anúncio, a pessoa aparece aqui como #1.</p></section>';
-  }
+function analyticsPersonCardHtml(v) {
   const teamIds = analyticsTeamIds();
-  return '<div class="analytics-people">' + list.map(v =>
-    '<button type="button" class="analytics-person" data-analytics-visitor="' + safe(v.visitor_id) + '">' +
+  const selected = analyticsState.selected.includes(v.visitor_id);
+  return '<div class="analytics-person-wrap' + (analyticsState.selecting ? ' is-selecting' : '') + (selected ? ' is-selected' : '') + '">' +
+    '<button type="button" class="analytics-person" data-analytics-visitor="' + safe(v.visitor_id) + '"' + (analyticsState.selecting ? ' aria-pressed="' + (selected ? 'true' : 'false') + '"' : '') + '>' +
+      '<span class="analytics-check" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' +
       '<span class="analytics-person-head"><b>' + safe(analyticsVisitorName(v)) + '</b>' +
       (teamIds.includes(v.visitor_id) ? '<span class="analytics-team-badge">equipe</span>' : '') +
       '<small>último acesso ' + safe(analyticsWhen(v.ultimoAcesso)) + '</small></span>' +
       analyticsReportHtml(v) +
-    '</button>'
-  ).join('') + '</div>';
+    '</button>' +
+    '<button type="button" class="analytics-person-menu-btn" data-analytics-person-menu="' + safe(v.visitor_id) + '" aria-label="Opções de ' + safe(analyticsVisitorName(v)) + '">•••</button>' +
+  '</div>';
+}
+/* Pessoa da pasta sem acesso nos últimos 30 dias: continua na pasta,
+ * dá pra tirar pelo •••; não inventa nome nem acesso. */
+function analyticsGhostPersonHtml(visitorId) {
+  const codigo = String(visitorId || '').replace(/-/g, '').slice(-6).toUpperCase();
+  return '<div class="analytics-person-wrap">' +
+    '<div class="analytics-person is-ghost">' +
+      '<span class="analytics-person-head"><b>Aparelho ' + safe(codigo) + '</b>' +
+      '<small>sem acessos nos últimos 30 dias</small></span>' +
+    '</div>' +
+    '<button type="button" class="analytics-person-menu-btn" data-analytics-person-menu="' + safe(visitorId) + '" aria-label="Opções deste aparelho">•••</button>' +
+  '</div>';
+}
+function analyticsPersonCardsHtml(list, emptyHtml) {
+  if (!list?.length) {
+    return emptyHtml || '<section class="panel analytics-panel"><p class="field-help">Nenhum acesso registrado ainda. Assim que alguém abrir um anúncio, a pessoa aparece aqui como #1.</p></section>';
+  }
+  return '<div class="analytics-people">' + list.map(analyticsPersonCardHtml).join('') + '</div>';
+}
+function analyticsGroupCardHtml(grupo, visitantes) {
+  const stats = analyticsGroupStats(grupo, visitantes);
+  const row = (label, value) => '<div class="analytics-report-row"><span>' + label + '</span><b>' + value + '</b></div>';
+  return '<div class="analytics-person-wrap">' +
+    '<button type="button" class="analytics-person analytics-group-card" data-analytics-group="' + safe(grupo.id) + '">' +
+      '<span class="analytics-person-head"><span class="analytics-folder-icon">' + ANALYTICS_FOLDER_SVG + '</span><b>' + safe(grupo.nome) + '</b>' +
+      '<small>' + (stats.ultimoAcesso ? 'último acesso ' + safe(analyticsWhen(stats.ultimoAcesso)) : 'sem acessos recentes') + '</small></span>' +
+      '<span class="analytics-report">' +
+        row('Pessoas', stats.pessoas) +
+        row('Tempo', analyticsDuration(stats.tempoTotalSeg)) +
+        row('Acessos', stats.acessos) +
+        row('Reações', safe(analyticsGroupReactionText(stats))) +
+      '</span>' +
+    '</button>' +
+    '<button type="button" class="analytics-person-menu-btn" data-analytics-group-menu="' + safe(grupo.id) + '" aria-label="Opções da pasta ' + safe(grupo.nome) + '">•••</button>' +
+  '</div>';
+}
+function analyticsSelectBarHtml() {
+  if (!analyticsState.selecting) return '';
+  const n = analyticsState.selected.length;
+  return '<div class="analytics-select-bar"><b>' + n + (n === 1 ? ' selecionada' : ' selecionadas') + '</b>' +
+    '<button type="button" class="btn secondary" id="analytics-select-cancel">Cancelar</button>' +
+    '<button type="button" class="btn primary" id="analytics-select-assign"' + (n ? '' : ' disabled') + '>Atribuir a grupo</button></div>';
+}
+function analyticsGroupDetailHtml(grupo, visitantes) {
+  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-group-back>‹ Voltar aos acessos</button>';
+  if (!grupo) return back + '<section class="panel analytics-panel"><p class="field-help">Pasta não encontrada.</p></section>';
+  const stats = analyticsGroupStats(grupo, visitantes);
+  const byId = new Map((visitantes || []).map(v => [v.visitor_id, v]));
+  const presentes = grupo.membros.map(id => byId.get(id)).filter(Boolean)
+    .sort((a, b) => new Date(b.ultimoAcesso) - new Date(a.ultimoAcesso));
+  const fantasmas = grupo.membros.filter(id => !byId.has(id));
+  const row = (label, value, cls) => '<div class="analytics-report-row"><span>' + label + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</b></div>';
+  const aggregates = '<section class="panel analytics-panel"><div class="analytics-report">' +
+    row('Pessoas', stats.pessoas) +
+    row('Acessos', stats.acessos) +
+    row('Tempo total', analyticsDuration(stats.tempoTotalSeg)) +
+    row('Maior rolagem', stats.rolagemMax + '%') +
+    row('Galeria', stats.galeria + (stats.galeria === 1 ? ' vez' : ' vezes')) +
+    row('Slider', stats.slider + (stats.slider === 1 ? ' vez' : ' vezes')) +
+    row('Gostei', stats.likes, stats.likes ? 'analytics-like' : '') +
+    row('Não gostei', stats.dislikes, stats.dislikes ? 'analytics-dislike' : '') +
+    '</div></section>';
+  const people = (presentes.length || fantasmas.length)
+    ? '<h2 class="analytics-section-title">Pessoas</h2><div class="analytics-people">' +
+      presentes.map(analyticsPersonCardHtml).join('') + fantasmas.map(analyticsGhostPersonHtml).join('') + '</div>'
+    : '<section class="panel analytics-panel"><p class="field-help">Pasta vazia. Volte aos acessos, toque nos ••• de uma pessoa ou selecione várias para jogar aqui dentro.</p></section>';
+  return back +
+    '<p class="analytics-breadcrumb">Acessos › ' + safe(grupo.nome) + '</p>' +
+    '<div class="analytics-group-head"><span class="analytics-folder-icon">' + ANALYTICS_FOLDER_SVG + '</span>' +
+    '<h2 class="analytics-home-title">' + safe(grupo.nome) + '</h2>' +
+    '<button type="button" class="analytics-group-head-menu" data-analytics-group-menu="' + safe(grupo.id) + '" aria-label="Opções da pasta ' + safe(grupo.nome) + '">•••</button></div>' +
+    aggregates + people + analyticsSelectBarHtml();
+}
+function analyticsListHtml(visitantes) {
+  const grupos = analyticsGroups();
+  const semGrupo = (visitantes || []).filter(v => !analyticsGroupOf(v.visitor_id));
+  let html = '';
+  if (grupos.length) {
+    html += '<h2 class="analytics-section-title">Pastas</h2><div class="analytics-people analytics-groups">' +
+      grupos.map(g => analyticsGroupCardHtml(g, visitantes)).join('') + '</div>';
+  }
+  if (semGrupo.length) {
+    if (grupos.length) html += '<h2 class="analytics-section-title">Pessoas</h2>';
+    html += analyticsPersonCardsHtml(semGrupo);
+  } else if ((visitantes || []).length && grupos.length) {
+    html += '<section class="panel analytics-panel"><p class="field-help">Todas as pessoas estão em pastas.</p></section>';
+  } else if (!(visitantes || []).length && !grupos.length) {
+    html += analyticsPersonCardsHtml([]);
+  }
+  return html + analyticsSelectBarHtml();
+}
+/* Folhas (sheets) das pastas: atribuir, nomear/renomear e menu da pasta,
+ * no mesmo modal do resto do BancoImob. */
+function openAnalyticsSheet(title, subtitle, bodyHtml) {
+  const overlay = document.createElement('div');
+  overlay.className = 'backdrop';
+  overlay.innerHTML = '<section class="modal analytics-sheet" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">ACESSOS</small><h2>' + safe(title) + '</h2>' +
+    (subtitle ? '<p class="field-help">' + safe(subtitle) + '</p>' : '') +
+    '</div><button type="button" data-sheet-close aria-label="Fechar">×</button></div>' + bodyHtml + '</section>';
+  document.body.append(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('[data-sheet-close]').onclick = close;
+  overlay.onclick = e => { if (e.target === overlay) close(); };
+  return { overlay, close };
+}
+function analyticsExitSelecting() {
+  analyticsState.selecting = false;
+  analyticsState.selected = [];
+}
+function openAnalyticsAssignSheet(visitorIds) {
+  const ids = [...new Set((visitorIds || []).filter(Boolean))];
+  if (!ids.length) return;
+  const visitantes = analyticsState.data?.visitantesDetalhe || [];
+  const names = ids.map(id => {
+    const v = visitantes.find(x => x.visitor_id === id);
+    return v ? analyticsVisitorName(v) : 'Aparelho ' + String(id).replace(/-/g, '').slice(-6).toUpperCase();
+  });
+  const grupos = analyticsGroups();
+  const anyAssigned = ids.some(id => analyticsGroupOf(id));
+  const items = grupos.map(g => {
+    const current = ids.every(id => g.membros.includes(id));
+    return '<button type="button" class="analytics-sheet-item' + (current ? ' is-current' : '') + '" data-assign-group="' + safe(g.id) + '">' +
+      '<span class="analytics-folder-icon">' + ANALYTICS_FOLDER_SVG + '</span><span class="analytics-sheet-item-text"><b>' + safe(g.nome) + '</b><small>' +
+      g.membros.length + (g.membros.length === 1 ? ' pessoa' : ' pessoas') + '</small></span>' +
+      (current ? '<span class="analytics-sheet-check" aria-hidden="true">✓</span>' : '') + '</button>';
+  }).join('');
+  const body = '<div class="analytics-sheet-list">' + items +
+    '<button type="button" class="analytics-sheet-item" data-assign-new><span class="analytics-sheet-item-text"><b>Novo grupo…</b></span></button>' +
+    (anyAssigned ? '<button type="button" class="analytics-sheet-item analytics-danger" data-assign-remove><span class="analytics-sheet-item-text"><b>Remover do grupo</b></span></button>' : '') +
+    '</div>';
+  const { overlay, close } = openAnalyticsSheet('Atribuir a grupo', ids.length === 1 ? names[0] : ids.length + ' pessoas', body);
+  overlay.querySelectorAll('[data-assign-group]').forEach(btn => btn.onclick = () => {
+    const grupo = grupos.find(g => g.id === btn.dataset.assignGroup);
+    analyticsExitSelecting();
+    analyticsAssignVisitors(ids, btn.dataset.assignGroup);
+    close();
+    say((ids.length === 1 ? names[0] : ids.length + ' pessoas') + ' na pasta ' + (grupo ? grupo.nome : '') + '.');
+  });
+  overlay.querySelector('[data-assign-new]').onclick = () => {
+    close();
+    openAnalyticsGroupNameSheet('Novo grupo', '', 'Criar e atribuir', nome => {
+      const grupo = analyticsCreateGroup(nome);
+      if (!grupo) return;
+      analyticsExitSelecting();
+      analyticsAssignVisitors(ids, grupo.id);
+      say((ids.length === 1 ? names[0] : ids.length + ' pessoas') + ' na pasta ' + grupo.nome + '.');
+    });
+  };
+  const removeBtn = overlay.querySelector('[data-assign-remove]');
+  if (removeBtn) removeBtn.onclick = () => {
+    analyticsExitSelecting();
+    analyticsAssignVisitors(ids, null);
+    close();
+    say((ids.length === 1 ? names[0] : ids.length + ' pessoas') + ' fora da pasta.');
+  };
+}
+function openAnalyticsGroupNameSheet(title, initial, submitLabel, onSubmit) {
+  const body = '<form class="form" id="analytics-group-name-form"><label>Nome da pasta' +
+    '<input name="nome" type="text" maxlength="80" autocomplete="off" placeholder="Ex.: Ana Luiza" value="' + safe(initial || '') + '" required></label>' +
+    '<div class="actions"><button type="button" class="btn secondary" data-sheet-cancel>Cancelar</button>' +
+    '<button type="submit" class="btn primary">' + safe(submitLabel) + '</button></div></form>';
+  const { overlay, close } = openAnalyticsSheet(title, '', body);
+  overlay.querySelector('[data-sheet-cancel]').onclick = close;
+  const input = overlay.querySelector('[name="nome"]');
+  overlay.querySelector('#analytics-group-name-form').onsubmit = e => {
+    e.preventDefault();
+    const nome = input.value.trim().slice(0, 80);
+    if (!nome) { say('Dê um nome para a pasta.', true); return; }
+    close();
+    onSubmit(nome);
+  };
+  input.focus();
+  input.select();
+}
+function openAnalyticsGroupMenuSheet(groupId) {
+  const grupo = analyticsGroups().find(g => g.id === groupId);
+  if (!grupo) return;
+  const body = '<div class="analytics-sheet-list">' +
+    '<button type="button" class="analytics-sheet-item" data-group-rename><span class="analytics-sheet-item-text"><b>Renomear grupo</b></span></button>' +
+    '<button type="button" class="analytics-sheet-item" data-group-select><span class="analytics-sheet-item-text"><b>Selecionar pessoas</b></span></button>' +
+    '<button type="button" class="analytics-sheet-item analytics-danger" data-group-delete><span class="analytics-sheet-item-text"><b>Excluir grupo</b><small>As pessoas e os acessos continuam</small></span></button>' +
+    '</div>';
+  const { overlay, close } = openAnalyticsSheet(grupo.nome, grupo.membros.length + (grupo.membros.length === 1 ? ' pessoa' : ' pessoas'), body);
+  overlay.querySelector('[data-group-rename]').onclick = () => {
+    close();
+    openAnalyticsGroupNameSheet('Renomear grupo', grupo.nome, 'Salvar', nome => analyticsRenameGroup(groupId, nome));
+  };
+  overlay.querySelector('[data-group-select]').onclick = () => {
+    close();
+    analyticsState.groupId = groupId;
+    analyticsState.visitorId = null;
+    analyticsState.homeId = null;
+    analyticsState.selecting = true;
+    analyticsState.selected = [];
+    page();
+  };
+  overlay.querySelector('[data-group-delete]').onclick = () => {
+    if (!confirm('Excluir a pasta "' + grupo.nome + '"? As pessoas e os acessos continuam, só a pasta some.')) return;
+    close();
+    analyticsExitSelecting();
+    analyticsDeleteGroup(groupId);
+  };
 }
 function analyticsReactionHtml(reacao) {
   if (reacao === 'like') return '<small class="analytics-home-reaction analytics-like">Reação: Gostei</small>';
@@ -460,7 +895,10 @@ function analyticsEventLabel(event) {
  * card abre o nível 3, com o log só daquele imóvel. Mesmo com um
  * imóvel só, o caminho é sempre pessoa -> imóvel -> log. */
 function analyticsVisitorDetailHtml(v) {
-  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-visitor-back>‹ Voltar às pessoas</button>';
+  const grupoAtual = analyticsState.groupId
+    ? analyticsGroups().find(g => g.id === analyticsState.groupId && g.membros.includes(analyticsState.visitorId))
+    : null;
+  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-visitor-back>' + (grupoAtual ? '‹ Voltar à pasta' : '‹ Voltar às pessoas') + '</button>';
   if (!v) return back + '<section class="panel analytics-panel"><p class="field-help">Visitante não encontrado nos últimos 30 dias.</p></section>';
   if (analyticsState.homeId) {
     const home = (v.imoveis || []).find(h => h.imovel_id === analyticsState.homeId);
@@ -511,11 +949,11 @@ function analyticsVisitorDetailHtml(v) {
       }).join('') + '</div></section>'
     : '<section class="panel analytics-panel"><h2>Imóveis visitados</h2><p class="field-help">Nenhum imóvel registrado para esta pessoa nos últimos 30 dias.</p></section>';
   return back +
-    '<p class="analytics-breadcrumb">Acessos › ' + safe(analyticsVisitorName(v)) + '</p>' +
+    '<p class="analytics-breadcrumb">Acessos › ' + (grupoAtual ? safe(grupoAtual.nome) + ' › ' : '') + safe(analyticsVisitorName(v)) + '</p>' +
     '<h2 class="analytics-home-title">' + safe(analyticsVisitorName(v)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsReportHtml(v) +
-      '<div class="analytics-actions"><button type="button" class="btn secondary" data-analytics-toggle-team="' + safe(v.visitor_id) + '">' + (isTeam ? 'Desmarcar da equipe' : 'Marcar como equipe') + '</button></div>' +
+      '<div class="analytics-actions"><button type="button" class="btn secondary" data-analytics-assign-visitor="' + safe(v.visitor_id) + '">Atribuir a grupo</button><button type="button" class="btn secondary" data-analytics-toggle-team="' + safe(v.visitor_id) + '">' + (isTeam ? 'Desmarcar da equipe' : 'Marcar como equipe') + '</button></div>' +
     '</section>' +
     homesHtml;
 }
@@ -559,9 +997,13 @@ function analyticsPage() {
     const visitor = (data.visitantesDetalhe || []).find(v => v.visitor_id === analyticsState.visitorId);
     return head + analyticsVisitorDetailHtml(visitor);
   }
-  return head + analyticsActionsHtml() +
+  if (analyticsState.groupId) {
+    const grupo = analyticsGroups().find(g => g.id === analyticsState.groupId);
+    return head + analyticsGroupDetailHtml(grupo, data.visitantesDetalhe || []);
+  }
+  return head + (analyticsState.selecting ? '' : analyticsActionsHtml()) +
     (data.pendingIntelligenceMigration ? '<section class="panel analytics-panel"><p class="field-help">Falta aplicar a migration combinada mais recente para registrar cliques e fotos distintas. O básico continua sendo medido.</p></section>' : '') +
-    analyticsPersonCardsHtml(data.visitantesDetalhe || []);
+    analyticsListHtml(data.visitantesDetalhe || []);
 }
 
 /* ORGANIZAR FOTOS POR CÔMODO: fluxo rápido estilo Revisão rápida —
@@ -1318,7 +1760,16 @@ function setupAlphabetRails(){
   list.addEventListener('scroll',update,{passive:true});window.addEventListener('scroll',update,{passive:true});const modalScroller=list.closest('.modal');if(modalScroller)modalScroller.addEventListener('scroll',update,{passive:true});update();syncToggle();
  });
 }
-function wire(){document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
+function wire(){document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
+const analyticsNewGroup=document.querySelector('#analytics-new-group');if(analyticsNewGroup)analyticsNewGroup.onclick=()=>openAnalyticsGroupNameSheet('Novo grupo','','Criar pasta',nome=>{const grupo=analyticsCreateGroup(nome);if(grupo)say('Pasta '+grupo.nome+' criada. Toque nos ••• de uma pessoa ou selecione várias pra jogar dentro.')});
+const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(analyticsSelectMode)analyticsSelectMode.onclick=()=>{analyticsState.selecting=true;analyticsState.selected=[];page()};
+const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
+const analyticsSelectAssign=document.querySelector('#analytics-select-assign');if(analyticsSelectAssign)analyticsSelectAssign.onclick=()=>openAnalyticsAssignSheet([...analyticsState.selected]);
+document.querySelectorAll('[data-analytics-person-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsAssignSheet([b.dataset.analyticsPersonMenu])});
+document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclick=()=>openAnalyticsAssignSheet([b.dataset.analyticsAssignVisitor]));
+document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});
+document.querySelectorAll('[data-analytics-group-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsGroupMenuSheet(b.dataset.analyticsGroupMenu)});
+document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
 document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const menu=b.parentElement.querySelector('.menu');if(!menu)return;const wasOpen=menu.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open');const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')});if(!wasOpen){menu.classList.add('open');b.setAttribute('aria-expanded','true')}});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});
