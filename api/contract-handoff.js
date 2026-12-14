@@ -75,7 +75,7 @@ function tokenHash(token) {
 }
 function validIsoDate(value) {
   const text = String(value || '').trim();
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
   const parsed = new Date(text + 'T00:00:00Z');
   return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text ? null : text;
 }
