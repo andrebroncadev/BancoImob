@@ -1,5 +1,5 @@
 /* API de handoff: autentica o corretor e emite um token temporário para o Contract Generator. */
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
@@ -72,6 +72,36 @@ async function resolveOwnerProfile(cfg, propertyOwnerName) {
 }
 function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
+}
+function validIsoDate(value) {
+  const text = String(value || '').trim();
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(text)) return null;
+  const parsed = new Date(text + 'T00:00:00Z');
+  return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text ? null : text;
+}
+function createReservationGrant(cfg, token, userId, homeId, start, end) {
+  const payload = Buffer.from(JSON.stringify({
+    token_hash: tokenHash(token), user_id: userId, imovel_id: homeId,
+    data_inicio: start, data_fim: end, approved: true,
+    exp: Date.now() + 20 * 60 * 1000
+  })).toString('base64url');
+  const signature = createHmac('sha256', cfg.secret).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+function verifyReservationGrant(cfg, grant, handoff, reserva) {
+  const parts = String(grant || '').split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  const expected = createHmac('sha256', cfg.secret).update(parts[0]).digest('base64url');
+  const suppliedBytes = Buffer.from(parts[1]);
+  const expectedBytes = Buffer.from(expected);
+  if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    return payload.approved === true && Number(payload.exp) > Date.now() &&
+      payload.token_hash === handoff.token_hash && payload.user_id === handoff.user_id &&
+      payload.imovel_id === handoff.imovel_id &&
+      payload.data_inicio === reserva.data_inicio && payload.data_fim === reserva.data_fim;
+  } catch { return false; }
 }
 /* Só entram as chaves conhecidas dos dados contratuais; nada além disso é gravado. */
 const OWNER_DETAIL_KEYS = ['kind', 'rg', 'cpf', 'cnpj', 'repName', 'repRg', 'repCpf', 'civil', 'job', 'cep', 'street', 'number', 'comp', 'bairro', 'city', 'uf', 'bankCode', 'bankName', 'agency', 'accountType', 'account', 'pix'];
@@ -350,12 +380,27 @@ export default async function handler(req, res) {
       if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
       const imovelId = String(req.body?.imovelId || '');
       if (!/^[0-9a-f-]{36}$/i.test(imovelId)) return respond(res, 400, { error: 'Imóvel inválido.' });
+      const checkin = validIsoDate(req.body?.checkin);
+      const checkout = validIsoDate(req.body?.checkout);
+      if (!checkin || !checkout || checkout <= checkin) return respond(res, 400, { error: 'Informe check-in e check-out válidos antes de gerar o contrato.' });
+      const blockReservation = req.body?.blockReservation === true;
       stage = 'loading property from BancoImob';
       const homes = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,cidade,uf,proprietario,capacidade,detalhes&id=eq.' + encodeURIComponent(imovelId) + '&limit=1');
       const home = homes?.[0];
       if (!home) return respond(res, 404, { error: 'Imóvel não encontrado.' });
       const name = String(home.proprietario || '').trim();
       if (!name) return respond(res, 422, { error: 'Cadastre o nome do proprietário no imóvel antes de gerar o contrato.' });
+      const overlaps = await dbRequest(cfg,
+        'mare_reservas?select=id,data_inicio,data_fim,status,cliente_nome&imovel_id=eq.' + encodeURIComponent(imovelId) +
+        '&data_inicio=lt.' + checkout + '&data_fim=gt.' + checkin + '&order=data_inicio.asc');
+      const activeOverlaps = (Array.isArray(overlaps) ? overlaps : []).filter(row => !RESERVA_CANCELADA.test(String(row.status || '')));
+      if (blockReservation && activeOverlaps.length) {
+        const first = activeOverlaps[0];
+        const br = iso => String(iso || '').split('-').reverse().join('/');
+        return respond(res, 409, { error: 'O período ' + br(checkin) + ' a ' + br(checkout) +
+          ' conflita com uma data já ocupada (' + br(first.data_inicio) + ' a ' + br(first.data_fim) +
+          (first.cliente_nome ? ', ' + first.cliente_nome : '') + '). Atualize as datas ou libere o bloqueio no calendário antes de confirmar.' });
+      }
       /* O anúncio pode guardar só o primeiro nome/apelido. Usa o perfil
        * completo apenas quando a correspondência é única; senão mantém o
        * comportamento anterior e não arrisca preencher dados de outra pessoa. */
@@ -365,11 +410,18 @@ export default async function handler(req, res) {
       const resolvedName = matchedOwner?.owner_name || name;
       const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
       stage = 'creating temporary contract handoff';
+      const tokenDigest = tokenHash(token);
       await dbRequest(cfg, 'mare_contract_handoffs', 'POST', {
-        token_hash: tokenHash(token), user_id: user.id, imovel_id: home.id,
+        token_hash: tokenDigest, user_id: user.id, imovel_id: home.id,
         owner_key: key, owner_name: resolvedName, expires_at: expiresAt
       }, 'return=minimal');
-      return respond(res, 200, { token, expiresAt });
+      const reservationGrant = blockReservation
+        ? createReservationGrant(cfg, token, user.id, home.id, checkin, checkout)
+        : null;
+      return respond(res, 200, {
+        token, expiresAt, checkin, checkout, reservationGrant,
+        availability: { available: activeOverlaps.length === 0, conflicts: activeOverlaps.length }
+      });
     }
 
     const token = String(req.query?.token || req.body?.token || '');
@@ -492,13 +544,19 @@ export default async function handler(req, res) {
       }
       /* Bloqueio do calendário a partir do contrato gerado. */
       if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'reserva') && req.body.reserva) {
-        try {
-          reservaResult = await saveReservaFromContract(cfg, handoff, req.body.reserva);
-          saved.reserva = reservaResult.status === 'criada' || reservaResult.status === 'existente';
-          if (reservaResult.warning) warnings.push(reservaResult.warning);
-        } catch (error) {
-          reservaResult = { status: 'erro' };
-          warnings.push('As datas do contrato não foram bloqueadas no calendário: ' + (error.message || 'erro ao gravar.'));
+        const reserva = cleanReserva(req.body.reserva);
+        if (!reserva || !verifyReservationGrant(cfg, req.body.reservationGrant, handoff, reserva)) {
+          reservaResult = { status: 'nao_autorizada' };
+          warnings.push('As datas foram preenchidas no contrato, mas não foram bloqueadas: a confirmação de bloqueio não corresponde às datas autorizadas no BancoImob.');
+        } else {
+          try {
+            reservaResult = await saveReservaFromContract(cfg, handoff, reserva);
+            saved.reserva = reservaResult.status === 'criada' || reservaResult.status === 'existente';
+            if (reservaResult.warning) warnings.push(reservaResult.warning);
+          } catch (error) {
+            reservaResult = { status: 'erro' };
+            warnings.push('As datas do contrato não foram bloqueadas no calendário: ' + (error.message || 'erro ao gravar.'));
+          }
         }
       }
       return respond(res, 200, { ownerKey: ownerResult?.ownerKey || null, ownerName: ownerResult?.ownerName || null, linked: Boolean(ownerResult?.linked), saved, reserva: reservaResult, warnings });
