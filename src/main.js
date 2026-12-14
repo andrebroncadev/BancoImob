@@ -13,7 +13,7 @@ function applyTheme(theme){const root=document.documentElement;root.dataset.them
 function toggleTheme(){const next=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}}
 (function initTheme(){let saved='light';try{saved=localStorage.getItem(themeKey)||'light'}catch(e){}applyTheme(saved)})();
 
-const state = { user: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
+const state = { user: null, accountSwitch: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
 const isAdmin = () => String(state.user?.email||'').toLowerCase()==='andrebronca60@gmail.com';
 const initials = user => { const meta=user?.user_metadata||{}; const full=String(meta.full_name||meta.name||'').trim(); if(full){const bits=full.split(/\s+/);return (bits.length>1?bits[0][0]+bits[bits.length-1][0]:bits[0].slice(0,2)).toUpperCase()} return String(user?.email||'A').split('@')[0].slice(0,2).toUpperCase(); };
 const date = d => d ? new Date(d+'T12:00:00').toLocaleDateString('pt-BR') : '—';
@@ -133,9 +133,74 @@ function bottomNavHtml(){
  return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+safe(initials(state.user))+'</span>Perfil'+analyticsBadgeHtml()+'</button>';
 }
 function profileMenuHtml(){
- return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ const accountAction=state.accountSwitch?.active
+  ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
+  : (isAdmin()?'<button type="button" id="profile-switch-account">⇄ Trocar de conta</button>':'');
+ return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+accountAction+'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'+(isAdmin()?'<button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
-function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
+
+async function refreshAccountSwitchStatus(){
+ state.accountSwitch=null;
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  if(!token)return;
+  const response=await fetch('/api/team-users?action=impersonation-status',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+  const result=await response.json().catch(()=>({}));
+  if(response.ok&&result.active)state.accountSwitch=result;
+ }catch(error){state.accountSwitch=null;}
+}
+async function openAccountSwitcher(){
+ if(!isAdmin())return;
+ const overlay=document.createElement('div');overlay.className='backdrop';
+ overlay.innerHTML='<section class="modal account-switch-modal" role="dialog" aria-modal="true" aria-labelledby="accountSwitchTitle"><div class="modal-head"><div><small class="kicker">ADMINISTRADOR</small><h2 id="accountSwitchTitle">Trocar de conta</h2></div><button type="button" data-switch-close aria-label="Fechar">×</button></div><p class="field-help">Escolha uma conta para entrar nela. Você poderá voltar à conta de administrador pelo menu Perfil.</p><input id="account-switch-search" type="search" placeholder="Buscar por nome ou e-mail"><div id="account-switch-list" class="account-switch-list"><p class="field-help">Carregando contas…</p></div></section>';
+ document.body.append(overlay);
+ const close=()=>overlay.remove();
+ overlay.querySelector('[data-switch-close]').onclick=close;
+ overlay.onclick=e=>{if(e.target===overlay)close()};
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  const response=await fetch('/api/team-users',{headers:{Authorization:'Bearer '+(token||'')},cache:'no-store'});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.error||'Não foi possível listar as contas.');
+  const users=(result.users||[]).filter(user=>user.id!==state.user?.id);
+  const list=overlay.querySelector('#account-switch-list'),search=overlay.querySelector('#account-switch-search');
+  const draw=()=>{
+   const q=normalizeSearchText(search.value);
+   const matches=users.filter(user=>normalizeSearchText([user.name,user.email].join(' ')).includes(q));
+   list.innerHTML=matches.length?matches.map(user=>'<button type="button" class="account-switch-user" data-switch-account="'+safe(user.id)+'"><span><b>'+safe(user.name||user.email)+'</b><small>'+safe(user.email)+'</small></span><span>Entrar ↗</span></button>').join(''):'<p class="field-help">Nenhuma conta encontrada.</p>';
+   list.querySelectorAll('[data-switch-account]').forEach(button=>button.onclick=()=>switchAccount(button.dataset.switchAccount,overlay,button));
+  };
+  search.oninput=draw;draw();
+ }catch(error){overlay.querySelector('#account-switch-list').innerHTML='<p class="field-help">'+safe(error.message||'Erro ao carregar contas.')+'</p>'}
+}
+async function switchAccount(targetUserId,overlay,button){
+ if(!isAdmin()||!targetUserId)return;
+ if(button){button.disabled=true;button.textContent='Abrindo…'}
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  const response=await fetch('/api/team-users?action=impersonate-start',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(token||'')},body:JSON.stringify({targetUserId})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.token_hash)throw new Error(result.error||'Não foi possível trocar de conta.');
+  const auth=await db.auth.verifyOtp({token_hash:result.token_hash,type:'magiclink'});
+  if(auth.error)throw auth.error;
+  overlay.remove();
+  say('Conta acessada: '+(result.targetEmail||'usuário da equipe')+'.');
+ }catch(error){say(error.message||'Não foi possível trocar de conta.',true);if(button){button.disabled=false;button.textContent='Tentar novamente'}}
+}
+async function returnToAdmin(){
+ if(!state.accountSwitch?.active)return;
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  const response=await fetch('/api/team-users?action=impersonate-return',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(token||'')},body:'{}'});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.token_hash)throw new Error(result.error||'Não foi possível voltar à conta admin.');
+  const auth=await db.auth.verifyOtp({token_hash:result.token_hash,type:'magiclink'});
+  if(auth.error)throw auth.error;
+  say('Você voltou à conta de administrador.');
+ }catch(error){say(error.message||'Não foi possível voltar à conta admin.',true)}
+}
+
+function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const switchBtn=document.querySelector('#profile-switch-account');if(switchBtn)switchBtn.onclick=()=>{setMenu(false);openAccountSwitcher()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -559,7 +624,7 @@ function analyticsPage() {
     const visitor = (data.visitantesDetalhe || []).find(v => v.visitor_id === analyticsState.visitorId);
     return head + analyticsVisitorDetailHtml(visitor);
   }
-  return head + analyticsActionsHtml() +
+  return head + (isAdmin()?analyticsActionsHtml():'') +
     (data.pendingIntelligenceMigration ? '<section class="panel analytics-panel"><p class="field-help">Falta aplicar a migration combinada mais recente para registrar cliques e fotos distintas. O básico continua sendo medido.</p></section>' : '') +
     analyticsPersonCardsHtml(data.visitantesDetalhe || []);
 }
@@ -921,7 +986,7 @@ function page(){const c=document.querySelector('#content');if(!c)return;const ke
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
-else if(state.page==='acessos'&&isAdmin()){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
+else if(state.page==='acessos'){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
 else if(state.page==='imoveis'){if(state.loadError&&!state.homes.length){c.innerHTML=loadErrorHtml()}else if(state.loading&&!state.homes.length){c.innerHTML=loadingHtml()}else c.innerHTML=`<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div><div class="toolbar"><div class="search-box"><input id="search" placeholder="Buscar por nome, apelido ou bairro…" value="${safe(state.searchDraft)}"><button type="button" class="search-go" id="apply-search-lupa" aria-label="Aplicar filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button></div><div class="view-switch" aria-label="Modo de visualização"><button type="button" data-view-mode="list" class="${state.viewMode==='list'?'active':''}" aria-pressed="${state.viewMode==='list'}">☷ Lista</button><button type="button" data-view-mode="grid" class="${state.viewMode==='grid'?'active':''}" aria-pressed="${state.viewMode==='grid'}">▦ Grade</button></div></div><div class="status-filter" role="group" aria-label="Filtrar por situação"><button type="button" data-status-filter="todos" aria-pressed="${state.statusFilter==='todos'}">Todos</button><button type="button" data-status-filter="disponivel" aria-pressed="${state.statusFilter==='disponivel'}" ${hasPeriod(state.filters)?'':'disabled'}>Disponíveis</button><button type="button" data-status-filter="reservado" aria-pressed="${state.statusFilter==='reservado'}" ${hasPeriod(state.filters)?'':'disabled'}>Reservados</button><button type="button" data-status-filter="arquivado" aria-pressed="${state.statusFilter==='arquivado'}">Arquivados</button></div><details class="rental-filter-panel" ${state.filterPanelOpen?'open':''}><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary><div class="filter-panel-head"><b>Filtros</b><button type="button" class="link-btn" id="clear-filters">Limpar filtros</button></div><div class="rental-filter-grid"><label>Check-in<input type="date" data-filter="startDate" value="${safe(draft.startDate)}"></label><label>Check-out<input type="date" data-filter="endDate" value="${safe(draft.endDate)}"></label><label>Hóspedes<select data-filter="guests"><option value="">Qualquer</option>${[2,4,6,8,10,12,15,20].map(n=>'<option value="'+n+'" '+(draft.guests===String(n)?'selected':'')+'>'+n+'+ hóspedes</option>').join('')}</select></label><label>Dormitórios<select data-filter="bedrooms"><option value="">Qualquer</option>${[1,2,3,4,5,6].map(n=>'<option value="'+n+'" '+(draft.bedrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Suítes<select data-filter="suites"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.suites===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Banheiros<select data-filter="bathrooms"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.bathrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><div class="distance-chips"><span>Distância da praia</span><div role="group" aria-label="Distância da praia">${[['','Qualquer'],['0','Pé na areia'],['100','Até 100 m'],['300','Até 300 m'],['1000','Até 1 km']].map(([v,l])=>'<button type="button" data-distance-chip="'+v+'" aria-pressed="'+String(draft.distance===v)+'" class="'+(draft.distance===v?'chip-active':'')+'">'+l+'</button>').join('')}</div></div><div class="price-filter-block"><div class="price-filter-title"><b>Orçamento total da hospedagem</b><small>O valor total considera a diária de cada dia no período escolhido.</small></div><label>Faixa de preço<select data-price-range>${[['','Qualquer valor'],['-5000','Até R$ 5.000'],['5000-10000','R$ 5.000 a R$ 10.000'],['10000-25000','R$ 10.000 a R$ 25.000'],['25000-50000','R$ 25.000 a R$ 50.000'],['50000-','Acima de R$ 50.000']].map(([v,l])=>'<option value="'+v+'" '+(priceRangeKey(draft.minPrice,draft.maxPrice)===v?'selected':'')+'>'+l+'</option>').join('')}</select></label><p class="filter-price-note">Sem datas, o valor não esconde nenhum imóvel.</p></div><label>Bairro / região<select data-filter="bairro"><option value="">Todos os bairros</option>${[...new Set(state.homes.map(p=>String(p.bairro||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>'<option value="'+safe(v)+'" '+(draft.bairro===v?'selected':'')+'>'+safe(v)+'</option>').join('')}</select></label><label>Tipo de imóvel<select data-filter="type"><option value="">Todos os tipos</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(draft.type===v?'selected':'')+'>'+v+'</option>').join('')}</select></label></div><div class="filter-amenities"><b>O que não pode faltar?</b><div>${['Piscina','Piscina privativa','Ar-condicionado','Wi-Fi','Churrasqueira','Área gourmet','Pé na areia','Vista para o mar','Serviço de praia','Pet friendly','Vaga de garagem','Cozinha equipada','Máquina de lavar','Varanda','Sala de jogos','Berço infantil','Jacuzzi','Condomínio fechado'].map(v=>'<label><input type="checkbox" data-filter-amenity="'+safe(v)+'" '+(draft.amenities.includes(v)?'checked':'')+'> '+safe(v)+'</label>').join('')}</div></div><div class="filter-footer"><span>${draft.amenities.length+(draft.guests?1:0)+(draft.bedrooms?1:0)+(draft.suites?1:0)+(draft.bathrooms?1:0)+(draft.distance!==''?1:0)+(draft.type?1:0)+(draft.startDate?1:0)+(draft.endDate?1:0)+(draft.priceType?1:0)+((draft.minPrice!==''||draft.maxPrice!=='')?1:0)} critérios ativos</span><button type="button" class="btn primary" id="apply-search-panel">Aplicar filtros</button></div></details>${cards(state.homes.filter(p=>{
  const d=p.detalhes||{},f=state.filters,amenities=homeAmenitySet(p);
  const haystack=[p.titulo,p.apelido_privado,p.bairro,p.cidade,p.proprietario,p.descricao,JSON.stringify(d),...(Array.isArray(p.comodidades)?p.comodidades:[]),...(Array.isArray(p.camas)?p.camas:[])].join(' ');
@@ -1110,19 +1175,55 @@ async function readContractHandoffResponse(response){
  return data;
 }
 /* CONTRATO: abre uma referência temporária e autenticada do imóvel; não transfere dados pessoais do contrato. */
+function askContractDates(imovelId){
+ return new Promise(resolve=>{
+  const overlay=document.createElement('div');overlay.className='backdrop';
+  overlay.innerHTML='<section class="modal contract-dates-modal" role="dialog" aria-modal="true" aria-labelledby="contractDatesTitle"><div class="modal-head"><div><small class="kicker">GERAR CONTRATO</small><h2 id="contractDatesTitle">Quais são as datas da locação?</h2></div><button type="button" data-date-cancel aria-label="Fechar">×</button></div><p class="field-help">O BancoImob confere a disponibilidade. As datas escolhidas serão preenchidas no Gerador de Contratos.</p><div class="contract-date-grid"><label>Check-in<input id="contract-checkin" type="date" required></label><label>Check-out<input id="contract-checkout" type="date" required></label></div><div id="contract-date-status" class="contract-date-status" aria-live="polite"></div><div class="actions"><button type="button" class="btn secondary" data-date-cancel>Cancelar</button><button type="button" class="btn secondary" id="contract-date-no-block" disabled>Gerar sem bloquear</button><button type="button" class="btn primary" id="contract-date-block" disabled>Confirmar e bloquear</button></div></section>';
+  document.body.append(overlay);
+  const startInput=overlay.querySelector('#contract-checkin'),endInput=overlay.querySelector('#contract-checkout'),status=overlay.querySelector('#contract-date-status'),noBlock=overlay.querySelector('#contract-date-no-block'),block=overlay.querySelector('#contract-date-block');
+  let finished=false;
+  const finish=value=>{if(finished)return;finished=true;overlay.remove();resolve(value)};
+  overlay.querySelectorAll('[data-date-cancel]').forEach(button=>button.onclick=()=>finish(null));
+  overlay.onclick=e=>{if(e.target===overlay)finish(null)};
+  const activeReservations=state.reservations.filter(row=>row.imovel_id===imovelId&&!/(cancelad|liberad|dispon[ií]vel)/i.test(String(row.status||'')));
+  const update=()=>{
+   const start=startInput.value,end=endInput.value;
+   endInput.min=start||'';
+   const valid=/^\d{4}-\d{2}-\d{2}$/.test(start)&&/^\d{4}-\d{2}-\d{2}$/.test(end)&&end>start;
+   if(!valid){status.textContent='Informe um check-in e um check-out posterior.';noBlock.disabled=true;block.disabled=true;return}
+   const nights=stayNights(start,end),minimum=calStayMinimumNights(start,end);
+   if(nights<minimum){status.textContent='Este período exige no mínimo '+minimum+' diárias.';noBlock.disabled=true;block.disabled=true;return}
+   const conflicts=activeReservations.filter(row=>row.data_inicio<end&&row.data_fim>start);
+   if(conflicts.length){
+    const first=conflicts[0];
+    status.innerHTML='<b>Conflito de disponibilidade:</b> '+conflicts.length+' período(s) já ocupado(s). Primeiro conflito: '+safe(date(first.data_inicio))+' a '+safe(date(first.data_fim))+(first.cliente_nome?' · '+safe(first.cliente_nome):'')+'. Você pode gerar sem bloquear, mas não reservar este intervalo.';
+   }else status.innerHTML='<b>Período disponível.</b> '+nights+' diária(s). Se confirmar, o calendário será bloqueado quando o contrato for efetivamente gerado.';
+   noBlock.disabled=false;block.disabled=conflicts.length>0;
+  };
+  startInput.onchange=update;endInput.onchange=update;update();
+  noBlock.onclick=()=>finish({start:startInput.value,end:endInput.value,block:false});
+  block.onclick=()=>finish({start:startInput.value,end:endInput.value,block:true});
+  startInput.focus();
+ });
+}
 async function startContractHandoff(imovelId,button){
  const popup=window.open('about:blank','_blank');
  if(!popup){say('Permita abrir uma nova janela para gerar o contrato.',true);return}
  if(button){button.disabled=true;button.textContent='Preparando…'}
  try{
+  const chosen=await askContractDates(imovelId);
+  if(!chosen){popup.close();return}
   const session=await db.auth.getSession();
   const accessToken=session.data.session?.access_token;
   if(!accessToken)throw new Error('Sua sessão expirou. Entre novamente no BancoImob.');
-  const response=await fetch('/api/contract-handoff',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+accessToken},body:JSON.stringify({action:'create',imovelId})});
+  const response=await fetch('/api/contract-handoff',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+accessToken},body:JSON.stringify({action:'create',imovelId,checkin:chosen.start,checkout:chosen.end,blockReservation:chosen.block})});
   const result=await readContractHandoffResponse(response);
   if(!response.ok)throw new Error(result.error||'Não foi possível preparar o contrato.');
+  const params=new URLSearchParams({handoff:result.token,checkin:chosen.start,checkout:chosen.end});
+  if(result.reservationGrant)params.set('reservationGrant',result.reservationGrant);
   popup.opener=null;
-  popup.location.href='https://contrato-generator-bronca.vercel.app/locacao-temporada.html?handoff='+encodeURIComponent(result.token);
+  popup.location.href='https://contrato-generator-bronca.vercel.app/locacao-temporada.html?'+params.toString();
+  if(!chosen.block&&result.availability?.available===false)say('Atenção: o período já tem ocupação. O contrato foi aberto sem bloquear as datas.',true);
  }catch(error){popup.close();say(error.message||'Falha ao abrir o gerador de contratos.',true)}
  finally{if(button){button.disabled=false;button.textContent='Gerar contrato'}}
 }
@@ -1660,7 +1761,7 @@ function refreshCardCover(homeId){
  * o erro com botão de tentar de novo. */
 async function load(){
  state.loading=true;state.loadError=null;
- if(state.user)shell();
+ if(state.user){await refreshAccountSwitchStatus();shell();}
  try{
   const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
   if(h.error)throw new Error(h.error.message);
@@ -1704,4 +1805,4 @@ async function publicListingPage(id){
  const galleryTitle=(otherPhotos.length||videos.length)?'<h2 class="public-gallery-title">Fotos e vídeos do imóvel</h2>':'';
  app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description"><h2>Sobre o imóvel</h2><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></section>':'')+rulesHtml+'<p class="public-note">Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
 }
-if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{db.auth.onAuthStateChange((event,s)=>{state.user=s?.user||null;if(event==='PASSWORD_RECOVERY'){changePassword();return}if(!state.user)login();else load()});db.auth.getSession().then(({data})=>{state.user=data.session?.user||null;if(state.user)load();else login()}).catch(error=>renderPageError(error))}
+if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{db.auth.onAuthStateChange((event,s)=>{const previousId=state.user?.id||null;state.user=s?.user||null;if(previousId!==(state.user?.id||null)){state.accountSwitch=null;analyticsState.loaded=false;analyticsState.data=null;analyticsState.error='';analyticsState.visitorId=null;analyticsState.novos=0;analyticsState.loading=false;}if(event==='PASSWORD_RECOVERY'){changePassword();return}if(!state.user)login();else load()});db.auth.getSession().then(({data})=>{state.user=data.session?.user||null;if(state.user)load();else login()}).catch(error=>renderPageError(error))}
