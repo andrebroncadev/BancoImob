@@ -1226,7 +1226,7 @@ async function startContractHandoff(imovelId,button){
   const params=new URLSearchParams({handoff:result.token,checkin:chosen.start,checkout:chosen.end});
   if(result.reservationGrant)params.set('reservationGrant',result.reservationGrant);
   if(chosen.block&&result.reservationStatus==='reservado'&&result.reservationId){
-   state.reservations=[...state.reservations.filter(row=>row.id!==result.reservationId),{id:result.reservationId,imovel_id:imovelId,user_id:state.user.id,data_inicio:chosen.start,data_fim:chosen.end,status:'reservado',cliente_nome:null,observacao:'Bloqueio confirmado antes da geração do contrato.'}].sort((a,b)=>String(a.data_inicio).localeCompare(String(b.data_inicio)));
+   state.reservations=[...state.reservations.filter(row=>row.id!==result.reservationId),{id:result.reservationId,imovel_id:imovelId,user_id:state.user.id,data_inicio:chosen.start,data_fim:chosen.end,status:'reservado',cliente_nome:null,observacao:'Bloqueio confirmado no BancoImob antes da geração do contrato.'}].sort((a,b)=>String(a.data_inicio).localeCompare(String(b.data_inicio)));
   }
   popup.opener=null;
   popup.location.href='https://contrato-generator-bronca.vercel.app/locacao-temporada.html?'+params.toString();
