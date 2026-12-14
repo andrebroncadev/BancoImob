@@ -79,29 +79,31 @@ function validIsoDate(value) {
   const parsed = new Date(text + 'T00:00:00Z');
   return Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text ? null : text;
 }
-function createReservationGrant(cfg, token, userId, homeId, start, end) {
+function createReservationGrant(cfg, token, userId, homeId, start, end, reservationId) {
   const payload = Buffer.from(JSON.stringify({
     token_hash: tokenHash(token), user_id: userId, imovel_id: homeId,
-    data_inicio: start, data_fim: end, approved: true,
-    exp: Date.now() + 20 * 60 * 1000
+    data_inicio: start, data_fim: end, reservation_id: reservationId,
+    approved: true, exp: Date.now() + 20 * 60 * 1000
   })).toString('base64url');
   const signature = createHmac('sha256', cfg.secret).update(payload).digest('base64url');
   return payload + '.' + signature;
 }
 function verifyReservationGrant(cfg, grant, handoff, reserva) {
   const parts = String(grant || '').split('.');
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   const expected = createHmac('sha256', cfg.secret).update(parts[0]).digest('base64url');
   const suppliedBytes = Buffer.from(parts[1]);
   const expectedBytes = Buffer.from(expected);
-  if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) return false;
+  if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) return null;
   try {
     const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
-    return payload.approved === true && Number(payload.exp) > Date.now() &&
+    const validId = /^[0-9a-f-]{36}$/i.test(String(payload.reservation_id || ''));
+    return validId && payload.approved === true && Number(payload.exp) > Date.now() &&
       payload.token_hash === handoff.token_hash && payload.user_id === handoff.user_id &&
       payload.imovel_id === handoff.imovel_id &&
-      payload.data_inicio === reserva.data_inicio && payload.data_fim === reserva.data_fim;
-  } catch { return false; }
+      payload.data_inicio === reserva.data_inicio && payload.data_fim === reserva.data_fim
+      ? payload : null;
+  } catch { return null; }
 }
 /* Só entram as chaves conhecidas dos dados contratuais; nada além disso é gravado. */
 const OWNER_DETAIL_KEYS = ['kind', 'rg', 'cpf', 'cnpj', 'repName', 'repRg', 'repCpf', 'civil', 'job', 'cep', 'street', 'number', 'comp', 'bairro', 'city', 'uf', 'bankCode', 'bankName', 'agency', 'accountType', 'account', 'pix'];
@@ -277,40 +279,33 @@ function cleanReserva(input) {
   };
 }
 const RESERVA_CANCELADA = /(cancelad|liberad|dispon[ií]vel)/i;
-async function saveReservaFromContract(cfg, handoff, rawReserva) {
+async function saveReservaFromContract(cfg, handoff, rawReserva, reservationId) {
   const reserva = cleanReserva(rawReserva);
   if (!reserva || !reserva.data_inicio || !reserva.data_fim || reserva.data_fim <= reserva.data_inicio) {
-    return { status: 'invalida', warning: 'As datas do contrato estão inválidas, então o calendário não foi bloqueado. Confira entrada e saída e bloqueie manualmente se precisar.' };
+    return { status: 'invalida', warning: 'As datas do contrato estão inválidas. O bloqueio confirmado anteriormente permanece no calendário.' };
   }
-  const overlaps = await dbRequest(cfg,
+  const rows = await dbRequest(cfg,
     'mare_reservas?select=id,data_inicio,data_fim,status,cliente_nome&imovel_id=eq.' + encodeURIComponent(handoff.imovel_id) +
-    '&data_inicio=lt.' + reserva.data_fim + '&data_fim=gt.' + reserva.data_inicio + '&order=data_inicio.asc');
-  const active = (Array.isArray(overlaps) ? overlaps : []).filter(row => !RESERVA_CANCELADA.test(String(row.status || '')));
-  const sameClient = row => String(row.cliente_nome || '').trim().toLocaleLowerCase('pt-BR') ===
-    String(reserva.cliente_nome || '').trim().toLocaleLowerCase('pt-BR');
-  const identical = active.find(row => row.data_inicio === reserva.data_inicio && row.data_fim === reserva.data_fim && sameClient(row));
-  if (identical) return { status: 'existente', reservaId: identical.id };
-  if (active.length) {
-    const first = active[0];
-    const br = iso => iso.split('-').reverse().join('/');
-    return { status: 'conflito', warning: 'Já existe período bloqueado sobreposto (' + br(first.data_inicio) + ' a ' + br(first.data_fim) +
-      (first.cliente_nome ? ', ' + first.cliente_nome : '') + '), então o calendário não foi alterado. Confira se está certo.' };
+    '&user_id=eq.' + encodeURIComponent(handoff.user_id) +
+    '&id=eq.' + encodeURIComponent(reservationId) + '&limit=1');
+  const existing = rows?.[0];
+  if (!existing || existing.data_inicio !== reserva.data_inicio || existing.data_fim !== reserva.data_fim) {
+    return { status: 'nao_encontrada', warning: 'O bloqueio confirmado no BancoImob não corresponde mais às datas do contrato. Nenhuma outra data foi bloqueada.' };
+  }
+  if (RESERVA_CANCELADA.test(String(existing.status || ''))) {
+    return { status: 'liberada', warning: 'O bloqueio já foi liberado no BancoImob. O contrato foi gerado sem reativar as datas.' };
   }
   const today = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  const observacao = 'Contrato gerado pelo CG em ' + today +
+  const observacao = 'Bloqueio confirmado no BancoImob · contrato gerado pelo CG em ' + today +
     (reserva.valor ? ' · valor ' + reserva.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : '');
-  const created = await dbRequest(cfg, 'mare_reservas', 'POST', {
-    imovel_id: handoff.imovel_id, user_id: handoff.user_id,
-    data_inicio: reserva.data_inicio, data_fim: reserva.data_fim,
-    status: 'reservado', cliente_nome: reserva.cliente_nome, observacao
-  }, 'return=representation');
-  const row = Array.isArray(created) ? created[0] : created;
-  /* Disponibilidade mudou: carimba o frescor de preços/datas do imóvel. */
+  await dbRequest(cfg, 'mare_reservas?id=eq.' + encodeURIComponent(reservationId), 'PATCH', {
+    cliente_nome: reserva.cliente_nome, observacao
+  }, 'return=minimal');
   try {
     await dbRequest(cfg, 'mare_imoveis?id=eq.' + encodeURIComponent(handoff.imovel_id), 'PATCH',
       { precos_datas_atualizado_em: new Date().toISOString() }, 'return=minimal');
-  } catch { /* carimbo é best-effort; a reserva já existe */ }
-  return { status: 'criada', reservaId: row?.id || null };
+  } catch { /* carimbo é best-effort; o bloqueio já existe */ }
+  return { status: 'atualizada', reservaId: reservationId };
 }
 function config() {
   const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
@@ -415,12 +410,29 @@ export default async function handler(req, res) {
         token_hash: tokenDigest, user_id: user.id, imovel_id: home.id,
         owner_key: key, owner_name: resolvedName, expires_at: expiresAt
       }, 'return=minimal');
-      const reservationGrant = blockReservation
-        ? createReservationGrant(cfg, token, user.id, home.id, checkin, checkout)
-        : null;
+      let reservationGrant = null, reservationId = null;
+      if (blockReservation) {
+        stage = 'confirming calendar reservation';
+        const today = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        const created = await dbRequest(cfg, 'mare_reservas', 'POST', {
+          imovel_id: home.id, user_id: user.id,
+          data_inicio: checkin, data_fim: checkout,
+          status: 'reservado', cliente_nome: null,
+          observacao: 'Bloqueio confirmado no BancoImob antes da geração do contrato em ' + today
+        }, 'return=representation');
+        const row = Array.isArray(created) ? created[0] : created;
+        if (!row?.id) throw new Error('O BancoImob não confirmou o bloqueio no calendário. O Gerador de Contratos não foi aberto.');
+        reservationId = row.id;
+        reservationGrant = createReservationGrant(cfg, token, user.id, home.id, checkin, checkout, reservationId);
+        try {
+          await dbRequest(cfg, 'mare_imoveis?id=eq.' + encodeURIComponent(home.id), 'PATCH',
+            { precos_datas_atualizado_em: new Date().toISOString() }, 'return=minimal');
+        } catch { /* o bloqueio já foi gravado; carimbo é best-effort */ }
+      }
       return respond(res, 200, {
-        token, expiresAt, checkin, checkout, reservationGrant,
-        availability: { available: activeOverlaps.length === 0, conflicts: activeOverlaps.length }
+        token, expiresAt, checkin, checkout, reservationGrant, reservationId,
+        availability: { available: activeOverlaps.length === 0, conflicts: activeOverlaps.length },
+        reservationStatus: blockReservation ? 'reservado' : 'nao_bloqueado'
       });
     }
 
@@ -545,17 +557,18 @@ export default async function handler(req, res) {
       /* Bloqueio do calendário a partir do contrato gerado. */
       if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'reserva') && req.body.reserva) {
         const reserva = cleanReserva(req.body.reserva);
-        if (!reserva || !verifyReservationGrant(cfg, req.body.reservationGrant, handoff, reserva)) {
+        const grant = reserva && verifyReservationGrant(cfg, req.body.reservationGrant, handoff, reserva);
+        if (!grant) {
           reservaResult = { status: 'nao_autorizada' };
-          warnings.push('As datas foram preenchidas no contrato, mas não foram bloqueadas: a confirmação de bloqueio não corresponde às datas autorizadas no BancoImob.');
+          warnings.push('O bloqueio confirmado no BancoImob permanece no período original. As datas diferentes do contrato não alteraram o calendário.');
         } else {
           try {
-            reservaResult = await saveReservaFromContract(cfg, handoff, reserva);
-            saved.reserva = reservaResult.status === 'criada' || reservaResult.status === 'existente';
+            reservaResult = await saveReservaFromContract(cfg, handoff, reserva, grant.reservation_id);
+            saved.reserva = reservaResult.status === 'atualizada';
             if (reservaResult.warning) warnings.push(reservaResult.warning);
           } catch (error) {
             reservaResult = { status: 'erro' };
-            warnings.push('As datas do contrato não foram bloqueadas no calendário: ' + (error.message || 'erro ao gravar.'));
+            warnings.push('O bloqueio confirmado permanece no calendário, mas os dados do contrato não foram associados a ele: ' + (error.message || 'erro ao gravar.'));
           }
         }
       }
