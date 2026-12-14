@@ -1182,27 +1182,45 @@ async function readContractHandoffResponse(response){
 function askContractDates(imovelId){
  return new Promise(resolve=>{
   const overlay=document.createElement('div');overlay.className='backdrop';
-  overlay.innerHTML='<section class="modal contract-dates-modal" role="dialog" aria-modal="true" aria-labelledby="contractDatesTitle"><div class="modal-head"><div><small class="kicker">GERAR CONTRATO</small><h2 id="contractDatesTitle">Quais são as datas da locação?</h2></div><button type="button" data-date-cancel aria-label="Fechar">×</button></div><p class="field-help">O BancoImob confere a disponibilidade. Ao confirmar o bloqueio, as datas ficam reservadas imediatamente até você liberá-las manualmente no calendário. As mesmas datas serão preenchidas no Gerador de Contratos.</p><div class="contract-date-grid"><label>Check-in<input id="contract-checkin" type="date" required></label><label>Check-out<input id="contract-checkout" type="date" required></label></div><div id="contract-date-status" class="contract-date-status" aria-live="polite"></div><div class="actions"><button type="button" class="btn secondary" data-date-cancel>Cancelar</button><button type="button" class="btn secondary" id="contract-date-no-block" disabled>Gerar sem bloquear</button><button type="button" class="btn primary" id="contract-date-block" disabled>Confirmar e bloquear</button></div></section>';
+  overlay.innerHTML='<section class="modal contract-dates-modal" role="dialog" aria-modal="true" aria-labelledby="contractDatesTitle"><div class="modal-head"><div><small class="kicker">GERAR CONTRATO</small><h2 id="contractDatesTitle">Quais são as datas da locação?</h2></div><button type="button" data-date-cancel aria-label="Fechar">×</button></div><p class="field-help">O BancoImob confere a disponibilidade. Ao confirmar o bloqueio, as datas ficam reservadas imediatamente até você liberá-las manualmente no calendário. As mesmas datas serão preenchidas no Gerador de Contratos.</p><div class="contract-date-grid"><label>Check-in<input id="contract-checkin" type="date" required></label><label>Check-out<input id="contract-checkout" type="date" required></label></div><div id="contract-date-status" class="contract-date-status" aria-live="polite"></div><div class="actions"><button type="button" class="btn secondary" data-date-cancel>Cancelar</button><button type="button" class="btn secondary" id="contract-date-release" hidden disabled>Liberar bloqueio</button><button type="button" class="btn secondary" id="contract-date-no-block" disabled>Gerar sem bloquear</button><button type="button" class="btn primary" id="contract-date-block" disabled>Confirmar e bloquear</button></div></section>';
   document.body.append(overlay);
-  const startInput=overlay.querySelector('#contract-checkin'),endInput=overlay.querySelector('#contract-checkout'),status=overlay.querySelector('#contract-date-status'),noBlock=overlay.querySelector('#contract-date-no-block'),block=overlay.querySelector('#contract-date-block');
+  const startInput=overlay.querySelector('#contract-checkin'),endInput=overlay.querySelector('#contract-checkout'),status=overlay.querySelector('#contract-date-status'),noBlock=overlay.querySelector('#contract-date-no-block'),block=overlay.querySelector('#contract-date-block'),release=overlay.querySelector('#contract-date-release');
   let finished=false;
   const finish=value=>{if(finished)return;finished=true;overlay.remove();resolve(value)};
   overlay.querySelectorAll('[data-date-cancel]').forEach(button=>button.onclick=()=>finish(null));
   overlay.onclick=e=>{if(e.target===overlay)finish(null)};
-  const activeReservations=state.reservations.filter(row=>row.imovel_id===imovelId&&!/(cancelad|liberad|dispon[ií]vel)/i.test(String(row.status||'')));
+  let activeReservations=state.reservations.filter(row=>row.imovel_id===imovelId&&!/(cancelad|liberad|dispon[ií]vel)/i.test(String(row.status||'')));
   const update=()=>{
    const start=startInput.value,end=endInput.value;
    endInput.min=start||'';
    const valid=/^\d{4}-\d{2}-\d{2}$/.test(start)&&/^\d{4}-\d{2}-\d{2}$/.test(end)&&end>start;
-   if(!valid){status.textContent='Informe um check-in e um check-out posterior.';noBlock.disabled=true;block.disabled=true;return}
+   if(!valid){status.textContent='Informe um check-in e um check-out posterior.';noBlock.disabled=true;block.disabled=true;release.hidden=true;release.disabled=true;return}
    const nights=stayNights(start,end),minimum=calStayMinimumNights(start,end);
-   if(nights<minimum){status.textContent='Este período exige no mínimo '+minimum+' diárias.';noBlock.disabled=true;block.disabled=true;return}
+   if(nights<minimum){status.textContent='Este período exige no mínimo '+minimum+' diárias.';noBlock.disabled=true;block.disabled=true;release.hidden=true;release.disabled=true;return}
    const conflicts=activeReservations.filter(row=>row.data_inicio<end&&row.data_fim>start);
    if(conflicts.length){
     const first=conflicts[0];
     status.innerHTML='<b>Conflito de disponibilidade:</b> '+conflicts.length+' período(s) já ocupado(s). Primeiro conflito: '+safe(date(first.data_inicio))+' a '+safe(date(first.data_fim))+(first.cliente_nome?' · '+safe(first.cliente_nome):'')+'. Você pode gerar sem bloquear, mas não reservar este intervalo.';
    }else status.innerHTML='<b>Período disponível.</b> '+nights+' diária(s). Se confirmar, o calendário será bloqueado quando o contrato for efetivamente gerado.';
+   const releasable=conflicts.filter(row=>(row.status==='bloqueado'||(row.status==='reservado'&&String(row.observacao||'').startsWith('Bloqueio confirmado no BancoImob')))&&(isAdmin()||row.user_id===state.user.id));
+   release.hidden=!releasable.length;release.disabled=!releasable.length;
    noBlock.disabled=false;block.disabled=conflicts.length>0;
+  };
+  release.onclick=async()=>{
+   const start=startInput.value,end=endInput.value;
+   const releasable=activeReservations.filter(row=>row.data_inicio<end&&row.data_fim>start&&
+    (row.status==='bloqueado'||(row.status==='reservado'&&String(row.observacao||'').startsWith('Bloqueio confirmado no BancoImob')))&&
+    (isAdmin()||row.user_id===state.user.id));
+   const ids=releasable.map(row=>row.id).filter(Boolean);
+   if(!ids.length)return;
+   release.disabled=true;
+   const {error}=await db.from('mare_reservas').delete().in('id',ids);
+   if(error){release.disabled=false;status.textContent='Não foi possível liberar: '+error.message;return}
+   activeReservations=activeReservations.filter(row=>!ids.includes(row.id));
+   state.reservations=state.reservations.filter(row=>!ids.includes(row.id));
+   await stampPricesDatesUpdated(imovelId);
+   update();
+   status.innerHTML='<b>Bloqueio liberado.</b> '+status.innerHTML;
   };
   startInput.onchange=update;endInput.onchange=update;update();
   noBlock.onclick=()=>finish({start:startInput.value,end:endInput.value,block:false});
