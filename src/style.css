@@ -907,3 +907,22 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 .cal-home-list .analytics-home-reaction{font-weight:700}
 .cal-home-list .analytics-home-reaction.analytics-like{color:#1d7a43}
 .cal-home-list .analytics-home-reaction.analytics-dislike{color:#b3261e}
+
+
+/* Modais de datas do contrato e troca de conta do administrador. */
+.contract-dates-modal,.account-switch-modal{width:min(560px,calc(100vw - 28px));max-height:min(86vh,760px);overflow:auto}
+.contract-date-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}
+.contract-date-grid label{display:grid;gap:7px;font-size:12px;font-weight:700;color:var(--theme-text)}
+.contract-date-grid input,.account-switch-modal input{width:100%;min-width:0;border:1px solid var(--theme-line);border-radius:10px;padding:11px 12px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
+.contract-date-status{min-height:24px;margin:8px 0 12px;color:var(--theme-muted);font-size:12px}
+.contract-date-status.is-error{color:#b3261e;font-weight:700}
+.account-switch-modal>input{margin:8px 0 12px}
+.account-switch-list{display:grid;gap:7px;max-height:52vh;overflow:auto}
+.account-switch-user{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px;border:1px solid var(--theme-line);border-radius:10px;background:var(--theme-surface);color:var(--theme-text);text-align:left;cursor:pointer}
+.account-switch-user:hover{background:var(--theme-surface-2)}
+.account-switch-user span:first-child{display:grid;gap:3px;min-width:0}
+.account-switch-user b,.account-switch-user small{overflow-wrap:anywhere}
+.account-switch-user small{color:var(--theme-muted);font-size:11px}
+.account-switch-user span:last-child{white-space:nowrap;font-size:11px;font-weight:800;color:var(--theme-gold)}
+.account-switch-note{padding:8px 12px;color:var(--theme-muted);font-size:11px;overflow-wrap:anywhere}
+@media(max-width:520px){.contract-date-grid{grid-template-columns:1fr}.contract-dates-modal .actions{display:grid;grid-template-columns:1fr}.account-switch-user{align-items:flex-start}}
