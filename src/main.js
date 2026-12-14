@@ -693,7 +693,7 @@ function getStayQuote(home,filters){
  if(nights<minNights)return null;
  return {type:'diaria',amount,nights,start,end,rate:amount/nights,row:used[0]};
 }
-function isHomeAvailable(home,filters){const start=filters.startDate,end=filters.endDate;if(!start||!end||end<=start)return true;return !state.reservations.some(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<end&&r.data_fim>start)}
+function isHomeAvailable(home,filters){const start=filters.startDate,end=filters.endDate;if(!start||!end||end<=start)return true;if(stayNights(start,end)<calStayMinimumNights(start,end))return false;return !state.reservations.some(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<end&&r.data_fim>start)}
 /* A faixa de preço compara o valor total da hospedagem. */
 function priceMatches(home,filters){const hasPrice=filters.minPrice!==''||filters.maxPrice!=='';if(!hasPrice)return true;if(!hasPeriod(filters))return true;const quote=getStayQuote(home,filters);if(!quote)return false;const min=filters.minPrice===''?null:Number(filters.minPrice),max=filters.maxPrice===''?null:Number(filters.maxPrice);if(min!==null&&(!Number.isFinite(min)||min<0))return false;if(max!==null&&(!Number.isFinite(max)||max<0))return false;return (min===null||quote.amount>=min)&&(max===null||quote.amount<=max)}
 /* Faixa de preço do menu suspenso: chave "min-max" (vazio = sem limite). */
