@@ -16,7 +16,7 @@
  * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
  * Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 /* ==========================================================================
  * SEÇÃO: owner-profile — proprietários + analytics
@@ -347,14 +347,30 @@ function visitorDetails(events, limit = 100) {
     });
 }
 
-async function handleAnalytics(cfg, res) {
+async function handleAnalytics(cfg, res, userId, admin) {
   try {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
     const headers = { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret };
+    let propertyFilter = '';
+    if (!admin) {
+      const homes = await dbRequest(cfg, 'mare_imoveis?select=id&user_id=eq.' + encodeURIComponent(userId));
+      const ids = [...new Set((homes || []).map(row => String(row.id || '')).filter(id => /^[0-9a-f-]{36}$/i.test(id)))];
+      if (!ids.length) {
+        const blank = emptyStats();
+        return respond(res, 200, {
+          pendingMigration: false, pendingIntelligenceMigration: false,
+          geral: { hoje: blank, '7d': blank, '30d': blank },
+          imoveis: {}, visitantesRecentes: {}, visitantesDetalhe: [],
+          atualizadoEm: now.toISOString()
+        });
+      }
+      propertyFilter = '&imovel_id=in.(' + ids.join(',') + ')';
+    }
     const fetchEvents = select => fetch(
       cfg.base + '/rest/v1/mare_anuncio_eventos?select=' + select +
-      '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
+      '&created_at=gte.' + encodeURIComponent(since) + propertyFilter +
+      '&order=created_at.desc&limit=20000',
       { headers }
     );
     /* screen_width/screen_height/language entram nos três selects (full/mid/legacy).
@@ -545,11 +561,14 @@ async function handler(req, res) {
     stage = 'validating BancoImob session';
     const user = await verifyUser(cfg, req.headers.authorization);
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
-    if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: action === 'analytics' ? 'Somente o administrador pode ver os acessos aos anúncios.' : 'Somente o administrador pode gerenciar dados contratuais.' });
+    const admin = String(user.email || '').toLowerCase() === ADMIN_EMAIL;
+    if (!admin && action !== 'analytics') {
+      return respond(res, 403, { error: 'Somente o administrador pode gerenciar dados contratuais e limpar relatórios.' });
+    }
 
     if (req.method === 'GET' && action === 'analytics') {
-      stage = 'loading announcement analytics';
-      return handleAnalytics(cfg, res);
+      stage = 'loading announcement analytics for this account';
+      return handleAnalytics(cfg, res, user.id, admin);
     }
 
     if (req.method === 'GET' && action === 'analytics-badge') {
@@ -605,6 +624,42 @@ return handler;
  * ========================================================================== */
 const handleTeamUsers = (() => {
 const clean = (value, max = 200) => String(value ?? '').trim().slice(0, max);
+const ADMIN_EMAIL = 'andrebronca60@gmail.com';
+const RETURN_COOKIE = 'bi_admin_return';
+
+function readReturnCookie(req, serviceKey) {
+  const raw = String(req.headers.cookie || '').split(';').map(part => part.trim())
+    .find(part => part.startsWith(RETURN_COOKIE + '='));
+  if (!raw) return null;
+  const value = decodeURIComponent(raw.slice(RETURN_COOKIE.length + 1));
+  const parts = value.split('.');
+  if (parts.length !== 2) return null;
+  const expected = createHmac('sha256', serviceKey).update(parts[0]).digest('base64url');
+  const suppliedBytes = Buffer.from(parts[1]);
+  const expectedBytes = Buffer.from(expected);
+  if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) return null;
+  try { return JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); } catch { return null; }
+}
+function writeReturnCookie(res, req, payload, serviceKey) {
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = createHmac('sha256', serviceKey).update(encoded).digest('base64url');
+  const secure = String(req.headers['x-forwarded-proto'] || req.headers.origin || '').startsWith('https') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', RETURN_COOKIE + '=' + encodeURIComponent(encoded + '.' + signature) +
+    '; Path=/api/team-users; HttpOnly; SameSite=Strict; Max-Age=' + (payload ? 43200 : 0) + secure);
+}
+async function generateMagicToken(url, adminHeaders, email) {
+  const response = await fetch(url + '/auth/v1/admin/generate_link', {
+    method: 'POST', headers: adminHeaders,
+    body: JSON.stringify({ type: 'magiclink', email })
+  });
+  const result = await response.json().catch(() => ({}));
+  const tokenHash = result?.properties?.hashed_token || result?.hashed_token || '';
+  if (!response.ok || !tokenHash) {
+    console.error('[BancoImob account switch] magic link error', response.status, result?.msg || result?.message || '');
+    throw new Error('Não foi possível trocar de conta com segurança.');
+  }
+  return tokenHash;
+}
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -624,12 +679,58 @@ async function handler(req, res) {
     });
     if (!verified.ok) return res.status(401).json({ error: 'Sessão inválida ou expirada.' });
     const currentUser = await verified.json();
-    if (String(currentUser.email || '').toLowerCase() !== 'andrebronca60@gmail.com') {
-      return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
-    }
     if (!serviceKey) return res.status(503).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY na Vercel para habilitar o gerenciamento de usuários.' });
 
     const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
+    const action = String(req.query?.action || req.body?.action || '');
+    const isAdmin = String(currentUser.email || '').toLowerCase() === ADMIN_EMAIL;
+
+    if (req.method === 'GET' && action === 'impersonation-status') {
+      const payload = readReturnCookie(req, serviceKey);
+      const active = Boolean(payload && Number(payload.exp) > Date.now() && payload.targetId === currentUser.id);
+      return res.status(200).json({
+        active,
+        targetEmail: active ? currentUser.email : null,
+        adminEmail: active ? payload.adminEmail : null
+      });
+    }
+
+    if (req.method === 'POST' && action === 'impersonate-return') {
+      const payload = readReturnCookie(req, serviceKey);
+      if (!payload || Number(payload.exp) <= Date.now() || payload.targetId !== currentUser.id) {
+        return res.status(403).json({ error: 'A sessão de troca de conta expirou. Entre novamente como administrador.' });
+      }
+      const adminResponse = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(payload.adminId), { headers: adminHeaders });
+      const adminUser = await adminResponse.json().catch(() => ({}));
+      if (!adminResponse.ok || String(adminUser.email || '').toLowerCase() !== ADMIN_EMAIL) {
+        return res.status(403).json({ error: 'Não foi possível validar a conta de administrador original.' });
+      }
+      const tokenHash = await generateMagicToken(url, adminHeaders, adminUser.email);
+      writeReturnCookie(res, req, null, serviceKey);
+      return res.status(200).json({ token_hash: tokenHash });
+    }
+
+    if (!isAdmin) return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
+
+    if (req.method === 'POST' && action === 'impersonate-start') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const targetId = String(body.targetUserId || '').trim();
+      if (!/^[0-9a-f-]{36}$/i.test(targetId) || targetId === currentUser.id) {
+        return res.status(400).json({ error: 'Selecione outra conta válida.' });
+      }
+      const targetResponse = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(targetId), { headers: adminHeaders });
+      const targetUser = await targetResponse.json().catch(() => ({}));
+      if (!targetResponse.ok || !targetUser.id || String(targetUser.email || '').toLowerCase() === ADMIN_EMAIL) {
+        return res.status(404).json({ error: 'A conta selecionada não foi encontrada ou não pode ser acessada.' });
+      }
+      const tokenHash = await generateMagicToken(url, adminHeaders, targetUser.email);
+      writeReturnCookie(res, req, {
+        adminId: currentUser.id, adminEmail: currentUser.email,
+        targetId: targetUser.id, exp: Date.now() + 12 * 60 * 60 * 1000
+      }, serviceKey);
+      return res.status(200).json({ token_hash: tokenHash, targetEmail: targetUser.email });
+    }
+
     if (req.method === 'GET') {
       const response = await fetch(url + '/auth/v1/admin/users?page=1&per_page=100', { headers: adminHeaders });
       const result = await response.json().catch(() => ({}));
