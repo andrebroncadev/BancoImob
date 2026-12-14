@@ -675,6 +675,8 @@ function stayNights(a,b){return Math.round((new Date(b+'T12:00:00')-new Date(a+'
 function getStayQuote(home,filters){
  const start=filters.startDate,end=filters.endDate;if(!start||!end||end<=start)return null;
  const nights=stayNights(start,end),rows=state.prices.filter(r=>r.imovel_id===home.id&&Number(r.valor)>0);
+ const holidayMin=calStayMinimumNights(start,end);
+ if(nights<holidayMin)return null;
  const pack=rows.find(r=>r.tipo==='pacote'&&r.data_inicio===start&&r.data_fim===end);
  if(pack&&nights>=(Number(pack.noites_minimas)||1))return {type:'pacote',amount:Number(pack.valor),nights,start,end,rate:null,row:pack};
  const daily=rows.filter(r=>r.tipo==='diaria');
@@ -738,7 +740,7 @@ async function stampPricesDatesUpdated(imovelId){
 }
 function calDailyRate(home,day){
  const rows=state.prices.filter(r=>r.imovel_id===home.id&&Number(r.valor)>0);
- const packs=rows.filter(r=>r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<=r.data_fim);
+ const packs=rows.filter(r=>r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim);
  const pack=packs.find(r=>r.data_inicio===day)||packs[0];
  if(pack){const packNights=Math.max(1,stayNights(pack.data_inicio,pack.data_fim)),share=Number(pack.valor)/packNights;return {label:'Pacote R$ '+share.toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'pacote',value:share,total:Number(pack.valor),nights:packNights,row:pack}}
  const daily=rows.filter(r=>r.tipo==='diaria');
@@ -748,7 +750,7 @@ function calDailyRate(home,day){
  if(base)return {label:'R$ '+Number(base.valor).toLocaleString('pt-BR',{maximumFractionDigits:0}),type:'base',value:Number(base.valor)};
  return null;
 }
-function calDayReservation(home,day){return state.reservations.find(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<=day&&r.data_fim>=day)||null}
+function calDayReservation(home,day){return state.reservations.find(r=>r.imovel_id===home.id&&['bloqueado','reservado','confirmado'].includes(String(r.status||'').toLowerCase())&&r.data_inicio<=day&&r.data_fim>day)||null}
 /* SEMANTICA DE DATAS (regra do Andre): tocar no dia 1 e depois no dia 5
  * = check-in dia 1, checkout dia 5, 4 diarias (checkout - check-in).
  * Marcado/ocupado do check-in ate o checkout inclusive (1,2,3,4,5).
@@ -757,7 +759,7 @@ function calDayReservation(home,day){return state.reservations.find(r=>r.imovel_
  * checkout: nao salva nada; tocar o mesmo dia de novo limpa a selecao. */
 function calSelRange(){if(!cal.selStart||!cal.selEnd||cal.selEnd<=cal.selStart)return null;return {start:cal.selStart,end:cal.selEnd}}
 /* Pacote que cobre um dia do calendario (tipo='pacote', valor total). */
-function calPackageForDay(home,day){if(!home)return null;const packs=state.prices.filter(r=>r.imovel_id===home.id&&r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<=r.data_fim);return packs.find(r=>r.data_inicio===day)||packs[0]||null}
+function calPackageForDay(home,day){if(!home)return null;const packs=state.prices.filter(r=>r.imovel_id===home.id&&r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&day>=r.data_inicio&&day<r.data_fim);return packs.find(r=>r.data_inicio===day)||packs[0]||null}
 
 /* PACOTES DE FERIADO: feriado costuma ser pacote no litoral — os dias ja
  * vem agrupados e tocar em qualquer dia do pacote seleciona o pacote
@@ -780,7 +782,7 @@ function calHolidayPackages(year){
  const easter=calEasterIso(year),fixed=(mo,d)=>calIso(new Date(year,mo-1,d));
  const list=[
   {name:'Aniversário de São Paulo',start:fixed(1,22),end:fixed(1,25)},
-  {name:'Carnaval',start:calAddDays(easter,-50),end:calAddDays(easter,-46)},
+  {name:'Carnaval',start:calAddDays(easter,-50),end:calAddDays(easter,-45)},
   {name:'Semana Santa',start:calAddDays(easter,-3),end:easter},
   calBridgePackage('Tiradentes',fixed(4,21)),
   calBridgePackage('Dia do Trabalho',fixed(5,1)),
@@ -798,7 +800,8 @@ function calHolidayPackages(year){
  for(const p of list){const last=merged[merged.length-1];if(last&&p.start<last.end){if(p.end>last.end)last.end=p.end;if(!last.name.includes(p.name))last.name+=' + '+p.name}else merged.push({...p})}
  calHolidayCache[year]=merged;return merged;
 }
-function calHolidayForDay(day){const y=Number(day.slice(0,4)),all=[...calHolidayPackages(y-1),...calHolidayPackages(y)];return all.find(p=>p.start===day)||all.find(p=>day>=p.start&&day<=p.end)||null}
+function calHolidayForDay(day){const y=Number(day.slice(0,4)),all=[...calHolidayPackages(y-1),...calHolidayPackages(y)];return all.find(p=>p.start===day)||all.find(p=>day>=p.start&&day<p.end)||null}
+function calStayMinimumNights(start,end){const first=Number(start.slice(0,4))-1,last=Number(end.slice(0,4))+1;let minimum=1;for(let year=first;year<=last;year++)for(const holiday of calHolidayPackages(year)){if(normalizeSearchText(holiday.name).includes('carnaval')&&start<holiday.end&&end>holiday.start)minimum=Math.max(minimum,5)}return minimum}
 function calHolidayForRange(start,end){const p=calHolidayForDay(start);return p&&p.start===start&&p.end===end?p:null}
 /* Toque num dia do calendario -> nova selecao. Selecao manual em curso
  * (inicio sem fim) sempre fecha avulso, mesmo dentro de feriado. Pacote
@@ -1178,7 +1181,7 @@ function openReservationCalendar(imovelId){
   overlay.querySelectorAll('[data-month-next]').forEach(b=>b.onclick=()=>{month.setMonth(month.getMonth()+1);render()});
   overlay.querySelectorAll('[data-res-edit]').forEach(b=>b.onclick=()=>{const r=rows.find(x=>x.id===b.dataset.resEdit),f=overlay.querySelector('#reservation-form');if(!r||!f)return;f.elements.id.value=r.id;f.elements.data_inicio.value=r.data_inicio;f.elements.data_fim.value=r.data_fim;f.elements.status.value=r.status;f.elements.cliente_nome.value=r.cliente_nome||'';f.elements.observacao.value=r.observacao||'';overlay.querySelector('#reservation-form-title').textContent='Editar período';f.scrollIntoView({behavior:'smooth',block:'center'})});
   overlay.querySelectorAll('[data-res-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.resDelete);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say('Período excluído.')});
-  const form=overlay.querySelector('#reservation-form');if(form){form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');save.disabled=true;save.textContent='Salvando…';const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say(id?'Período atualizado.':'Período registrado.')};overlay.querySelector('[data-res-reset]').onclick=()=>{form.reset();form.elements.id.value='';overlay.querySelector('#reservation-form-title').textContent='Registrar período'};}
+  const form=overlay.querySelector('#reservation-form');if(form){form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');save.disabled=true;save.textContent='Salvando…';const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say(id?'Período atualizado.':'Período registrado.')};overlay.querySelector('[data-res-reset]').onclick=()=>{form.reset();form.elements.id.value='';overlay.querySelector('#reservation-form-title').textContent='Registrar período'};}
  };
  overlay.innerHTML='<section class="modal reservation-modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">DISPONIBILIDADE</small><h2>'+safe(p.titulo)+'</h2><p class="field-help">'+safe(p.bairro||'')+'</p><span id="res-freshness">'+priceFreshnessHtml(p)+'</span></div><button type="button" data-res-close aria-label="Fechar">×</button></div><div class="reservation-calendar-body"></div></section>';
  document.body.append(overlay);overlay.querySelector('[data-res-close]').onclick=()=>overlay.remove();overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};render();
