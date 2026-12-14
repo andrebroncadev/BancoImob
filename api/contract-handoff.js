@@ -70,6 +70,19 @@ async function resolveOwnerProfile(cfg, propertyOwnerName) {
   const winners = pool.filter(match => match.type === best);
   return winners.length === 1 ? winners[0].profile : null;
 }
+/* Datas da locação escolhidas no BancoImob viajam embutidas no token
+ * (só o hash é gravado; data não vira dado permanente). */
+function cleanHandoffDates(input) {
+  const checkin = String(input?.checkin || '');
+  const checkout = String(input?.checkout || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(checkin) || !/^\d{4}-\d{2}-\d{2}$/.test(checkout)) return null;
+  const nights = Math.round((Date.parse(checkout + 'T12:00:00Z') - Date.parse(checkin + 'T12:00:00Z')) / 86400000);
+  return nights > 0 && nights <= 365 ? { checkin, checkout } : null;
+}
+function datesFromToken(token) {
+  const parts = String(token || '').split('.');
+  return parts.length === 3 ? cleanHandoffDates({ checkin: parts[1], checkout: parts[2] }) : null;
+}
 function tokenHash(token) {
   return createHash('sha256').update(String(token || '')).digest('hex');
 }
@@ -360,7 +373,8 @@ export default async function handler(req, res) {
        * completo apenas quando a correspondência é única; senão mantém o
        * comportamento anterior e não arrisca preencher dados de outra pessoa. */
       const matchedOwner = await resolveOwnerProfile(cfg, name);
-      const token = randomBytes(32).toString('hex');
+      const dates = cleanHandoffDates(req.body?.dates);
+      const token = randomBytes(32).toString('hex') + (dates ? '.' + dates.checkin + '.' + dates.checkout : '');
       const key = matchedOwner?.owner_key || ownerKey(name);
       const resolvedName = matchedOwner?.owner_name || name;
       const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
@@ -416,7 +430,8 @@ export default async function handler(req, res) {
         ownerName: ownerProfileRow?.owner_name || handoff.owner_name || home.proprietario || '',
         ownerProfile: ownerProfileRow ? normalizeOwnerDetails(ownerProfileRow.details) : null,
         propertyDetails,
-        agencyProfile
+        agencyProfile,
+        dates: datesFromToken(token)
       });
     }
     if (req.method === 'GET' && action === 'owners') {

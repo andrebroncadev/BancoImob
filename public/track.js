@@ -441,8 +441,10 @@
         '.bi-name-help{margin:8px 0 18px;font-size:14px;line-height:1.5;color:#5c646c}' +
         '.bi-name-card input{width:100%;box-sizing:border-box;font-size:16px;padding:14px;border:1px solid #d8d2c2;border-radius:12px;background:#fff;color:#22303f;outline:none}' +
         '.bi-name-card input:focus{border-color:#4C8BF5;box-shadow:0 0 0 3px rgba(76,139,245,.25)}' +
-        '.bi-name-ok{display:block;width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:#4C8BF5;color:#fff;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer}' +
-        '.bi-name-ok:disabled{background:#bcd4f9;cursor:default}' +
+        '.bi-name-ok{display:block;width:100%;margin-top:14px;padding:15px;border:0;border-radius:14px;background:#4C8BF5;color:#fff;font-family:inherit;font-size:16px;font-weight:700;cursor:pointer;position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}' +
+        '.bi-name-ok.bi-name-off{background:#bcd4f9}' +
+        '.bi-name-ok .bi-name-fill{position:absolute;inset:0;width:0;background:rgba(23,52,91,.38);pointer-events:none}' +
+        '.bi-name-ok .bi-name-label{position:relative;pointer-events:none}' +
         '.bi-name-micro{margin:12px 0 0;text-align:center;font-size:12px;line-height:1.45;color:#8a9097}' +
         '.bi-name-shake{animation:bi-name-shake .35s ease}' +
         '@keyframes bi-name-fade{from{opacity:0}to{opacity:1}}' +
@@ -458,7 +460,7 @@
         '<label id="bi-name-title" for="bi-name-input">Como podemos te chamar?</label>' +
         '<p class="bi-name-help">Conta seu nome pra ver o anúncio completo e a gente já te atende pelo nome.</p>' +
         '<input id="bi-name-input" type="text" name="name" placeholder="Seu nome" autocomplete="name" autocapitalize="words" enterkeyhint="go" maxlength="80">' +
-        '<button type="button" class="bi-name-ok" disabled>Ver o anúncio</button>' +
+        '<button type="button" class="bi-name-ok bi-name-off" aria-disabled="true"><span class="bi-name-fill"></span><span class="bi-name-label">Ver o anúncio</span></button>' +
         '<p class="bi-name-micro">Sem cadastro, sem senha. Só pra te chamar pelo nome.</p>' +
         '</div>';
       document.body.appendChild(wrap);
@@ -479,7 +481,11 @@
         var letters = cleanName().match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g);
         return Boolean(letters && letters.length >= 2);
       }
-      function syncOk() { okBtn.disabled = !nameIsValid(); }
+      function syncOk() {
+        var valid = nameIsValid();
+        okBtn.classList.toggle('bi-name-off', !valid);
+        okBtn.setAttribute('aria-disabled', String(!valid));
+      }
       input.addEventListener('input', syncOk);
       input.addEventListener('change', syncOk);
       function shake() {
@@ -501,7 +507,51 @@
         flush();
         closeNameBox();
       }
-      okBtn.addEventListener('click', confirmName);
+      /* Jeito escondido de entrar sem nome: pressionar e segurar o
+       * botão por ~1,2s. O botão vai enchendo enquanto segura — quem
+       * explora descobre, sem nenhuma dica escrita. Soltar antes
+       * cancela. Quem pula não é perguntado de novo neste aparelho e
+       * o acesso registra normalmente, sem nome confirmado. */
+      var holdFill = okBtn.querySelector('.bi-name-fill');
+      var holdStart = 0, holdFrame = 0, holdDone = false;
+      function skipName() {
+        nameBoxState = 'skipped';
+        save('localStorage', 'bancoimob:name-box-v2', 'skipped');
+        save('sessionStorage', 'bancoimob:name-box-v2', 'skipped');
+        closeNameBox();
+      }
+      function holdStep(now) {
+        var pct = Math.min(1, (now - holdStart) / 1200);
+        holdFill.style.width = (pct * 100) + '%';
+        if (pct >= 1) { holdDone = true; skipName(); return; }
+        holdFrame = requestAnimationFrame(holdStep);
+      }
+      function holdBegin(event) {
+        if (nameIsValid() || holdStart) return;
+        if (event && event.pointerType === 'mouse' && event.button !== 0) return;
+        holdStart = performance.now();
+        holdFrame = requestAnimationFrame(holdStep);
+      }
+      function holdCancel() {
+        if (holdFrame) cancelAnimationFrame(holdFrame);
+        holdFrame = 0; holdStart = 0;
+        if (!holdDone) holdFill.style.width = '0';
+      }
+      okBtn.addEventListener('pointerdown', holdBegin);
+      okBtn.addEventListener('pointerup', holdCancel);
+      okBtn.addEventListener('pointerleave', holdCancel);
+      okBtn.addEventListener('pointercancel', holdCancel);
+      okBtn.addEventListener('contextmenu', function (event) { event.preventDefault(); });
+      okBtn.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) holdBegin(null);
+      });
+      okBtn.addEventListener('keyup', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') holdCancel();
+      });
+      okBtn.addEventListener('click', function () {
+        if (holdDone) return;
+        confirmName();
+      });
       input.addEventListener('keydown', function (event) {
         if (event.key === 'Enter') { event.preventDefault(); confirmName(); }
       });

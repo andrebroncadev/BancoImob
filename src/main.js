@@ -6,7 +6,7 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
 const ready = Boolean(url && key);
 const db = ready ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
 const app = document.querySelector('#app');
-const themeKey='remax-unified-theme';
+const themeKey='bronca-unified-theme';
 /* TEMA: sem botão flutuante (ele ficava por cima da barra inferior). O
  * controle vive no menu de perfil, aberto pelo avatar na navegação. */
 function applyTheme(theme){const root=document.documentElement;root.dataset.theme=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='dark'?'#222326':'#ffffff';const label=document.querySelector('#profile-theme');if(label)label.textContent=theme==='dark'?'☀ Modo claro':'☾ Modo escuro';}
@@ -1110,8 +1110,32 @@ async function readContractHandoffResponse(response){
  if(!response.ok)throw new Error(data?.error||data?.message||'A API do BancoImob retornou HTTP '+response.status+'.');
  return data;
 }
+/* CONTRATO: pede as datas da locação num passo rápido e elas chegam
+ * pré-preenchidas no Contract Generator (via token do handoff, sem
+ * gravar data como dado permanente). Dá para seguir sem datas. */
+function askContractDates(imovelId,button){
+ const home=state.homes.find(h=>h.id===imovelId);
+ const preIn=state.filters.startDate||'',preOut=state.filters.endDate||'';
+ const overlay=document.createElement('div');overlay.className='backdrop';
+ overlay.innerHTML='<section class="modal contract-dates" role="dialog" aria-modal="true" aria-labelledby="contractDatesTitle"><div class="modal-head"><div><small class="kicker">GERAR CONTRATO</small><h2 id="contractDatesTitle">Quais são as datas?</h2></div><button type="button" data-cd-close aria-label="Fechar">×</button></div><p class="field-help">'+safe(home?.apelido_privado||home?.titulo||'Imóvel')+' — as datas já entram preenchidas no contrato. Você pode ajustar lá.</p><div class="contract-dates-grid"><label>Check-in<input type="date" id="cd-checkin" value="'+safe(preIn)+'"></label><label>Check-out<input type="date" id="cd-checkout" value="'+safe(preOut)+'"></label></div><p class="contract-dates-status" id="cd-status" role="status"></p><div class="actions"><button type="button" class="btn secondary" data-cd-skip>Seguir sem datas</button><button type="button" class="btn primary" data-cd-go>Gerar contrato</button></div></section>';
+ document.body.append(overlay);
+ const inEl=overlay.querySelector('#cd-checkin'),outEl=overlay.querySelector('#cd-checkout'),status=overlay.querySelector('#cd-status');
+ const nights=()=>{const a=inEl.value,b=outEl.value;if(!a||!b)return 0;return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000)};
+ const sync=()=>{outEl.min=inEl.value||'';const n=nights();status.textContent=!inEl.value||!outEl.value?'':n>0?n+(n===1?' diária':' diárias'):'Check-out precisa ser depois do check-in.';status.className='contract-dates-status '+(n>0?'ok':'bad')};
+ inEl.onchange=sync;outEl.onchange=sync;sync();
+ const close=()=>overlay.remove();
+ overlay.querySelector('[data-cd-close]').onclick=close;
+ overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
+ overlay.querySelector('[data-cd-skip]').onclick=()=>{close();startContractHandoff(imovelId,button,null)};
+ overlay.querySelector('[data-cd-go]').onclick=()=>{
+  if(!inEl.value||!outEl.value){status.textContent='Escolha check-in e check-out, ou siga sem datas.';status.className='contract-dates-status bad';return}
+  if(nights()<=0){status.textContent='Check-out precisa ser depois do check-in.';status.className='contract-dates-status bad';return}
+  const dates={checkin:inEl.value,checkout:outEl.value};close();startContractHandoff(imovelId,button,dates);
+ };
+ try{inEl.focus({preventScroll:true})}catch(e){}
+}
 /* CONTRATO: abre uma referência temporária e autenticada do imóvel; não transfere dados pessoais do contrato. */
-async function startContractHandoff(imovelId,button){
+async function startContractHandoff(imovelId,button,dates){
  const popup=window.open('about:blank','_blank');
  if(!popup){say('Permita abrir uma nova janela para gerar o contrato.',true);return}
  if(button){button.disabled=true;button.textContent='Preparando…'}
@@ -1119,7 +1143,7 @@ async function startContractHandoff(imovelId,button){
   const session=await db.auth.getSession();
   const accessToken=session.data.session?.access_token;
   if(!accessToken)throw new Error('Sua sessão expirou. Entre novamente no BancoImob.');
-  const response=await fetch('/api/contract-handoff',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+accessToken},body:JSON.stringify({action:'create',imovelId})});
+  const response=await fetch('/api/contract-handoff',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+accessToken},body:JSON.stringify({action:'create',imovelId,dates:dates||undefined})});
   const result=await readContractHandoffResponse(response);
   if(!response.ok)throw new Error(result.error||'Não foi possível preparar o contrato.');
   popup.opener=null;
@@ -1127,6 +1151,78 @@ async function startContractHandoff(imovelId,button){
  }catch(error){popup.close();say(error.message||'Falha ao abrir o gerador de contratos.',true)}
  finally{if(button){button.disabled=false;button.textContent='Gerar contrato'}}
 }
+
+/* CLIQUE DIREITO (mouse): fora de campos de texto, abre menu próprio.
+ * Num card de imóvel, equivale aos ••• daquele imóvel, no cursor.
+ * No resto da tela, ferramentas padrão + modo escuro. Esc ou clique
+ * fora fecha; setas do teclado navegam. Em input/textarea/select o
+ * menu nativo continua (colar etc.). */
+(function setupContextMenu(){
+ let generalMenu=null;
+ const closeGeneral=()=>{if(generalMenu){generalMenu.remove();generalMenu=null}};
+ const closeCardMenus=()=>{document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open','menu-ctx');m.style.cssText='';const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')})};
+ const place=(el,x,y)=>{el.style.visibility='hidden';document.body.append(el);const r=el.getBoundingClientRect();el.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';el.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+'px';el.style.visibility=''};
+ const goPage=id=>{state.page=id;if(id==='acessos')analyticsState.refreshOnEnter=true;if(id==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()};
+ function openGeneral(x,y){
+  closeGeneral();closeCardMenus();
+  const dark=document.documentElement.dataset.theme==='dark';
+  const items=[
+   [dark?'☀ Modo claro':'☾ Modo escuro',()=>toggleTheme()],
+   ['⌂ Imóveis',()=>goPage('imoveis')],
+   ['R$ Preços e datas',()=>goPage('precos-datas')],
+   ['♡ Revisão rápida',()=>goPage('revisar')],
+   ...(state.page==='imoveis'?[['⌕ Filtros',()=>{const b=document.querySelector('#open-filters');if(b)b.click()}]]:[]),
+   ...(isAdmin()?[['＋ Adicionar imóvel',()=>homeModal()],['⇧ Importar anúncio',()=>goPage('importar')],['◉ Acessos aos anúncios',()=>goPage('acessos')],['♟ Proprietários',()=>goPage('proprietarios')],['♙ Equipe',()=>goPage('equipe')]]:[]),
+   ['↻ Atualizar lista',()=>load()],
+   ['ⓘ Sobre o BancoImob',()=>openAboutModal()]
+  ];
+  generalMenu=document.createElement('div');generalMenu.className='ctx-menu';generalMenu.setAttribute('role','menu');
+  items.forEach(([label,fn],i)=>{
+   if(i===1||i===items.length-2){const hr=document.createElement('hr');generalMenu.append(hr)}
+   const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=label;
+   b.onclick=()=>{closeGeneral();fn()};generalMenu.append(b);
+  });
+  place(generalMenu,x,y);
+  const first=generalMenu.querySelector('button');if(first)first.focus({preventScroll:true});
+ }
+ function openCardMenu(card,x,y){
+  closeGeneral();closeCardMenus();
+  const menu=card.querySelector('.menu');if(!menu)return;
+  menu.classList.add('open','menu-ctx');
+  const btn=card.querySelector('[data-card-menu]');if(btn)btn.setAttribute('aria-expanded','true');
+  menu.style.visibility='hidden';
+  const r=menu.getBoundingClientRect();
+  menu.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';
+  menu.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+'px';
+  menu.style.visibility='';
+  const first=menu.querySelector('button');if(first)first.focus({preventScroll:true});
+ }
+ document.addEventListener('contextmenu',e=>{
+  const t=e.target;
+  if(t.closest('input,textarea,select,[contenteditable="true"]'))return;
+  if(!state.user)return;
+  e.preventDefault();
+  const card=t.closest('[data-home-card]');
+  if(card)openCardMenu(card,e.clientX,e.clientY);else openGeneral(e.clientX,e.clientY);
+ });
+ document.addEventListener('click',e=>{
+  if(generalMenu&&!generalMenu.contains(e.target))closeGeneral();
+  document.querySelectorAll('.menu.menu-ctx.open').forEach(m=>{if(!m.contains(e.target)){m.classList.remove('open','menu-ctx');m.style.cssText=''}});
+ });
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){closeGeneral();closeCardMenus();return}
+  if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;
+  const open=generalMenu||document.querySelector('.menu.open');
+  if(!open)return;
+  const btns=[...open.querySelectorAll('button')];if(!btns.length)return;
+  e.preventDefault();
+  const idx=btns.indexOf(document.activeElement);
+  const next=e.key==='ArrowDown'?btns[(idx+1)%btns.length]:btns[(idx<=0?btns.length:idx)-1];
+  next.focus({preventScroll:true});
+ });
+ window.addEventListener('scroll',()=>{closeGeneral()},true);
+ window.addEventListener('resize',()=>{closeGeneral();closeCardMenus()});
+})();
 /*
  * COMPARTILHAMENTO: mensagem manual, sem dependência do Gemini.
  * O rascunho fica salvo no navegador e separado por imóvel.
@@ -1222,7 +1318,7 @@ function setupAlphabetRails(){
   list.addEventListener('scroll',update,{passive:true});window.addEventListener('scroll',update,{passive:true});const modalScroller=list.closest('.modal');if(modalScroller)modalScroller.addEventListener('scroll',update,{passive:true});update();syncToggle();
  });
 }
-function wire(){document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>startContractHandoff(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
+function wire(){document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-send-whatsapp]').forEach(b=>b.onclick=()=>openWhatsAppComposer(b.dataset.sendWhatsapp,b));document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
 document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const menu=b.parentElement.querySelector('.menu');if(!menu)return;const wasOpen=menu.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open');const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')});if(!wasOpen){menu.classList.add('open');b.setAttribute('aria-expanded','true')}});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});

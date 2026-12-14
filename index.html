@@ -53,7 +53,7 @@
 </section>
 <script>
 (function(){
- const root=document.documentElement,key='remax-unified-theme',drawer=document.getElementById('unifiedSettingsDrawer'),backdrop=document.getElementById('unifiedSettingsBackdrop'),settings=document.getElementById('unifiedSettingsPage'),pages=document.getElementById('usdPages'),status=document.getElementById('uspStatus'),switcher=document.getElementById('uspThemeSwitch');
+ const root=document.documentElement,key='bronca-unified-theme',drawer=document.getElementById('unifiedSettingsDrawer'),backdrop=document.getElementById('unifiedSettingsBackdrop'),settings=document.getElementById('unifiedSettingsPage'),pages=document.getElementById('usdPages'),status=document.getElementById('uspStatus'),switcher=document.getElementById('uspThemeSwitch');
  const siteTitle=(document.title||'Aplicativo').split(/[—|]/)[0].trim()||'Aplicativo';document.getElementById('usdSiteTitle').textContent=siteTitle;
  let deferredPrompt=null;
  function theme(){let t='light';try{t=localStorage.getItem(key)||root.dataset.theme||'light'}catch(e){t=root.dataset.theme||'light'}root.dataset.theme=t;switcher.checked=t==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='dark'?'#222326':'#ffffff';}
