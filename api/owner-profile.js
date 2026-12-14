@@ -732,16 +732,22 @@ async function handler(req, res) {
     }
 
     if (req.method === 'GET') {
-      const response = await fetch(url + '/auth/v1/admin/users?page=1&per_page=100', { headers: adminHeaders });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar os usuários.' });
-      const users = (result.users || []).map(user => ({
+      const allUsers = [];
+      for (let page = 1; page <= 50; page++) {
+        const response = await fetch(url + '/auth/v1/admin/users?page=' + page + '&per_page=100', { headers: adminHeaders });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar os usuários.' });
+        const batch = Array.isArray(result.users) ? result.users : [];
+        allUsers.push(...batch);
+        if (batch.length < 100) break;
+      }
+      const users = allUsers.map(user => ({
         id: user.id,
         email: user.email,
         name: clean(user.user_metadata?.full_name || user.user_metadata?.name || ''),
         created_at: user.created_at,
         last_sign_in_at: user.last_sign_in_at,
-        role: String(user.email || '').toLowerCase() === 'andrebronca60@gmail.com' ? 'Administrador' : 'Consulta'
+        role: String(user.email || '').toLowerCase() === ADMIN_EMAIL ? 'Administrador' : 'Consulta'
       }));
       return res.status(200).json({ users });
     }
