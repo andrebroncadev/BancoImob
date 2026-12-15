@@ -1636,7 +1636,7 @@ function loadTeam(){
    const filtered=users.filter(u=>[u.name,u.email,u.role,u.profile?.display_name,u.profile?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query));
    const list=host.querySelector('#team-results');
    if(list)list.innerHTML=filtered.map(u=>{
-    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;flex:0 0 42px">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
+    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" class="team-user-photo">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
     const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url),profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
     const status=u.active===false?'Desativado':'Ativo';
     const actions=u.role==='Administrador'?'':'<div class="team-user-actions"><button type="button" class="btn secondary" data-team-edit="'+safe(u.id)+'">Gerenciar</button><button type="button" class="btn '+(u.active===false?'primary':'secondary')+'" data-team-toggle="'+safe(u.id)+'">'+(u.active===false?'Reativar':'Desativar')+'</button></div>';
