@@ -678,7 +678,7 @@ function analyticsBrokerFolder(v){
  if(!match)return null;
  const raw=match[1].split('-').filter(Boolean);
  const name=raw.map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
- if(/^(andre|andre-bronca)$/i.test(match[1]))return {id:'andre',name:'André'};
+ if(/^(andre|andre-bronca|andre60|andre-bronca60|andre-60)$/i.test(match[1]))return {id:'andre',name:'André'};
  if(/^(erica|erica-bronca)$/i.test(match[1]))return {id:'erica',name:'Érica'};
  return {id:match[1],name};
 }
@@ -842,7 +842,6 @@ function analyticsListHtml(visitantes) {
     brokerMap.get(folder.id).people.push(v);
   }
   const brokerFolders=[...brokerMap.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
-  const semGrupo = (visitantes || []).filter(v => !analyticsGroupOf(v.visitor_id) && !analyticsBrokerFolder(v));
   let html = '';
   if (brokerFolders.length) {
     html += '<h2 class="analytics-section-title">Equipe · acessos por corretor</h2><div class="analytics-people analytics-groups">' +
@@ -852,10 +851,10 @@ function analyticsListHtml(visitantes) {
     html += '<h2 class="analytics-section-title">Pastas personalizadas</h2><div class="analytics-people analytics-groups">' +
       grupos.map(g => analyticsGroupCardHtml(g, visitantes)).join('') + '</div>';
   }
-  if (semGrupo.length) {
-    if (brokerFolders.length || grupos.length) html += '<h2 class="analytics-section-title">Outras origens</h2>';
-    html += analyticsPersonCardsHtml(semGrupo);
-  } else if (!(visitantes || []).length && !grupos.length && !brokerFolders.length) {
+  /* Sem seção "Outras origens": a lista mostra só pastas (corretor ou
+   * personalizadas). Quem veio sem link de corretor continua contado
+   * nos números do topo, mas não vira card solto aqui. */
+  if (!(visitantes || []).length && !grupos.length && !brokerFolders.length) {
     html += analyticsPersonCardsHtml([]);
   }
   return html + analyticsSelectBarHtml();
@@ -1544,12 +1543,12 @@ function brokerProfilePage(){
  const docStatus=docUrl?'<a class="broker-document-current" href="'+safe(docUrl)+'" target="_blank" rel="noopener noreferrer">Consultar documento cadastrado ↗</a>':'<small class="field-help">Nenhum documento profissional cadastrado.</small>';
  return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Estes dados aparecem no rodapé profissional dos anúncios. O botão de reserva continua flutuante.</p></div></div>'+
  '<section class="panel broker-profile-panel"><form id="broker-profile-form" class="form">'+
- '<div class="broker-profile-avatar" data-broker-photo-preview>'+avatar+'</div><small class="field-help">A foto aparece em formato circular. Você poderá arrastar e ajustar o enquadramento antes de salvar.</small>'+
+ '<div class="broker-profile-photo-wrap"><button type="button" class="broker-profile-avatar-btn" id="broker-photo-btn" aria-label="Editar foto de perfil"><span class="broker-profile-avatar" data-broker-photo-preview>'+avatar+'</span><span class="broker-photo-camera" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg><b>+</b></span></button><small class="field-help">'+(p.photo_url?'Toque na foto para trocar.':'Toque na câmera para adicionar sua foto (obrigatória no primeiro cadastro).')+' JPG, PNG ou WebP, até 5 MB.</small></div>'+
  '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
  '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888" required><small class="field-help">Número que receberá os contatos no botão flutuante “Quero reservar”.</small></label>'+
  '<label>CRECI<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
- '<label>Foto de perfil<input id="broker-profile-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" '+(p.photo_url?'':'required')+'><small class="field-help">'+(p.photo_url?'Escolha outra foto para substituir a atual. JPG, PNG ou WebP, até 5 MB.':'Obrigatória no primeiro cadastro. JPG, PNG ou WebP, até 5 MB.')+'</small></label>'+
- '<label>Documento profissional CRECI<input id="broker-creci-document" name="creci_document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"><small class="field-help">PDF, JPG, PNG ou WebP, até 5 MB. O documento será consultável pelo visitante.</small></label>'+docStatus+
+ '<input id="broker-profile-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden-file" tabindex="-1" aria-hidden="true">'+
+ '<div class="broker-doc-field"><span class="broker-doc-label">Documento profissional CRECI</span><div class="broker-doc-row"><button type="button" class="btn secondary" id="broker-doc-btn">'+(docUrl?'Substituir documento':'Enviar documento (PDF)')+'</button><span class="broker-doc-name" id="broker-doc-name">'+(docUrl?'Documento cadastrado ✓':'Nenhum documento enviado ainda')+'</span></div><input id="broker-creci-document" name="creci_document" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" class="visually-hidden-file" tabindex="-1" aria-hidden="true"><small class="field-help">PDF, JPG, PNG ou WebP, até 5 MB. O documento será consultável pelo visitante do anúncio.</small></div>'+docStatus+
  (docUrl?'<label class="broker-remove-document"><input type="checkbox" name="remove_creci_document"> Remover documento cadastrado</label>':'')+
  '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
 }
@@ -2042,10 +2041,23 @@ if(brokerPhotoInput)brokerPhotoInput.onchange=()=>{
   preview.innerHTML=state.brokerProfile?.photo_url?'<img class="broker-profile-preview" src="'+safe(state.brokerProfile.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  });
 };
+const brokerPhotoBtn=document.querySelector('#broker-photo-btn');
+if(brokerPhotoBtn&&brokerPhotoInput)brokerPhotoBtn.onclick=()=>brokerPhotoInput.click();
 const creciDocInput=document.querySelector('#broker-creci-document');
+const brokerDocBtn=document.querySelector('#broker-doc-btn');
+if(brokerDocBtn&&creciDocInput)brokerDocBtn.onclick=()=>creciDocInput.click();
+const brokerDocType=file=>{
+ const ext=String(file?.name||'').split('.').pop().toLowerCase();
+ if(file?.type==='application/pdf'||ext==='pdf')return 'application/pdf';
+ if(/^image\/(jpeg|png|webp)$/i.test(file?.type||''))return file.type.toLowerCase();
+ return {jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[ext]||'';
+};
 if(creciDocInput)creciDocInput.onchange=()=>{
- const file=creciDocInput.files?.[0];
- if(file&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type)||file.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);creciDocInput.value=''}
+ const file=creciDocInput.files?.[0],nameEl=document.querySelector('#broker-doc-name');
+ if(!file)return;
+ if(!brokerDocType(file)){say('O documento deve ser PDF, JPG, PNG ou WebP.',true);creciDocInput.value='';return}
+ if(file.size>5*1024*1024){say('O documento tem '+(file.size/1048576).toFixed(1).replace('.',',')+' MB — o limite é 5 MB. Comprima o PDF e tente de novo.',true);creciDocInput.value='';return}
+ if(nameEl)nameEl.textContent=file.name+' — toque em Salvar perfil para enviar';
 };
 if(brokerForm)brokerForm.onsubmit=async e=>{
  e.preventDefault();const f=new FormData(brokerForm),button=brokerForm.querySelector('button[type="submit"]');
@@ -2056,7 +2068,8 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
  const documentFile=f.get('creci_document'),removeDocument=f.get('remove_creci_document')==='on';
  if(!display_name){say('Informe o nome que aparecerá nos anúncios.',true);return}
  if(whatsapp.length<10||whatsapp.length>15){say('Informe um WhatsApp válido com DDD.',true);return}
- if(documentFile?.size&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(documentFile.type)||documentFile.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);return}
+ if(documentFile?.size&&!brokerDocType(documentFile)){say('O documento deve ser PDF, JPG, PNG ou WebP.',true);return}
+ if(documentFile?.size>5*1024*1024){say('O documento passa de 5 MB. Comprima o PDF e tente de novo.',true);return}
  button.disabled=true;button.textContent='Salvando…';
  try{
   let photo_url=state.brokerProfile?.photo_url||null;
@@ -2069,14 +2082,15 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
    photo_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
   if(documentFile?.size){
-   const ext=documentFile.type==='application/pdf'?'pdf':documentFile.type==='image/png'?'png':documentFile.type==='image/webp'?'webp':'jpg';
-   const path=state.user.id+'/creci-documento-'+Date.now()+'.'+ext;
-   const upload=await db.storage.from('broker-profiles').upload(path,documentFile,{upsert:false,contentType:documentFile.type,cacheControl:'3600'});
-   if(upload.error)throw upload.error;
+   const docType=brokerDocType(documentFile);
+   const ext=docType==='application/pdf'?'pdf':docType==='image/png'?'png':docType==='image/webp'?'webp':'jpg';
+   const path=state.user.id+'/creci-documento-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext;
+   const upload=await db.storage.from('broker-profiles').upload(path,documentFile,{upsert:true,contentType:docType,cacheControl:'3600'});
+   if(upload.error)throw new Error('O documento não subiu: '+(upload.error.message||'erro no armazenamento'));
    creci_document_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
-  const row={display_name,whatsapp,creci,photo_url,creci_document_url,updated_at:new Date().toISOString()};
-  const saved=await db.from('mare_broker_profiles').update(row).eq('user_id',state.user.id).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();
+  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,creci_document_url,updated_at:new Date().toISOString()};
+  const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();
   if(saved.error)throw saved.error;
   state.brokerProfile=saved.data;state._brokerPhotoCropped=null;
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}

@@ -605,12 +605,41 @@ async function handleTrackEvent(req, res) {
       try { body = JSON.parse(body); } catch { return res.status(204).end(); }
     }
     const list = Array.isArray(body?.events) ? body.events.slice(0, 20) : [];
-    const rows = list.map(cleanEvent).filter(Boolean);
+    const pairs = list.map(raw => ({ raw, row: cleanEvent(raw) })).filter(pair => pair.row);
+    const rows = pairs.map(pair => pair.row);
     if (!rows.length) return res.status(204).end();
 
     const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
     const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
     if (!base || !secret) return res.status(204).end();
+
+    /* Link com ?corretor=<id>: a origem é esse corretor, mesmo nos
+     * links antigos (utm bi-corretor-...). André e André60 têm o mesmo
+     * nome público, então caem na mesma pasta "André" em Acessos. */
+    const brokerIds = [...new Set(list.map(e => text(e?.corretor, 40)).filter(id => UUID.test(id)))];
+    if (brokerIds.length) {
+      try {
+        const profileResponse = await fetch(
+          base + '/rest/v1/mare_broker_profiles?user_id=in.(' + brokerIds.join(',') + ')&select=user_id,display_name',
+          { headers: { apikey: secret, Authorization: 'Bearer ' + secret } }
+        );
+        if (profileResponse.ok) {
+          const profiles = await profileResponse.json().catch(() => []);
+          const slugById = new Map((Array.isArray(profiles) ? profiles : []).map(profile => {
+            const slug = String(profile.display_name || 'corretor')
+              .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'corretor';
+            return [profile.user_id, 'link-corretor-' + slug + '-' + String(profile.user_id).replace(/-/g, '').slice(0, 8)];
+          }));
+          pairs.forEach(({ raw, row }) => {
+            const origin = slugById.get(text(raw?.corretor, 40));
+            if (origin) row.origem = origin;
+          });
+        }
+      } catch (error) {
+        console.error('[BancoImob track] broker origin lookup failed:', error?.message || error);
+      }
+    }
 
     const insert = payload => fetch(base + '/rest/v1/mare_anuncio_eventos', {
       method: 'POST',

@@ -79,6 +79,7 @@
       utm_source: utm('utm_source'),
       utm_medium: utm('utm_medium'),
       utm_campaign: utm('utm_campaign'),
+      corretor: qs.get('corretor') || '',
       visitor_name: visitorName
     };
 
