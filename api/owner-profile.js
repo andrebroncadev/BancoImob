@@ -877,7 +877,7 @@ async function handler(req, res) {
         password,
         email_confirm: true,
         user_metadata: { full_name: name },
-        app_metadata: { bancoimob_role: 'broker' }
+        app_metadata: { bancoimob_role: 'viewer' }
       })
     });
     const result = await response.json().catch(() => ({}));
