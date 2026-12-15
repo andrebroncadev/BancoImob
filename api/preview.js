@@ -233,7 +233,8 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
    * precisa enviar e o Andre conduz. Sem BANCOIMOB_WHATSAPP_NUMBER
    * configurada, o botão não aparece — nunca número inventado. */
   const broker = listing?.corretor && typeof listing.corretor === 'object' ? listing.corretor : {};
-  const whatsNumber = String(broker.whatsapp || process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+  const hasBrokerProfile = Boolean(broker.nome || broker.creci || broker.foto_url);
+  const whatsNumber = String(broker.whatsapp || (!hasBrokerProfile ? process.env.BANCOIMOB_WHATSAPP_NUMBER : '') || '').replace(/\D/g, '');
   const reserveMessage = [
     'Olá! Quero reservar o anúncio “' + name + '”. Me conta o que você precisa que eu te envie para fazer a reserva?',
     origin + '/imovel/' + id + (UUID.test(String(brokerId || '')) ? '?corretor=' + encodeURIComponent(brokerId) : '')
