@@ -1504,7 +1504,7 @@ function loadTeam(){
  db.auth.getSession().then(({data})=>fetch('/api/team-users',{headers:{Authorization:'Bearer '+(data.session?.access_token||'')}})).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{
   if(!ok)throw new Error(j.error||'Falha ao carregar equipe');
   const users=(j.users||[]).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
-  const initialsFor=name=>String(name||'?').trim().split(/\\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';
+  const initialsFor=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';
   const render=()=>{
    const input=host.querySelector('#team-search'),query=String(input?.value||'').trim().toLocaleLowerCase('pt-BR');
    const filtered=users.filter(u=>[u.name,u.email,u.role,u.profile?.display_name,u.profile?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query));
