@@ -9,6 +9,10 @@
       "destination": "/api/preview?id=:id"
     },
     {
+      "source": "/creci",
+      "destination": "/api/preview?__route=creci"
+    },
+    {
       "source": "/api/import-image",
       "destination": "/api/import-url?__route=image"
     },

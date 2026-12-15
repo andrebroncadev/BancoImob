@@ -254,7 +254,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
       '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
       (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
-      (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Consultar documento profissional</a>' : '') +
+      (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : documentUrl) + '" target="_blank" rel="noopener noreferrer">CRECI: por que isso protege sua reserva ↗</a>' : '') +
       '</div></div></section>'
     : '';
   const descriptionHtml = description
@@ -672,8 +672,132 @@ async function handleTrackEvent(req, res) {
   return res.status(204).end();
 }
 
+
+/* Página pública explicativa do CRECI: em vez de jogar o visitante direto
+ * no PDF, explica o que é o registro, por que ele importa numa locação/
+ * transação e mostra o documento do corretor incorporado. */
+async function getBrokerProfile(brokerId) {
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
+  if (!base || !key || !UUID.test(brokerId)) return null;
+  try {
+    const response = await fetch(
+      base + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(brokerId) +
+      '&is_active=eq.true&select=display_name,whatsapp,creci,photo_url,creci_document_url&limit=1',
+      { headers: { apikey: key, Authorization: 'Bearer ' + key } }
+    );
+    if (!response.ok) return null;
+    const rows = await response.json().catch(() => []);
+    return Array.isArray(rows) ? rows[0] || null : null;
+  } catch { return null; }
+}
+
+function creciPageHtml(profile) {
+  const nome = profile?.display_name || 'Seu corretor';
+  const creci = profile?.creci || '';
+  const foto = profile?.photo_url || '';
+  const whats = String(profile?.whatsapp || '').replace(/\D/g, '');
+  let documentUrl = '';
+  try {
+    const parsed = new URL(String(profile?.creci_document_url || '').trim());
+    if (['http:', 'https:'].includes(parsed.protocol)) documentUrl = parsed.href;
+  } catch {}
+  const isPdf = /\.pdf($|\?)/i.test(documentUrl);
+  const docHtml = documentUrl
+    ? '<section class="card"><h2>Documento profissional de ' + escapeHtml(nome) + '</h2>' +
+      (isPdf
+        ? '<iframe class="doc" src="' + escapeHtml(documentUrl) + '#toolbar=0&navpanes=0" title="Documento profissional CRECI"></iframe>'
+        : '<img class="doc-img" src="' + escapeHtml(documentUrl) + '" alt="Documento profissional CRECI">') +
+      '<a class="btn secondary" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Abrir documento em tela cheia ↗</a></section>'
+    : '';
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#17345b">
+<title>CRECI — segurança na sua reserva | BancoImob</title>
+<meta name="description" content="Entenda o que é o CRECI, por que o registro do corretor importa e como ele protege a sua locação ou transação imobiliária.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f6fa;color:#1c2b3a;line-height:1.55}
+main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+.kicker{font-size:12px;font-weight:800;letter-spacing:.14em;color:#2e7d5b;text-transform:uppercase}
+h1{font-size:30px;line-height:1.15;margin:8px 0 10px;color:#17345b}
+h2{font-size:20px;margin:0 0 10px;color:#17345b}
+.lead{font-size:17px;color:#41556b}
+.card{background:#fff;border:1px solid #dfe7f0;border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 8px 24px rgba(23,52,91,.06)}
+.broker{display:flex;gap:16px;align-items:center}
+.broker img,.broker .ph{width:84px;height:84px;border-radius:50%;object-fit:cover;flex:none;background:#17345b;color:#fff;display:grid;place-items:center;font-size:32px;font-weight:800}
+.broker b{font-size:20px;color:#17345b;display:block}
+.badge{display:inline-block;background:#e7f4ec;color:#1e6b4a;font-weight:700;border-radius:999px;padding:4px 12px;font-size:14px;margin-top:6px}
+ul{padding-left:20px;margin:8px 0}li{margin:8px 0}
+.doc{width:100%;height:460px;border:1px solid #dfe7f0;border-radius:12px;background:#f3f5f8}
+.doc-img{width:100%;border-radius:12px}
+.btn{display:inline-block;margin-top:14px;background:#1e6b4a;color:#fff;text-decoration:none;font-weight:700;border-radius:999px;padding:13px 22px}
+.btn.secondary{background:#17345b}
+.small{font-size:14px;color:#5b6f84}
+footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
+@media(prefers-color-scheme:dark){body{background:#101820;color:#e6edf5}.card{background:#182635;border-color:#2a3d52}h1,h2,.broker b{color:#cfe2f5}.lead,.small,footer{color:#a9bccd}}
+</style>
+</head>
+<body>
+<main>
+<p class="kicker">Segurança na reserva</p>
+<h1>O que é o CRECI — e por que ele protege você</h1>
+<p class="lead">Antes de reservar um imóvel ou fechar qualquer transação, você tem o direito de saber <b>com quem está negociando</b>. O CRECI é a forma oficial de comprovar isso.</p>
+
+<section class="card broker">
+${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
+<div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}</div>
+</section>
+
+<section class="card">
+<h2>O que é o CRECI?</h2>
+<p>CRECI é o <b>Conselho Regional de Corretores de Imóveis</b>, o órgão que registra, habilita e fiscaliza os corretores no Brasil. Por lei (Lei nº 6.530/1978), <b>ninguém pode intermediar compra, venda ou locação de imóveis sem esse registro</b> — é uma profissão regulamentada, como a de advogado ou médico.</p>
+<p>Para ter o registro, o profissional precisa de formação específica (curso técnico ou superior em transações imobiliárias), comprovar idoneidade e seguir um <b>código de ética</b> fiscalizado pelo conselho.</p>
+</section>
+
+<section class="card">
+<h2>Como isso protege a sua locação ou transação?</h2>
+<ul>
+<li><b>Identidade verificável:</b> o número do CRECI identifica o corretor de forma única e pode ser consultado publicamente no site do conselho do estado. Golpista não tem registro para mostrar.</li>
+<li><b>Responsabilidade profissional:</b> o corretor registrado responde pelos atos da intermediação — informações do imóvel, condições combinadas, valores e prazos. Se algo sair errado, existe um órgão para fiscalizar, advertir e até suspender o registro.</li>
+<li><b>Contrato e sinal com respaldo:</b> a reserva, o sinal e o contrato passam por um profissional habilitado, com dados reais e endereço profissional — não por um perfil anônimo de rede social.</li>
+<li><b>Canal de reclamação:</b> além do atendimento direto, você pode registrar reclamação no CRECI do estado, que apura a conduta do profissional.</li>
+<li><b>Transparência antes do pagamento:</b> documento, número de registro e foto estão aqui, abertos, antes de você transferir qualquer valor. Quem trabalha certo não esconde a própria identidade.</li>
+</ul>
+<p class="small">O registro não substitui a sua atenção — confira sempre o contrato, os dados de pagamento e as condições da reserva. Mas negociar com corretor registrado é a diferença entre tratar com um profissional fiscalizado e tratar com um desconhecido sem nenhum respaldo.</p>
+</section>
+
+<section class="card">
+<h2>Como conferir</h2>
+<ul>
+<li>Veja o documento profissional incorporado abaixo.</li>
+<li>Confira se o nome e o número do CRECI batem com quem está te atendendo no WhatsApp.</li>
+<li>Se quiser, consulte o registro no site oficial do CRECI do estado (em São Paulo, o CRECI-SP) usando o número acima.</li>
+</ul>
+</section>
+
+${docHtml}
+
+${/^\d{10,15}$/.test(whats) ? '<p style="text-align:center"><a class="btn" href="https://wa.me/' + whats + '?text=' + encodeURIComponent('Olá, ' + nome + '! Vi sua página do CRECI e quero falar sobre uma reserva.') + '" target="_blank" rel="noopener">Falar com ' + escapeHtml(nome.split(' ')[0]) + ' no WhatsApp</a></p>' : ''}
+<footer>BancoImob · Atendimento com corretor registrado no CRECI</footer>
+</main>
+</body>
+</html>`;
+}
+
+async function handleCreciPage(req, res) {
+  const brokerId = String(req.query?.corretor || '');
+  const profile = await getBrokerProfile(brokerId);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).send(creciPageHtml(profile));
+}
+
 export default async function handler(req, res) {
   if (req.method === 'POST') return handleTrackEvent(req, res);
+  if (req.query?.__route === 'creci') return handleCreciPage(req, res);
   const id = String(req.query?.id || '');
   const brokerId = String(req.query?.corretor || '');
   const version = String(req.query?.v || '').replace(/[^0-9a-z_-]/gi, '').slice(0, 24);
