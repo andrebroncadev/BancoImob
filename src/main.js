@@ -775,11 +775,34 @@ function openAnalyticsAssignSheet(visitorIds) {
       g.membros.length + (g.membros.length === 1 ? ' pessoa' : ' pessoas') + '</small></span>' +
       (current ? '<span class="analytics-sheet-check" aria-hidden="true">✓</span>' : '') + '</button>';
   }).join('');
-  const body = '<div class="analytics-sheet-list">' + items +
+  const body = '<div class="analytics-sheet-list">' +
+    (ids.length === 1 ? '<button type="button" class="analytics-sheet-item" data-visitor-rename><span class="analytics-sheet-item-text"><b>Alterar nome do visitante</b><small>Nome interno, visível somente no BancoImob</small></span></button>' : '') +
+    items +
     '<button type="button" class="analytics-sheet-item" data-assign-new><span class="analytics-sheet-item-text"><b>Novo grupo…</b></span></button>' +
     (anyAssigned ? '<button type="button" class="analytics-sheet-item analytics-danger" data-assign-remove><span class="analytics-sheet-item-text"><b>Remover do grupo</b></span></button>' : '') +
     '</div>';
   const { overlay, close } = openAnalyticsSheet('Atribuir a grupo', ids.length === 1 ? names[0] : ids.length + ' pessoas', body);
+  const renameBtn = overlay.querySelector('[data-visitor-rename]');
+  if (renameBtn && ids.length === 1) renameBtn.onclick = () => {
+    const visitor = visitantes.find(v => v.visitor_id === ids[0]);
+    close();
+    openAnalyticsGroupNameSheet('Identificar visitante', visitor?.nome || '', 'Salvar nome', async nome => {
+      try {
+        const session = await db.auth.getSession();
+        const response = await fetch('/api/owner-profile?action=analytics-rename-visitor', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (session.data.session?.access_token || '') },
+          body: JSON.stringify({ visitorId: ids[0], name: nome })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Não foi possível alterar o nome.');
+        if (analyticsState.data?.visitantesDetalhe) analyticsState.data.visitantesDetalhe.forEach(v => { if (v.visitor_id === ids[0]) { v.nome = nome; v.identificado = true; } });
+        analyticsState.loaded = false;
+        say('Visitante identificado como ' + nome + '.');
+        await loadAnalytics(true);
+      } catch (error) { say(error.message || 'Não foi possível alterar o nome.', true); }
+    });
+  };
   overlay.querySelectorAll('[data-assign-group]').forEach(btn => btn.onclick = () => {
     const grupo = grupos.find(g => g.id === btn.dataset.assignGroup);
     analyticsExitSelecting();
