@@ -243,6 +243,11 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const reserveHtml = !previewOnly && /^\d{10,15}$/.test(whatsNumber)
     ? '<div class="reserve-bar"><a class="reserve-btn" id="reserve-btn" href="https://wa.me/' + whatsNumber + '?text=' + encodeURIComponent(reserveMessage) + '" target="_blank" rel="noopener">' + whatsIcon + '<span>Quero reservar</span></a></div><div class="reserve-spacer" aria-hidden="true"></div>'
     : '';
+  const brokerContactHtml = broker.nome || broker.creci || broker.foto_url
+    ? '<section class="broker-contact"><div class="broker-contact-card">' +
+      (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
+      '<div><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' + (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') + '</div></div></section>'
+    : '';
   const descriptionHtml = description
     ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
       description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</p>').join('') +
@@ -299,7 +304,7 @@ ${imageTags}
 .room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
 .room-chip:hover{border-color:var(--gold)}
 .tags .tag-btn{padding:9px 14px;border:1px solid #d8c9a3;background:#fbf8f0;color:#6f5a32;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
-.reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:center;padding:8px 16px calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(250,247,241,.92) 45%,rgba(250,247,241,0));pointer-events:none}
+.reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:flex-start;padding:8px max(16px,calc((100vw - 1120px)/2)) calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(250,247,241,.92) 45%,rgba(250,247,241,0));pointer-events:none}
 .reserve-btn{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;min-height:48px;background:#fffefa;color:#0f7a3d;border:1.5px solid #1faa55;text-decoration:none;font-size:15px;font-weight:700;border-radius:30px;padding:11px 24px;box-shadow:0 4px 16px rgba(20,60,40,.18);font-family:inherit}
 .reserve-btn svg{width:20px;height:20px;flex:0 0 auto;color:#1faa55}
 .reserve-btn:active{transform:scale(.98)}
@@ -351,7 +356,7 @@ ${imageTags}
 .description{margin:0;padding:clamp(22px,4vw,36px);background:#fffefa;border:1px solid var(--line);border-radius:14px}
 .description p{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:18px;line-height:1.95;color:#33383e;max-width:62ch;margin:0 0 1.1em}
 .description p:last-child{margin-bottom:0}
-.footer-broker{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 auto 12px;text-align:left}.footer-broker img,.footer-broker-placeholder{width:48px;height:48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.footer-broker>div{display:flex;flex-direction:column;gap:3px}.footer-broker small{font-size:12px;color:var(--muted)}
+.broker-contact{display:flex;justify-content:flex-start;align-items:center;margin:16px 0 8px}.broker-contact-card{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-align:left}.broker-contact-card img,.broker-contact-placeholder{width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.broker-contact-card>div{display:flex;flex-direction:column;gap:3px}.broker-contact-card small{font-size:12px;color:var(--muted)}
 .footer{padding:24px 0;border-top:1px solid var(--line);margin-top:52px;color:#777;font-size:11px}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(9,15,23,.96);display:none}
 .lightbox.open{display:block}
@@ -425,12 +430,13 @@ ${imageTags}
 <header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>
 <main class="container">
 <section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
+${brokerContactHtml}
 <div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
 <footer class="footer">
-${broker.nome || broker.creci || broker.foto_url ? `<div class="footer-broker">${broker.foto_url ? `<img src="${escapeHtml(broker.foto_url)}" alt="">` : `<span class="footer-broker-placeholder">${escapeHtml(String(broker.nome || "C").trim().charAt(0).toUpperCase())}</span>`}<div><b>${escapeHtml(broker.nome || "Atendimento")}</b>${broker.creci ? `<small>CRECI ${escapeHtml(broker.creci)}</small>` : ""}</div></div>` : `<b>BancoImob</b>`}
+<b>BancoImob</b>
 <small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
 </footer>
 ${previewOnly ? '<div class="internal-preview-note">Prévia interna · somente foto de capa</div>' : reserveHtml}
