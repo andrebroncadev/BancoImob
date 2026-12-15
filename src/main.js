@@ -772,7 +772,7 @@ function analyticsGroupDetailHtml(grupo, visitantes) {
 }
 function analyticsListHtml(visitantes) {
   const grupos = analyticsGroups();
-  const brokerMap=new Map();
+  const brokerMap=new Map([['andre',{id:'andre',name:'André',people:[]}],['erica',{id:'erica',name:'Érica',people:[]}]]);
   for(const v of visitantes||[]){
     const folder=analyticsBrokerFolder(v);
     if(!folder)continue;
@@ -1910,7 +1910,9 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
   const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,updated_at:new Date().toISOString()};
   const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url').single();
   if(saved.error)throw saved.error;
-  state.brokerProfile=saved.data;refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
+  state.brokerProfile=saved.data;
+  if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
+  refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
  finally{button.disabled=false;button.textContent='Salvar perfil'}
 };
