@@ -1572,10 +1572,63 @@ function dismissReview(id){
  const p=state.homes.find(x=>x.id===id);if(!p)return;
  db.from('mare_review_dismissals').upsert({user_id:state.user.id,imovel_id:id,dismissed_updated_at:p.updated_at},{onConflict:'user_id,imovel_id'}).then(({error})=>{if(error){say('Não foi possível dispensar: '+error.message,true);return}state.reviewDismissals=state.reviewDismissals.filter(x=>x.imovel_id!==id);state.reviewDismissals.push({imovel_id:id,dismissed_updated_at:p.updated_at});page()});
 }
+async function teamApi(method,body){
+ const session=await db.auth.getSession(),token=session.data.session?.access_token;
+ if(!token)throw new Error('Sua sessão expirou. Entre novamente.');
+ const response=await fetch('/api/team-users',{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},...(body?{body:JSON.stringify(body)}:{})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result.error||'Não foi possível concluir a operação.');
+ return result;
+}
+async function uploadAdminTeamFile(userId,file,kind){
+ const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'},ext=extensions[file.type];
+ if(!ext)throw new Error('Formato de arquivo não permitido.');
+ const signed=await teamApi('PATCH',{action:'upload-token',userId,kind,contentType:file.type,extension:ext});
+ const upload=await db.storage.from('broker-profiles').uploadToSignedUrl(signed.path,signed.token,file,{contentType:file.type});
+ if(upload.error)throw upload.error;
+ return db.storage.from('broker-profiles').getPublicUrl(signed.path).data.publicUrl;
+}
+function openTeamEditModal(user){
+ if(!isAdmin()||!user||user.role==='Administrador')return;
+ const p=user.profile||{},name=p.display_name||user.name||'';
+ const photoHtml=p.photo_url?'<img class="team-edit-avatar" src="'+safe(p.photo_url)+'" alt="">':'<span class="team-edit-avatar team-edit-avatar-empty">'+safe(String(name||'?').trim().charAt(0).toUpperCase())+'</span>';
+ const overlay=document.createElement('div');overlay.className='backdrop';overlay.id='team-edit-modal';
+ overlay.innerHTML='<section class="modal team-edit-modal" role="dialog" aria-modal="true" aria-labelledby="team-edit-title"><header class="modal-head"><div><small class="kicker">GESTÃO DA EQUIPE</small><h2 id="team-edit-title">Editar corretor</h2><p>'+safe(user.email)+'</p></div><button type="button" class="icon-btn" data-team-modal-close aria-label="Fechar">×</button></header><form id="team-edit-form" class="form"><div class="team-edit-photo" data-team-photo-preview>'+photoHtml+'</div><label>Foto do corretor<input name="photo" id="team-edit-photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP, até 5 MB. O recorte será confirmado antes de enviar.</small></label><label>Nome público<input name="name" maxlength="100" value="'+safe(name)+'" required></label><label>WhatsApp<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'"></label><label>CRECI<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'"></label><label>Documento profissional CRECI<input name="document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"><small class="field-help">'+(p.creci_document_url?'<a href="'+safe(safeHttpUrl(p.creci_document_url))+'" target="_blank" rel="noopener noreferrer">Abrir documento atual ↗</a> · ':'')+'PDF, JPG, PNG ou WebP, até 5 MB.</small></label><label>Nova senha (opcional)<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Deixe em branco para manter a atual"><small class="field-help">Mínimo de 10 caracteres.</small></label><label class="team-active-toggle"><input name="active" type="checkbox" '+(user.active!==false?'checked':'')+'> Conta ativa — permite entrar no BancoImob</label><div class="team-edit-actions"><button type="button" class="btn secondary" data-team-modal-close>Cancelar</button><button type="submit" class="btn primary">Salvar alterações</button></div><p class="field-help" id="team-edit-feedback">Desativar a conta não exclui o perfil, os imóveis nem o histórico de acessos.</p></form></section>';
+ document.body.append(overlay);
+ let croppedPhoto=null,previewUrl='';
+ const form=overlay.querySelector('#team-edit-form'),photoInput=overlay.querySelector('#team-edit-photo'),docInput=form.elements.document,preview=overlay.querySelector('[data-team-photo-preview]');
+ const close=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);overlay.remove()};
+ overlay.querySelectorAll('[data-team-modal-close]').forEach(button=>button.onclick=close);
+ overlay.onclick=e=>{if(e.target===overlay)close()};
+ photoInput.onchange=()=>{
+  const file=photoInput.files?.[0];if(!file)return;
+  if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);photoInput.value='';return}
+  openBrokerPhotoCropper(file,cropped=>{
+   croppedPhoto=cropped;if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(cropped);
+   preview.innerHTML='<img class="team-edit-avatar" src="'+safe(previewUrl)+'" alt="Prévia da foto">';
+  },()=>{croppedPhoto=null;photoInput.value=''});
+ };
+ docInput.onchange=()=>{const file=docInput.files?.[0];if(file&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type)||file.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);docInput.value=''}};
+ form.onsubmit=async e=>{
+  e.preventDefault();const data=new FormData(form),button=form.querySelector('button[type="submit"]'),feedback=form.querySelector('#team-edit-feedback');
+  const display_name=String(data.get('name')||'').trim(),whatsapp=String(data.get('whatsapp')||'').replace(/\D/g,'').slice(0,15),creci=String(data.get('creci')||'').trim().slice(0,30),password=String(data.get('password')||'');
+  if(!display_name){say('Informe o nome público.',true);return}
+  if(whatsapp&&(whatsapp.length<10||whatsapp.length>15)){say('Informe um WhatsApp válido com DDD.',true);return}
+  if(password&&password.length<10){say('A nova senha precisa ter pelo menos 10 caracteres.',true);return}
+  button.disabled=true;button.textContent='Salvando…';feedback.textContent='Atualizando dados e arquivos…';
+  try{
+   let photo_url=p.photo_url||null,creci_document_url=p.creci_document_url||null;
+   if(croppedPhoto)photo_url=await uploadAdminTeamFile(user.id,croppedPhoto,'photo');
+   const documentFile=docInput.files?.[0];if(documentFile)creci_document_url=await uploadAdminTeamFile(user.id,documentFile,'document');
+   await teamApi('PATCH',{action:'update',userId:user.id,name:display_name,whatsapp,creci,photo_url,creci_document_url,password,active:data.get('active')==='on'});
+   say('Dados do corretor atualizados.');close();loadTeam();
+  }catch(error){feedback.textContent=error.message;say(error.message,true)}
+  finally{if(button.isConnected){button.disabled=false;button.textContent='Salvar alterações'}}
+ };
+}
 function loadTeam(){
  const host=document.querySelector('#team-list');if(!host)return;
- db.auth.getSession().then(({data})=>fetch('/api/team-users',{headers:{Authorization:'Bearer '+(data.session?.access_token||'')}})).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{
-  if(!ok)throw new Error(j.error||'Falha ao carregar equipe');
+ teamApi('GET').then(j=>{
   const users=(j.users||[]).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
   const initialsFor=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';
   const render=()=>{
@@ -1583,15 +1636,21 @@ function loadTeam(){
    const filtered=users.filter(u=>[u.name,u.email,u.role,u.profile?.display_name,u.profile?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query));
    const list=host.querySelector('#team-results');
    if(list)list.innerHTML=filtered.map(u=>{
-    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;flex:0 0 42px">':'<span style="width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--surface2,#eee);font-weight:700;flex:0 0 42px">'+safe(initialsFor(name))+'</span>';
-    const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url);
-    const profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
-    return '<div class="team-user"><div style="display:flex;align-items:center;gap:11px;min-width:0">'+photo+'<div style="min-width:0"><b>'+safe(name)+'</b><span style="display:block;overflow-wrap:anywhere">'+safe(u.email)+'</span></div></div><span>'+safe(u.role||'Consulta')+'</span><small>'+safe(profileLine.trim())+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+(p.whatsapp?' · WhatsApp '+safe(p.whatsapp):'')+(p.creci?' · CRECI '+safe(p.creci):'')+'</small></div>';
+    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;flex:0 0 42px">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
+    const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url),profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
+    const status=u.active===false?'Desativado':'Ativo';
+    const actions=u.role==='Administrador'?'':'<div class="team-user-actions"><button type="button" class="btn secondary" data-team-edit="'+safe(u.id)+'">Gerenciar</button><button type="button" class="btn '+(u.active===false?'primary':'secondary')+'" data-team-toggle="'+safe(u.id)+'">'+(u.active===false?'Reativar':'Desativar')+'</button></div>';
+    return '<article class="team-user"><div class="team-user-main"><div class="team-user-person">'+photo+'<div class="team-user-person-text"><b>'+safe(name)+'</b><span>'+safe(u.email)+'</span></div></div><span class="team-user-status '+(u.active===false?'inactive':'')+'">'+status+'</span><small>'+safe(profileLine)+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+(p.whatsapp?' · WhatsApp '+safe(p.whatsapp):'')+(p.creci?' · CRECI '+safe(p.creci):'')+(p.creci_document_url?' · Documento CRECI cadastrado':'')+'</small></div>'+actions+'</article>';
    }).join('')||'<p>Nenhuma pessoa encontrada.</p>';
    const count=host.querySelector('#team-count');if(count)count.textContent=filtered.length+' de '+users.length+' pessoas';
   };
   host.innerHTML='<input id="team-search" type="search" placeholder="Buscar por nome, e-mail ou WhatsApp…" aria-label="Buscar equipe"><p id="team-count" class="field-help"></p><div id="team-results"></div>';
-  host.querySelector('#team-search').addEventListener('input',render);render();
+  host.querySelector('#team-search').addEventListener('input',render);
+  host.onclick=async e=>{
+   const edit=e.target.closest('[data-team-edit]');if(edit){const user=users.find(u=>u.id===edit.dataset.teamEdit);if(user)openTeamEditModal(user);return}
+   const toggle=e.target.closest('[data-team-toggle]');if(toggle){const user=users.find(u=>u.id===toggle.dataset.teamToggle);if(!user)return;const active=user.active===false;if(!active&&!confirm('Desativar esta conta? O acesso será interrompido, mas os imóveis e o histórico serão preservados.'))return;toggle.disabled=true;try{await teamApi('PATCH',{action:'update',userId:user.id,active});say(active?'Acesso reativado.':'Acesso desativado.');loadTeam()}catch(error){say(error.message,true);toggle.disabled=false}}
+  };
+  render();
  }).catch(e=>{host.textContent=e.message});
 }
 async function runDeleteHome(id,button){
