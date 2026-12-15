@@ -13,7 +13,7 @@ function applyTheme(theme){const root=document.documentElement;root.dataset.them
 function toggleTheme(){const next=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}}
 (function initTheme(){let saved='light';try{saved=localStorage.getItem(themeKey)||'light'}catch(e){}applyTheme(saved)})();
 
-const state = { user: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
+const state = { user: null, brokerProfile: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
 const isAdmin = () => String(state.user?.email||'').toLowerCase()==='andrebronca60@gmail.com';
 const initials = user => { const meta=user?.user_metadata||{}; const full=String(meta.full_name||meta.name||'').trim(); if(full){const bits=full.split(/\s+/);return (bits.length>1?bits[0][0]+bits[bits.length-1][0]:bits[0].slice(0,2)).toUpperCase()} return String(user?.email||'A').split('@')[0].slice(0,2).toUpperCase(); };
 const date = d => d ? new Date(d+'T12:00:00').toLocaleDateString('pt-BR') : '—';
@@ -133,9 +133,9 @@ function bottomNavHtml(){
  return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+safe(initials(state.user))+'</span>Perfil'+analyticsBadgeHtml()+'</button>';
 }
 function profileMenuHtml(){
- return '<button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ return '<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
-function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
+function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -1383,8 +1383,33 @@ async function setCalBlock(block){
  await stampPricesDatesUpdated(cal.homeId);cal.selStart=null;cal.selEnd=null;await load();
 }
 
+function brokerProfilePage(){
+ const p=state.brokerProfile||{},meta=state.user?.user_metadata||{};
+ const avatar=p.photo_url?'<img class="broker-profile-preview" src="'+safe(p.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+ return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Esses dados aparecem no rodapé dos anúncios publicados por esta conta.</p></div></div>'+
+ '<section class="panel broker-profile-panel"><form id="broker-profile-form" class="form">'+
+ '<div class="broker-profile-avatar">'+avatar+'</div>'+
+ '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
+ '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888"><small class="field-help">É o número que receberá os contatos no botão “Quero reservar”.</small></label>'+
+ '<label>CRECI (opcional)<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
+ '<label>Foto de perfil<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP. Até 5 MB.</small></label>'+
+ '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
+}
+async function openBrokerProfile(){
+ state.page='perfil';state.brokerProfileLoading=true;page();
+ try{
+  const {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();
+  if(error)throw error;
+  state.brokerProfile=data||{};
+ }catch(error){
+  say(/mare_broker_profiles|schema cache|does not exist/i.test(error.message||'')?'O perfil individual ainda precisa da migration no Supabase.':'Não foi possível carregar seu perfil: '+error.message,true);
+  state.brokerProfile=state.brokerProfile||{};
+ }
+ state.brokerProfileLoading=false;page();
+}
 function page(){const c=document.querySelector('#content');if(!c)return;const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:0;const draft=state.filterDraft;
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
+if(state.page==='perfil')c.innerHTML=brokerProfilePage();
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
 else if(state.page==='acessos'&&isAdmin()){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
@@ -1783,7 +1808,35 @@ function setupAlphabetRails(){
   list.addEventListener('scroll',update,{passive:true});window.addEventListener('scroll',update,{passive:true});const modalScroller=list.closest('.modal');if(modalScroller)modalScroller.addEventListener('scroll',update,{passive:true});update();syncToggle();
  });
 }
-function wire(){document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
+function wire(){
+const brokerForm=document.querySelector('#broker-profile-form');
+if(brokerForm)brokerForm.onsubmit=async e=>{
+ e.preventDefault();const f=new FormData(brokerForm),button=brokerForm.querySelector('button[type="submit"]');
+ const display_name=String(f.get('display_name')||'').trim().slice(0,100);
+ const whatsapp=String(f.get('whatsapp')||'').replace(/[^0-9]/g,'').slice(0,15);
+ const creci=String(f.get('creci')||'').trim().slice(0,30);
+ const photo=f.get('photo');
+ if(!display_name){say('Informe o nome que aparecerá nos anúncios.',true);return}
+ if(whatsapp&& (whatsapp.length<10||whatsapp.length>15)){say('Confira o número do WhatsApp com DDD.',true);return}
+ button.disabled=true;button.textContent='Salvando…';
+ try{
+  let photo_url=state.brokerProfile?.photo_url||null;
+  if(photo&&photo.size){
+   if(!/^image\/(jpeg|png|webp)$/i.test(photo.type)||photo.size>5*1024*1024)throw new Error('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.');
+   const ext=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
+   const path=state.user.id+'/perfil-'+Date.now()+'.'+ext;
+   const upload=await db.storage.from('broker-profiles').upload(path,photo,{upsert:true,contentType:photo.type,cacheControl:'3600'});
+   if(upload.error)throw upload.error;
+   photo_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
+  }
+  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,updated_at:new Date().toISOString()};
+  const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url').single();
+  if(saved.error)throw saved.error;
+  state.brokerProfile=saved.data;page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
+ }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
+ finally{button.disabled=false;button.textContent='Salvar perfil'}
+};
+document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
 const analyticsNewGroup=document.querySelector('#analytics-new-group');if(analyticsNewGroup)analyticsNewGroup.onclick=()=>openAnalyticsGroupNameSheet('Novo grupo','','Criar pasta',nome=>{const grupo=analyticsCreateGroup(nome);if(grupo)say('Pasta '+grupo.nome+' criada. Toque nos ••• de uma pessoa ou selecione várias pra jogar dentro.')});
 const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(analyticsSelectMode)analyticsSelectMode.onclick=()=>{analyticsState.selecting=true;analyticsState.selected=[];page()};
 const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
