@@ -55,14 +55,17 @@ function isSupabaseStorageImage(photo) {
   } catch { return false; }
 }
 
-async function getListing(id) {
+async function getListing(id, brokerId = '') {
   const base = String(process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
   if (!base || !key) throw new Error('Supabase preview environment is not configured');
-  const response = await fetch(base + '/rest/v1/rpc/mare_public_listing', {
+  const hasBroker = UUID.test(String(brokerId || ''));
+  const rpc = hasBroker ? 'mare_public_listing_for_broker' : 'mare_public_listing';
+  const params = hasBroker ? { p_imovel_id: id, p_broker_id: brokerId } : { p_imovel_id: id };
+  const response = await fetch(base + '/rest/v1/rpc/' + rpc, {
     method: 'POST',
     headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_imovel_id: id })
+    body: JSON.stringify(params)
   });
   if (!response.ok) throw new Error('Public listing RPC returned ' + response.status);
   const payload = await response.json();
@@ -106,7 +109,7 @@ function mergeFotos(listing, extraFotos) {
 // Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
-function pageHtml({ id, listing, canonical, version, previewOnly = false }) {
+function pageHtml({ id, listing, canonical, version, previewOnly = false, brokerId = '' }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -233,7 +236,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const whatsNumber = String(broker.whatsapp || process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
   const reserveMessage = [
     'Olá! Quero reservar o anúncio “' + name + '”. Me conta o que você precisa que eu te envie para fazer a reserva?',
-    origin + '/imovel/' + id
+    origin + '/imovel/' + id + (UUID.test(String(brokerId || '')) ? '?corretor=' + encodeURIComponent(brokerId) : '')
   ].join('\n');
   const whatsIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.6.2-.9l.5-.6c.1-.2.1-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.9.9-1.1 2.2-.2 3.9a11.6 11.6 0 0 0 4.5 4c1.7.8 2.4.9 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.5-.3z"/></svg>';
   const reserveHtml = !previewOnly && /^\d{10,15}$/.test(whatsNumber)
@@ -521,6 +524,7 @@ function intIn(value, min, max) {
 function origemOf(event) {
   const utm = text(event.utm_source, 120).toLowerCase();
   const ref = text(event.referrer, 300).toLowerCase();
+  if (/^link-corretor-[a-z0-9-]+-[0-9a-f]{8}$/.test(utm)) return utm;
   if (/link-erica/.test(utm)) return 'link-erica';
   if (/link-andre/.test(utm)) return 'link-andre';
   if (/whatsapp|wa\.me/.test(utm) || /whatsapp/.test(ref)) return 'whatsapp';
@@ -626,6 +630,7 @@ async function handleTrackEvent(req, res) {
 export default async function handler(req, res) {
   if (req.method === 'POST') return handleTrackEvent(req, res);
   const id = String(req.query?.id || '');
+  const brokerId = String(req.query?.corretor || '');
   const previewOnly = String(req.query?.bi_preview || '') === '1';
   const version = String(req.query?.v || '').replace(/[^0-9a-z_-]/gi, '').slice(0, 24);
   const canonical = origin + '/imovel/' + id + (version ? '?v=' + encodeURIComponent(version) : '');
@@ -636,7 +641,7 @@ export default async function handler(req, res) {
 
   let listing = null;
   try {
-    const [found, extraFotos] = await Promise.all([getListing(id), getFotos(id)]);
+    const [found, extraFotos] = await Promise.all([getListing(id, brokerId), getFotos(id)]);
     listing = mergeFotos(found, extraFotos);
   }
   catch (error) { console.error('[BancoImob OG] listing lookup failed:', error?.message || error); }
@@ -657,5 +662,5 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  res.status(200).send(pageHtml({ id, listing, canonical, version, previewOnly }));
+  res.status(200).send(pageHtml({ id, listing, canonical, version, previewOnly, brokerId }));
 }
