@@ -17,7 +17,7 @@
  * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
  * Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 /* ==========================================================================
@@ -709,6 +709,37 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const MIME_EXT = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
 const ADMIN_EMAIL = 'andrebronca60@gmail.com';
 
+const RETURN_COOKIE = 'bi_admin_return';
+function readReturnCookie(req, serviceKey) {
+  const raw = String(req.headers.cookie || '').split(';').map(part => part.trim())
+    .find(part => part.startsWith(RETURN_COOKIE + '='));
+  if (!raw) return null;
+  const value = decodeURIComponent(raw.slice(RETURN_COOKIE.length + 1));
+  const parts = value.split('.');
+  if (parts.length !== 2) return null;
+  const expected = createHmac('sha256', serviceKey).update(parts[0]).digest('base64url');
+  const supplied = Buffer.from(parts[1]), wanted = Buffer.from(expected);
+  if (supplied.length !== wanted.length || !timingSafeEqual(supplied, wanted)) return null;
+  try { return JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); } catch { return null; }
+}
+function writeReturnCookie(res, req, payload, serviceKey) {
+  const encoded = Buffer.from(JSON.stringify(payload || {})).toString('base64url');
+  const signature = createHmac('sha256', serviceKey).update(encoded).digest('base64url');
+  const secure = String(req.headers['x-forwarded-proto'] || req.headers.origin || '').startsWith('https') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', RETURN_COOKIE + '=' + encodeURIComponent(encoded + '.' + signature) +
+    '; Path=/api/team-users; HttpOnly; SameSite=Strict; Max-Age=' + (payload ? 43200 : 0) + secure);
+}
+async function generateMagicToken(url, adminHeaders, email) {
+  const response = await fetch(url + '/auth/v1/admin/generate_link', {
+    method: 'POST', headers: adminHeaders,
+    body: JSON.stringify({ type: 'magiclink', email })
+  });
+  const result = await response.json().catch(() => ({}));
+  const tokenHash = result?.properties?.hashed_token || result?.hashed_token || '';
+  if (!response.ok || !tokenHash) throw new Error('Não foi possível trocar de conta com segurança.');
+  return tokenHash;
+}
+
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -727,12 +758,59 @@ async function handler(req, res) {
     });
     if (!verified.ok) return res.status(401).json({ error: 'Sessão inválida ou expirada.' });
     const currentUser = await verified.json();
-    if (String(currentUser.email || '').toLowerCase() !== ADMIN_EMAIL) {
-      return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
-    }
     if (!serviceKey) return res.status(503).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY no ambiente Preview e Production da Vercel para habilitar o gerenciamento de usuários.' });
 
     const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
+    const isAdmin = String(currentUser.email || '').toLowerCase() === ADMIN_EMAIL;
+    const queryAction = String(req.query?.action || '');
+
+    /* Troca de conta (admin entra na conta do corretor e volta):
+     * status/volta são chamados já logado na conta acessada, então
+     * passam antes da trava de admin, validados pelo cookie assinado. */
+    if (req.method === 'GET' && queryAction === 'impersonation-status') {
+      const payload = readReturnCookie(req, serviceKey);
+      const active = Boolean(payload && Number(payload.exp) > Date.now() && payload.targetId === currentUser.id);
+      return res.status(200).json({ active, targetEmail: active ? currentUser.email : null, adminEmail: active ? payload.adminEmail : null });
+    }
+    if (req.method === 'POST' && queryAction === 'impersonate-return') {
+      const payload = readReturnCookie(req, serviceKey);
+      if (!payload || Number(payload.exp) <= Date.now() || payload.targetId !== currentUser.id) {
+        return res.status(403).json({ error: 'A sessão de troca de conta expirou. Entre novamente como administrador.' });
+      }
+      const adminResponse = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(payload.adminId), { headers: adminHeaders });
+      const adminUser = await adminResponse.json().catch(() => ({}));
+      if (!adminResponse.ok || String(adminUser.email || '').toLowerCase() !== ADMIN_EMAIL) {
+        return res.status(403).json({ error: 'Não foi possível validar a conta de administrador original.' });
+      }
+      const tokenHash = await generateMagicToken(url, adminHeaders, adminUser.email);
+      writeReturnCookie(res, req, null, serviceKey);
+      return res.status(200).json({ token_hash: tokenHash });
+    }
+    if (!isAdmin) {
+      return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
+    }
+    if (req.method === 'POST' && queryAction === 'impersonate-start') {
+      const startBody = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const targetId = clean(startBody.targetUserId, 64);
+      if (!UUID_RE.test(targetId) || targetId === currentUser.id) {
+        return res.status(400).json({ error: 'Selecione outra conta válida.' });
+      }
+      const targetResponse = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(targetId), { headers: adminHeaders });
+      const targetUser = await targetResponse.json().catch(() => ({}));
+      const target = targetUser.user || targetUser;
+      if (!targetResponse.ok || !target.id || String(target.email || '').toLowerCase() === ADMIN_EMAIL) {
+        return res.status(404).json({ error: 'A conta selecionada não foi encontrada ou não pode ser acessada.' });
+      }
+      if (target.banned_until && new Date(target.banned_until).getTime() > Date.now()) {
+        return res.status(400).json({ error: 'Esta conta está desativada. Reative antes de entrar nela.' });
+      }
+      const tokenHash = await generateMagicToken(url, adminHeaders, target.email);
+      writeReturnCookie(res, req, {
+        adminId: currentUser.id, adminEmail: currentUser.email,
+        targetId: target.id, exp: Date.now() + 12 * 60 * 60 * 1000
+      }, serviceKey);
+      return res.status(200).json({ token_hash: tokenHash, targetEmail: target.email });
+    }
     const readAdminUser = async userId => {
       const response = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), { headers: adminHeaders });
       const result = await response.json().catch(() => ({}));
@@ -779,6 +857,45 @@ async function handler(req, res) {
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+
+
+    if (req.method === 'PATCH' && body.action === 'delete') {
+      /* Excluir conta transferindo os imóveis (e o que anda com eles)
+       * para o admin antes de apagar o usuário. Sem a transferência, o
+       * delete no Auth apagaria tudo em cascata (FK on delete cascade).
+       * Se qualquer transferência falhar, nada é excluído. */
+      const userId = clean(body.userId, 64);
+      if (!UUID_RE.test(userId) || userId === currentUser.id) return res.status(400).json({ error: 'Conta inválida para exclusão.' });
+      const targetUser = await readAdminUser(userId);
+      if (String(targetUser.email || '').toLowerCase() === ADMIN_EMAIL) return res.status(403).json({ error: 'A conta administradora não pode ser excluída.' });
+      if (clean(body.confirmEmail, 254).toLowerCase() !== String(targetUser.email || '').toLowerCase()) {
+        return res.status(400).json({ error: 'Digite o e-mail da conta para confirmar a exclusão.' });
+      }
+      const transferTables = ['mare_imoveis','mare_fotos_imovel','mare_reservas','mare_precos_imovel','mare_periodos','mare_ofertas','mare_oferta_imoveis','mare_importacoes','mare_contract_handoffs'];
+      let transferredHomes = 0;
+      const countResponse = await fetch(url + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(userId) + '&select=id', { headers: adminHeaders });
+      if (countResponse.ok) { const rows = await countResponse.json().catch(() => []); transferredHomes = Array.isArray(rows) ? rows.length : 0; }
+      for (const table of transferTables) {
+        const response = await fetch(url + '/rest/v1/' + table + '?user_id=eq.' + encodeURIComponent(userId), {
+          method: 'PATCH',
+          headers: { ...adminHeaders, Prefer: 'return=minimal' },
+          body: JSON.stringify({ user_id: currentUser.id })
+        });
+        if (response.status === 404) continue;
+        if (!response.ok) {
+          console.error('[BancoImob team users] transfer failed', table, response.status, (await response.text().catch(() => '')).slice(0, 250));
+          return res.status(502).json({ error: 'Não foi possível transferir os dados (' + table + '). A conta NÃO foi excluída.' });
+        }
+      }
+      const deleteResponse = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
+        method: 'DELETE', headers: adminHeaders
+      });
+      if (!deleteResponse.ok) {
+        console.error('[BancoImob team users] delete failed', deleteResponse.status, (await deleteResponse.text().catch(() => '')).slice(0, 250));
+        return res.status(502).json({ error: 'Os imóveis foram transferidos, mas a conta não pôde ser excluída. Tente novamente.' });
+      }
+      return res.status(200).json({ deleted: true, email: targetUser.email, transferredHomes });
+    }
 
     if (req.method === 'PATCH' && body.action === 'upload-token') {
       const userId = clean(body.userId, 64), kind = clean(body.kind, 20), contentType = clean(body.contentType, 80), extension = clean(body.extension, 8);

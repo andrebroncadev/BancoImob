@@ -1021,3 +1021,12 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 html[data-theme="dark"] .broker-crop-canvas{background:#273544}
 html[data-theme="dark"] .team-user-status{background:#183829;color:#8ee0a9}
 html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffaaa3}
+
+/* Foto de perfil na navegação: tamanho fixo no celular e no notebook.
+ * A regra .bottom-nav .nav span{width:auto} vencia o .user-mini e a
+ * foto estourava o círculo (ou sumia). Aqui o círculo manda. */
+.bottom-nav .nav span.user-mini{width:28px;height:28px;flex:0 0 28px;border-radius:50%;overflow:hidden;display:grid;place-items:center;font-size:11px;line-height:1}
+.bottom-nav .nav span.user-mini img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover}
+@media(min-width:701px){.bottom-nav .nav span.user-mini{width:32px;height:32px;flex-basis:32px}}
+
+.account-switch-note{padding:8px 12px;color:var(--theme-muted,#777);font-size:11px;overflow-wrap:anywhere}

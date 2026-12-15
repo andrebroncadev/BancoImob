@@ -13,7 +13,7 @@ function applyTheme(theme){const root=document.documentElement;root.dataset.them
 function toggleTheme(){const next=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}}
 (function initTheme(){let saved='light';try{saved=localStorage.getItem(themeKey)||'light'}catch(e){}applyTheme(saved)})();
 
-const state = { user: null, brokerProfile: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
+const state = { user: null, accountSwitch: null, brokerProfile: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
 const isAdmin = () => String(state.user?.email||'').toLowerCase()==='andrebronca60@gmail.com';
 const initials = user => { const meta=user?.user_metadata||{}; const full=String(meta.full_name||meta.name||'').trim(); if(full){const bits=full.split(/\s+/);return (bits.length>1?bits[0][0]+bits[bits.length-1][0]:bits[0].slice(0,2)).toUpperCase()} return String(user?.email||'A').split('@')[0].slice(0,2).toUpperCase(); };
 const date = d => d ? new Date(d+'T12:00:00').toLocaleDateString('pt-BR') : '—';
@@ -24,8 +24,19 @@ const brlInputText = value => value===''||value===null||value===undefined?'':brl
 const safe = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeHttpUrl = raw => {try{const u=new URL(String(raw||'').trim());return ['http:','https:'].includes(u.protocol)?u.href:''}catch{return ''}};
 const brokerLinkSource = () => {
- const suffix=String(state.user?.id||'').replace(/-/g,'').slice(0,12);
- return 'bi-corretor-'+suffix;
+ /* Origem legível por corretor: link-corretor-<nome>-<8 hex da conta>.
+  * André (andrebronca@gmail.com) e o admin (andrebronca60@gmail.com)
+  * têm o mesmo nome público, então caem na mesma pasta "André" em
+  * Acessos. O formato antigo (bi-corretor-<id>) não era reconhecido
+  * pelo rastreamento e caía em "Outras origens". */
+ const email=String(state.user?.email||'').toLowerCase();
+ const name=['andrebronca@gmail.com','andrebronca60@gmail.com'].includes(email)
+  ? 'andre-bronca'
+  : String(state.brokerProfile?.display_name||state.user?.user_metadata?.full_name||'corretor')
+     .normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+     .replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'corretor';
+ const suffix=String(state.user?.id||'').replace(/-/g,'').slice(0,8);
+ return 'link-corretor-'+name+'-'+suffix;
 };
 const publicListingUrl = id => {
  const base=location.origin+'/imovel/'+encodeURIComponent(String(id||''));
@@ -142,9 +153,64 @@ function bottomNavHtml(){
  return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button>';
 }
 function profileMenuHtml(){
- return '<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ const accountAction=state.accountSwitch?.active
+  ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
+  : '';
+ return accountAction+'<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
-function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
+
+async function refreshAccountSwitchStatus(){
+ state.accountSwitch=null;
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  if(!token)return;
+  const response=await fetch('/api/team-users?action=impersonation-status',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
+  const result=await response.json().catch(()=>({}));
+  if(response.ok&&result.active)state.accountSwitch=result;
+ }catch{state.accountSwitch=null;}
+}
+async function enterTeamAccount(user,button){
+ if(!isAdmin()||!user)return;
+ if(!confirm('Entrar na conta de '+(user.profile?.display_name||user.name||user.email)+' ('+user.email+')? Você volta à conta admin pelo menu Perfil.'))return;
+ if(button){button.disabled=true;button.textContent='Abrindo…'}
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  const response=await fetch('/api/team-users?action=impersonate-start',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(token||'')},body:JSON.stringify({targetUserId:user.id})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.token_hash)throw new Error(result.error||'Não foi possível entrar na conta.');
+  const auth=await db.auth.verifyOtp({token_hash:result.token_hash,type:'magiclink'});
+  if(auth.error)throw auth.error;
+  state.page='imoveis';
+  say('Conta acessada: '+(result.targetEmail||user.email)+'.');
+ }catch(error){say(error.message||'Não foi possível entrar na conta.',true);if(button){button.disabled=false;button.textContent='Entrar na conta'}}
+}
+async function returnToAdmin(){
+ if(!state.accountSwitch?.active)return;
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  const response=await fetch('/api/team-users?action=impersonate-return',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(token||'')},body:'{}'});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.token_hash)throw new Error(result.error||'Não foi possível voltar à conta admin.');
+  const auth=await db.auth.verifyOtp({token_hash:result.token_hash,type:'magiclink'});
+  if(auth.error)throw auth.error;
+  state.page='equipe';
+  say('Você voltou à conta de administrador.');
+ }catch(error){say(error.message||'Não foi possível voltar à conta admin.',true)}
+}
+async function deleteTeamAccount(user,button){
+ if(!isAdmin()||!user)return;
+ const typed=prompt('Excluir a conta de '+(user.profile?.display_name||user.name||user.email)+' para sempre?\n\nOs imóveis dela serão transferidos para você (admin) antes da exclusão. O perfil público do corretor será apagado.\n\nPara confirmar, digite o e-mail da conta:');
+ if(typed===null)return;
+ if(typed.trim().toLowerCase()!==String(user.email||'').toLowerCase()){say('E-mail não confere. Exclusão cancelada.',true);return}
+ if(button){button.disabled=true;button.textContent='Excluindo…'}
+ try{
+  const result=await teamApi('PATCH',{action:'delete',userId:user.id,confirmEmail:typed.trim()});
+  say('Conta excluída. '+(result.transferredHomes?result.transferredHomes+' imóvel(is) transferido(s) para o admin.':'Nenhum imóvel para transferir.'));
+  loadTeam();
+ }catch(error){say(error.message,true);if(button){button.disabled=false;button.textContent='Excluir conta'}}
+}
+
+function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -1533,7 +1599,7 @@ if(state.page==='ofertas')c.innerHTML=`<div class="heading"><div><small class="k
 if(state.page==='importar')c.innerHTML=`<div class="heading"><div><small class="kicker">IMPORTAÇÃO DE ANÚNCIOS</small><h1>Traga os dados para cá.</h1><p>Cole o texto do anúncio ou informe um link. Você revisa tudo antes de cadastrar.</p></div></div><div class="two-col"><section class="panel"><h2>Origem do anúncio</h2><div class="tabs"><button data-mode="url" class="${state.mode==='url'?'selected':''}">Link do anúncio</button><button data-mode="texto" class="${state.mode==='texto'?'selected':''}">Colar texto (alternativa)</button></div><form id="import" class="form">${state.mode==='url'?'<label>Link do anúncio</label><input name="url" type="url" placeholder="Cole um link do TemporadaLivre, CasaTemporada ou Airbnb" required><p class="field-help">Compatível com TemporadaLivre, CasaTemporada e Airbnb. O BancoImob tentará buscar título, descrição, características e fotos automaticamente.</p>':'<label>Texto do anúncio</label><textarea name="texto" rows="10" placeholder="Cole aqui o título, descrição e informações do anúncio que você copiou do site."></textarea><p class="field-help">Use esta alternativa apenas se o site bloquear a leitura automática do link.</p>'}<button class="btn primary full">Preparar prévia →</button></form></section><section class="panel"><small class="kicker">REVISÃO</small><h2>Confira antes de salvar.</h2><div id="draft">Ainda não há dados para revisar.</div></section></div><div class="notice"><b>Importação responsável</b><p>O leitor tenta buscar título e descrição do anúncio. Se o site bloquear a leitura, use “Colar texto”. Revise os dados antes de cadastrar.</p></div>`;
 if(state.page==='proprietarios'&&isAdmin())c.innerHTML=ownersPage();
 if(state.page==='revisar')c.innerHTML=reviewPage();
-if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">GESTÃO DE ACESSOS</small><h1>Equipe BancoImob</h1><p>O administrador gerencia perfis, senhas e acesso de cada corretor. Desativar uma conta não apaga imóveis nem histórico.</p></div></div><section class="panel team-panel"><h2>Adicionar corretor</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Adicionar à equipe</button><p class="field-help">O corretor pode editar somente o próprio perfil em Perfil → Meu perfil.</p></form></section><section class="panel team-panel"><h2>Pessoas da equipe</h2><p class="field-help">Edite dados públicos, redefina senhas ou desative/reative o acesso. Nenhuma conta ou histórico será apagado.</p><div id="team-list">Carregando equipe…</div></section>';
+if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">GESTÃO DE ACESSOS</small><h1>Equipe BancoImob</h1><p>O administrador gerencia perfis, senhas e acesso de cada corretor. Desativar não apaga nada; excluir transfere os imóveis para o admin antes de apagar a conta.</p></div></div><section class="panel team-panel"><h2>Adicionar corretor</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Adicionar à equipe</button><p class="field-help">O corretor pode editar somente o próprio perfil em Perfil → Meu perfil.</p></form></section><section class="panel team-panel"><h2>Pessoas da equipe</h2><p class="field-help">Edite dados públicos, redefina senhas, entre na conta, desative/reative ou exclua (os imóveis vão para o admin).</p><div id="team-list">Carregando equipe…</div></section>';
 wire();if(keepScroll)window.scrollTo(0,scrollY);else window.scrollTo(0,0);state._lastPage=state.page;}
 /* Campos principais que faltam num imóvel (critério da Revisão rápida).
  * Suítes = 0 + já revisado (há registro em mare_review_dismissals) =
@@ -1639,7 +1705,7 @@ function loadTeam(){
     const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" class="team-user-photo">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
     const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url),profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
     const status=u.active===false?'Desativado':'Ativo';
-    const actions=u.role==='Administrador'?'':'<div class="team-user-actions"><button type="button" class="btn secondary" data-team-edit="'+safe(u.id)+'">Gerenciar</button><button type="button" class="btn '+(u.active===false?'primary':'secondary')+'" data-team-toggle="'+safe(u.id)+'">'+(u.active===false?'Reativar':'Desativar')+'</button></div>';
+    const actions=u.role==='Administrador'?'':'<div class="team-user-actions"><button type="button" class="btn secondary" data-team-edit="'+safe(u.id)+'">Gerenciar</button>'+(u.active===false?'':'<button type="button" class="btn secondary" data-team-enter="'+safe(u.id)+'">Entrar na conta</button>')+'<button type="button" class="btn '+(u.active===false?'primary':'secondary')+'" data-team-toggle="'+safe(u.id)+'">'+(u.active===false?'Reativar':'Desativar')+'</button><button type="button" class="btn danger-outline" data-team-delete="'+safe(u.id)+'">Excluir conta</button></div>';
     return '<article class="team-user"><div class="team-user-main"><div class="team-user-person">'+photo+'<div class="team-user-person-text"><b>'+safe(name)+'</b><span>'+safe(u.email)+'</span></div></div><span class="team-user-status '+(u.active===false?'inactive':'')+'">'+status+'</span><small>'+safe(profileLine)+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+(p.whatsapp?' · WhatsApp '+safe(p.whatsapp):'')+(p.creci?' · CRECI '+safe(p.creci):'')+(p.creci_document_url?' · Documento CRECI cadastrado':'')+'</small></div>'+actions+'</article>';
    }).join('')||'<p>Nenhuma pessoa encontrada.</p>';
    const count=host.querySelector('#team-count');if(count)count.textContent=filtered.length+' de '+users.length+' pessoas';
@@ -1648,6 +1714,8 @@ function loadTeam(){
   host.querySelector('#team-search').addEventListener('input',render);
   host.onclick=async e=>{
    const edit=e.target.closest('[data-team-edit]');if(edit){const user=users.find(u=>u.id===edit.dataset.teamEdit);if(user)openTeamEditModal(user);return}
+   const enter=e.target.closest('[data-team-enter]');if(enter){const user=users.find(u=>u.id===enter.dataset.teamEnter);if(user)enterTeamAccount(user,enter);return}
+   const del=e.target.closest('[data-team-delete]');if(del){const user=users.find(u=>u.id===del.dataset.teamDelete);if(user)deleteTeamAccount(user,del);return}
    const toggle=e.target.closest('[data-team-toggle]');if(toggle){const user=users.find(u=>u.id===toggle.dataset.teamToggle);if(!user)return;const active=user.active===false;if(!active&&!confirm('Desativar esta conta? O acesso será interrompido, mas os imóveis e o histórico serão preservados.'))return;toggle.disabled=true;try{await teamApi('PATCH',{action:'update',userId:user.id,active});say(active?'Acesso reativado.':'Acesso desativado.');loadTeam()}catch(error){say(error.message,true);toggle.disabled=false}}
   };
   render();
@@ -2498,7 +2566,7 @@ async function load(){
   state.loadError=error?.message||'Falha de conexão';
   say('Não foi possível carregar os imóveis: '+state.loadError,true);
  }
- if(state.user)shell();
+ if(state.user){await refreshAccountSwitchStatus();shell();}
 }
 function loadingHtml(){return '<div class="empty loading-state"><b>Carregando imóveis…</b><br><span>Aguarde um instante.</span></div>'}
 function loadErrorHtml(){return '<div class="empty load-error"><b>Não foi possível carregar os imóveis.</b><br><span>'+safe(state.loadError||'Falha de conexão. Verifique a internet e tente novamente.')+'</span><br><br><button type="button" class="btn primary" data-retry-load>Tentar novamente</button></div>'}
@@ -2529,4 +2597,4 @@ async function publicListingPage(id){
  const galleryTitle=(otherPhotos.length||videos.length)?'<h2 class="public-gallery-title">Fotos e vídeos do imóvel</h2>':'';
  app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description"><h2>Sobre o imóvel</h2><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></section>':'')+rulesHtml+'<p class="public-note">Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
 }
-if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{db.auth.onAuthStateChange((event,s)=>{state.user=s?.user||null;if(event==='PASSWORD_RECOVERY'){changePassword();return}if(!state.user)login();else load()});db.auth.getSession().then(({data})=>{state.user=data.session?.user||null;if(state.user)load();else login()}).catch(error=>renderPageError(error))}
+if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{db.auth.onAuthStateChange((event,s)=>{const previousId=state.user?.id||null;state.user=s?.user||null;if(previousId!==(state.user?.id||null)){state.accountSwitch=null;state.brokerProfile=null;analyticsState.loaded=false;analyticsState.data=null;analyticsState.novos=0;}if(event==='PASSWORD_RECOVERY'){changePassword();return}if(!state.user)login();else load()});db.auth.getSession().then(({data})=>{state.user=data.session?.user||null;if(state.user)load();else login()}).catch(error=>renderPageError(error))}
