@@ -1824,6 +1824,26 @@ document.querySelectorAll('[data-filter]').forEach(input=>{
    input.value=brlInputText(value);
   }
   state.filterDraft[key]=value;
+  if(key==='startDate'&&value){
+   // Ao escolher check-in dentro de um pacote cadastrado, completa o
+   // check-out com o fim do pacote. Se houver pacotes conflitantes entre
+   // imóveis diferentes, não escolhe uma data arbitrariamente.
+   const packs=state.prices.filter(r=>r.tipo==='pacote'&&r.data_inicio&&r.data_fim&&value>=r.data_inicio&&value<r.data_fim);
+   const exact=packs.filter(r=>r.data_inicio===value);
+   const candidates=exact.length?exact:packs;
+   const ends=[...new Set(candidates.map(r=>r.data_fim).filter(end=>end>value))];
+   if(ends.length===1){
+    state.filterDraft.endDate=ends[0];
+    const checkout=document.querySelector('[data-filter="endDate"]');
+    if(checkout){checkout.value=ends[0];checkout.min=value}
+   }else if(ends.length>1){
+    say('Há pacotes diferentes para essa data em imóveis distintos. Escolha o check-out manualmente.',true);
+   }
+  }
+  if(key==='startDate'){
+   const checkout=document.querySelector('[data-filter="endDate"]');
+   if(checkout)checkout.min=value||'';
+  }
   if(key==='minPrice'||key==='maxPrice'){const slider=document.querySelector('[data-price-slider="'+(key==='minPrice'?'min':'max')+'"]');if(slider)slider.value=String(value===''?(key==='minPrice'?0:200000):Math.min(200000,Number(value)))}
  });
 });
