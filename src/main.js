@@ -597,7 +597,7 @@ const analyticsClickLabels = {
   availability_click: 'Disponibilidade'
 };
 const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
-const analyticsOriginLabel = { whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
+const analyticsOriginLabel = { 'link-erica': 'link da Érica', 'link-andre': 'link do André', whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
 const analyticsDeviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
 function analyticsVisitorName(v) {
   return v.nome || ('#' + (v.codigo || '?'));
