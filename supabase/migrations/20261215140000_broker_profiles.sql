@@ -30,6 +30,28 @@ create policy "Broker can update own profile"
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
+-- Dados profissionais iniciais das contas já cadastradas.
+-- O telefone do André é o número atualmente salvo no perfil legado.
+insert into public.mare_broker_profiles (user_id, display_name, whatsapp, creci)
+select id, 'Érica Bronca', '5512981235534', '199167-F'
+from auth.users
+where lower(email) = 'ericabronca@gmail.com'
+on conflict (user_id) do update
+set display_name = excluded.display_name,
+    whatsapp = excluded.whatsapp,
+    creci = excluded.creci,
+    updated_at = now();
+
+insert into public.mare_broker_profiles (user_id, display_name, whatsapp, creci)
+select id, 'André Bronca', '5512988806488', '327982-F'
+from auth.users
+where lower(email) in ('andrebronca@gmail.com', 'andrebronca60@gmail.com')
+on conflict (user_id) do update
+set display_name = excluded.display_name,
+    whatsapp = excluded.whatsapp,
+    creci = excluded.creci,
+    updated_at = now();
+
 -- Bucket público apenas para leitura das fotos de perfil; escrita restrita
 -- ao diretório cujo primeiro segmento é o ID da própria conta.
 insert into storage.buckets (id, name, public)
