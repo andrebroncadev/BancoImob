@@ -965,7 +965,7 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 .analytics-sheet .actions .btn{flex:1;min-height:48px}
 
 /* Perfil individual do corretor */
-.broker-profile-panel{max-width:620px}.broker-profile-avatar{width:88px;height:88px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--theme-surface,#f0f2f4);border:1px solid var(--theme-line,#ddd);margin:4px 0 8px}.broker-profile-preview{width:100%;height:100%;object-fit:cover}.broker-profile-placeholder{font-size:28px;font-weight:700;color:var(--theme-muted,#777)}.broker-profile-panel .field-help{display:block;margin-top:5px}
+.broker-profile-panel{max-width:620px}.broker-profile-avatar{width:clamp(4rem,12vw,5rem);height:auto;aspect-ratio:1;flex:0 0 clamp(4rem,12vw,5rem);border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--theme-surface,#f0f2f4);border:1px solid var(--theme-line,#ddd);margin:4px 0 8px}.broker-profile-preview{display:block;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:1;object-fit:cover;border-radius:50%}.broker-profile-placeholder{font-size:clamp(1.2rem,4vw,1.5rem);font-weight:700;color:var(--theme-muted,#777)}.broker-profile-panel .field-help{display:block;margin-top:5px}
 
 .user-mini img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 
@@ -978,3 +978,46 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
  .cal-home-search-label{display:grid;gap:6px;margin:0 0 12px;color:var(--theme-muted);font-size:12px;font-weight:650}
  .cal-home-search-label input{width:100%;max-width:460px;min-height:42px;padding:10px 12px;border:1px solid var(--theme-line);border-radius:9px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
 }
+
+/* Pastas automáticas por corretor na tela de acessos */
+.analytics-broker-folder{cursor:pointer}
+
+
+/* Perfis profissionais: recorte, documentos e gestão da equipe */
+.broker-crop-dialog{width:min(100%,460px);max-height:92vh;overflow:auto;background:var(--theme-surface,#fff);color:var(--theme-text,#24303a);border:1px solid var(--theme-line,#ddd);border-radius:18px;padding:18px;box-shadow:0 18px 60px #0005}
+.broker-crop-dialog h2{margin:0 0 6px;font-size:19px}
+.broker-crop-dialog>p{margin:0 0 14px;color:var(--theme-muted,#777);font-size:13px;line-height:1.45}
+.broker-crop-canvas{display:block;width:min(100%,340px);height:auto;aspect-ratio:1;margin:0 auto;border-radius:50%;background:#e9edf0;touch-action:none;cursor:grab}
+.broker-crop-canvas:active{cursor:grabbing}
+.broker-crop-zoom{display:grid;gap:8px;margin:14px 0;font-size:13px;font-weight:650}
+.broker-crop-zoom input{width:100%;accent-color:var(--theme-primary,#17345b)}
+.broker-crop-actions,.team-edit-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.broker-crop-actions .btn,.team-edit-actions .btn{min-width:120px}
+.broker-document-current{display:inline-block;width:fit-content;color:var(--theme-primary,#17345b);font-size:13px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.broker-remove-document{display:flex!important;align-items:center;gap:8px}
+.broker-remove-document input,.team-active-toggle input{width:auto!important}
+.team-user{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 18px;padding:14px 0;border-bottom:1px solid var(--line,#e4e1da)}
+.team-user-main{display:grid;gap:7px;min-width:0;flex:1}
+.team-user-person{display:flex;align-items:center;gap:11px;min-width:0}
+.team-user-person-text{min-width:0}
+.team-user-person-text b,.team-user-person-text span{display:block;overflow-wrap:anywhere}
+.team-user-person-text span{font-size:12px;color:var(--muted,#73777d)}
+.team-user-initials,.team-user-photo{width:clamp(2.6rem,8vw,3rem);height:auto;aspect-ratio:1;flex:0 0 clamp(2.6rem,8vw,3rem);border-radius:50%;display:grid;place-items:center;object-fit:cover;background:var(--surface2,#eee);font-weight:700}
+.team-user-status{width:fit-content;padding:3px 8px;border-radius:20px;background:#e6f3e9;color:#247443;font-size:11px;font-weight:750}
+.team-user-status.inactive{background:#fbe9e8;color:#a3332b}
+.team-user small{display:block;color:var(--muted,#888);font-size:11px;line-height:1.5}
+.team-user-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.team-user-actions .btn{min-height:36px;padding:7px 11px;font-size:12px}
+.team-edit-modal{width:min(620px,calc(100vw - 28px));max-height:90vh;overflow:auto}
+.team-edit-modal .modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px}
+.team-edit-modal .modal-head h2{margin:3px 0}
+.team-edit-modal .modal-head p{margin:0;color:var(--theme-muted,#777);font-size:12px;overflow-wrap:anywhere}
+.team-edit-photo{display:grid;place-items:center;margin:3px 0}
+.team-edit-avatar{width:clamp(4.5rem,14vw,5rem);height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover;display:block}
+.team-edit-avatar-empty{display:grid;place-items:center;background:var(--surface2,#eee);font-size:24px;font-weight:700}
+.team-active-toggle{display:flex!important;align-items:center;gap:9px}
+#team-edit-feedback{overflow-wrap:anywhere}
+@media(max-width:600px){.broker-crop-dialog{padding:14px}.broker-crop-actions,.team-edit-actions{flex-direction:column}.broker-crop-actions .btn,.team-edit-actions .btn{width:100%}.team-user{display:grid;grid-template-columns:1fr}.team-user-actions{justify-content:flex-start}.team-edit-modal{padding:16px}}
+html[data-theme="dark"] .broker-crop-canvas{background:#273544}
+html[data-theme="dark"] .team-user-status{background:#183829;color:#8ee0a9}
+html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffaaa3}

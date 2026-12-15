@@ -24,12 +24,12 @@ const brlInputText = value => value===''||value===null||value===undefined?'':brl
 const safe = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeHttpUrl = raw => {try{const u=new URL(String(raw||'').trim());return ['http:','https:'].includes(u.protocol)?u.href:''}catch{return ''}};
 const brokerLinkSource = () => {
- const meta=state.user?.user_metadata||{},name=String(state.brokerProfile?.display_name||meta.full_name||meta.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- return /erica/.test(name)||/erica/.test(String(state.user?.email||'').toLowerCase())?'link-erica':'link-andre';
+ const suffix=String(state.user?.id||'').replace(/-/g,'').slice(0,12);
+ return 'bi-corretor-'+suffix;
 };
-const publicListingUrl = (id,mode='share') => {
+const publicListingUrl = id => {
  const base=location.origin+'/imovel/'+encodeURIComponent(String(id||''));
- return mode==='preview'?base+'?bi_preview=1':base+'?utm_source='+encodeURIComponent(brokerLinkSource());
+ return base+'?corretor='+encodeURIComponent(state.user?.id||'')+'&utm_source='+encodeURIComponent(brokerLinkSource());
 };
 function videoEmbedUrl(raw){
  try{const u=new URL(String(raw||'').trim());if(!['https:','http:'].includes(u.protocol))return '';const host=u.hostname.toLowerCase().replace(/^www\./,'');
@@ -212,7 +212,7 @@ function openAboutModal(){
  * marcados neste navegador (visitor_id salvo) ou tocando num visitante
  * e marcando como equipe; "Limpar acessos da equipe" apaga só os
  * acessos desses aparelhos. */
-const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, homeId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false, refreshOnEnter: false, refreshQueued: false, groupId: null, selecting: false, selected: [], grupos: null, gruposSynced: false, gruposServer: null, gruposLoading: false, gruposTried: false, gruposPushing: false, gruposPushQueued: false };
+const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, homeId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false, refreshOnEnter: false, refreshQueued: false, groupId: null, brokerFolderId: null, selecting: false, selected: [], grupos: null, gruposSynced: false, gruposServer: null, gruposLoading: false, gruposTried: false, gruposPushing: false, gruposPushQueued: false };
 const ANALYTICS_SEEN_KEY = 'bancoimob:acessos-vistos-ate';
 function analyticsSeenUntil() {
   try {
@@ -598,6 +598,41 @@ const analyticsClickLabels = {
 };
 const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
 const analyticsOriginLabel = { 'link-erica': 'link da Érica', 'link-andre': 'link do André', whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
+function analyticsOriginText(origin){
+ const value=String(origin||'');
+ const match=value.match(/^link-corretor-([a-z0-9-]+)-([0-9a-f]{8})$/i);
+ if(match)return 'link de '+match[1].split('-').filter(Boolean).map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
+ return analyticsOriginLabel[value]||value||'link direto';
+}
+function analyticsBrokerFolder(v){
+ const origin=String(v?.origem||'').toLowerCase();
+ if(origin==='link-andre')return {id:'andre',name:'André'};
+ if(origin==='link-erica')return {id:'erica',name:'Érica'};
+ const match=origin.match(/^link-corretor-([a-z0-9-]+)-[0-9a-f]{8}$/i);
+ if(!match)return null;
+ const raw=match[1].split('-').filter(Boolean);
+ const name=raw.map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
+ if(/^(andre|andre-bronca)$/i.test(match[1]))return {id:'andre',name:'André'};
+ if(/^(erica|erica-bronca)$/i.test(match[1]))return {id:'erica',name:'Érica'};
+ return {id:match[1],name};
+}
+function analyticsBrokerFolderDetailHtml(folderId,visitors){
+ const people=(visitors||[]).filter(v=>analyticsBrokerFolder(v)?.id===folderId)
+  .sort((a,b)=>new Date(b.ultimoAcesso)-new Date(a.ultimoAcesso));
+ const folder=people.map(analyticsBrokerFolder).find(Boolean)||({id:folderId,name:folderId==='andre'?'André':folderId==='erica'?'Érica':folderId});
+ const back='<button type="button" class="btn secondary analytics-back" data-analytics-broker-back>‹ Voltar às pastas</button>';
+ return back+'<p class="analytics-breadcrumb">Acessos › '+safe(folder.name)+'</p><h2 class="analytics-home-title">'+safe(folder.name)+'</h2>'+
+  '<p class="field-help">Visitantes que acessaram anúncios pelos links deste corretor.</p>'+
+  analyticsPersonCardsHtml(people,'<section class="panel analytics-panel"><p class="field-help">Nenhum visitante registrado nesta pasta nos últimos 30 dias.</p></section>');
+}
+function analyticsBrokerFolderCardHtml(folder,visitors){
+ const group={id:'broker:'+folder.id,nome:folder.name,membros:folder.people.map(v=>v.visitor_id)};
+ const stats=analyticsGroupStats(group,visitors);
+ const row=(label,value)=>'<div class="analytics-report-row"><span>'+label+'</span><b>'+value+'</b></div>';
+ return '<div class="analytics-person-wrap"><button type="button" class="analytics-person analytics-group-card" data-analytics-broker-folder="'+safe(folder.id)+'">'+
+  '<span class="analytics-person-head"><span class="analytics-folder-icon">'+ANALYTICS_FOLDER_SVG+'</span><b>'+safe(folder.name)+'</b><small>'+folder.people.length+' visitante(s) · '+(stats.ultimoAcesso?'último acesso '+safe(analyticsWhen(stats.ultimoAcesso)):'sem acessos recentes')+'</small></span>'+
+  '<span class="analytics-report">'+row('Acessos',stats.acessos)+row('Tempo',analyticsDuration(stats.tempoTotalSeg))+'</span></button></div>';
+}
 const analyticsDeviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
 function analyticsVisitorName(v) {
   return v.nome || ('#' + (v.codigo || '?'));
@@ -733,18 +768,28 @@ function analyticsGroupDetailHtml(grupo, visitantes) {
 }
 function analyticsListHtml(visitantes) {
   const grupos = analyticsGroups();
-  const semGrupo = (visitantes || []).filter(v => !analyticsGroupOf(v.visitor_id));
+  const brokerMap=new Map([['andre',{id:'andre',name:'André',people:[]}],['erica',{id:'erica',name:'Érica',people:[]}]]);
+  for(const v of visitantes||[]){
+    const folder=analyticsBrokerFolder(v);
+    if(!folder)continue;
+    if(!brokerMap.has(folder.id))brokerMap.set(folder.id,{...folder,people:[]});
+    brokerMap.get(folder.id).people.push(v);
+  }
+  const brokerFolders=[...brokerMap.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+  const semGrupo = (visitantes || []).filter(v => !analyticsGroupOf(v.visitor_id) && !analyticsBrokerFolder(v));
   let html = '';
+  if (brokerFolders.length) {
+    html += '<h2 class="analytics-section-title">Equipe · acessos por corretor</h2><div class="analytics-people analytics-groups">' +
+      brokerFolders.map(folder=>analyticsBrokerFolderCardHtml(folder,visitantes)).join('') + '</div>';
+  }
   if (grupos.length) {
-    html += '<h2 class="analytics-section-title">Pastas</h2><div class="analytics-people analytics-groups">' +
+    html += '<h2 class="analytics-section-title">Pastas personalizadas</h2><div class="analytics-people analytics-groups">' +
       grupos.map(g => analyticsGroupCardHtml(g, visitantes)).join('') + '</div>';
   }
   if (semGrupo.length) {
-    if (grupos.length) html += '<h2 class="analytics-section-title">Pessoas</h2>';
+    if (brokerFolders.length || grupos.length) html += '<h2 class="analytics-section-title">Outras origens</h2>';
     html += analyticsPersonCardsHtml(semGrupo);
-  } else if ((visitantes || []).length && grupos.length) {
-    html += '<section class="panel analytics-panel"><p class="field-help">Todas as pessoas estão em pastas.</p></section>';
-  } else if (!(visitantes || []).length && !grupos.length) {
+  } else if (!(visitantes || []).length && !grupos.length && !brokerFolders.length) {
     html += analyticsPersonCardsHtml([]);
   }
   return html + analyticsSelectBarHtml();
@@ -930,7 +975,8 @@ function analyticsVisitorDetailHtml(v) {
   const grupoAtual = analyticsState.groupId
     ? analyticsGroups().find(g => g.id === analyticsState.groupId && g.membros.includes(analyticsState.visitorId))
     : null;
-  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-visitor-back>' + (grupoAtual ? '‹ Voltar à pasta' : '‹ Voltar às pessoas') + '</button>';
+  const brokerFolder = analyticsState.brokerFolderId ? analyticsBrokerFolder((v||{})) : null;
+  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-visitor-back>' + (grupoAtual || brokerFolder ? '‹ Voltar à pasta' : '‹ Voltar às pessoas') + '</button>';
   if (!v) return back + '<section class="panel analytics-panel"><p class="field-help">Visitante não encontrado nos últimos 30 dias.</p></section>';
   if (analyticsState.homeId) {
     const home = (v.imoveis || []).find(h => h.imovel_id === analyticsState.homeId);
@@ -947,7 +993,7 @@ function analyticsVisitorDetailHtml(v) {
     isTeam ? 'aparelho da equipe' : '',
     'primeiro acesso ' + analyticsWhen(v.primeiroAcesso),
     'último acesso ' + analyticsWhen(v.ultimoAcesso),
-    'veio de ' + (analyticsOriginLabel[v.origem] || v.origem || 'link direto'),
+    'veio de ' + analyticsOriginText(v.origem),
     analyticsDeviceLabel[v.aparelho] || '',
     v.tela ? 'tela ' + v.tela : '',
     v.idioma ? 'idioma ' + v.idioma : '',
@@ -981,7 +1027,7 @@ function analyticsVisitorDetailHtml(v) {
       }).join('') + '</div></section>'
     : '<section class="panel analytics-panel"><h2>Imóveis visitados</h2><p class="field-help">Nenhum imóvel registrado para esta pessoa nos últimos 30 dias.</p></section>';
   return back +
-    '<p class="analytics-breadcrumb">Acessos › ' + (grupoAtual ? safe(grupoAtual.nome) + ' › ' : '') + safe(analyticsVisitorName(v)) + '</p>' +
+    '<p class="analytics-breadcrumb">Acessos › ' + (grupoAtual ? safe(grupoAtual.nome) : brokerFolder ? safe(brokerFolder.name) : '') + (grupoAtual || brokerFolder ? ' › ' : '') + safe(analyticsVisitorName(v)) + '</p>' +
     '<h2 class="analytics-home-title">' + safe(analyticsVisitorName(v)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsReportHtml(v) +
@@ -1029,6 +1075,7 @@ function analyticsPage() {
     const visitor = (data.visitantesDetalhe || []).find(v => v.visitor_id === analyticsState.visitorId);
     return head + analyticsVisitorDetailHtml(visitor);
   }
+  if (analyticsState.brokerFolderId) return head + analyticsBrokerFolderDetailHtml(analyticsState.brokerFolderId,data.visitantesDetalhe||[]);
   if (analyticsState.groupId) {
     const grupo = analyticsGroups().find(g => g.id === analyticsState.groupId);
     return head + analyticsGroupDetailHtml(grupo, data.visitantesDetalhe || []);
@@ -1284,6 +1331,11 @@ function calHolidayForRange(start,end){const p=calHolidayForDay(start);return p&
  * pacote de feriado ja selecionado sai do pacote: aquele dia vira inicio
  * de selecao avulsa. */
 function calNextSelection(sel,day,pricePack,holidayPack){
+ const isNewYear=Boolean(holidayPack&&normalizeSearchText(holidayPack.name).includes('reveillon'));
+ if(isNewYear){
+  if(sel.selStart===holidayPack.start&&sel.selEnd===holidayPack.end)return{selStart:day,selEnd:null};
+  return{selStart:holidayPack.start,selEnd:holidayPack.end};
+ }
  if(sel.selStart&&!sel.selEnd){if(day>sel.selStart)return{selStart:sel.selStart,selEnd:day};if(day===sel.selStart)return{selStart:null,selEnd:null};return{selStart:day,selEnd:null}}
  if(pricePack){const s=pricePack.data_inicio,e=pricePack.data_fim;return sel.selStart===s&&sel.selEnd===e?{selStart:null,selEnd:null}:{selStart:s,selEnd:e}}
  if(holidayPack){return sel.selStart===holidayPack.start&&sel.selEnd===holidayPack.end?{selStart:day,selEnd:null}:{selStart:holidayPack.start,selEnd:holidayPack.end}}
@@ -1313,7 +1365,9 @@ function pricesAndDatesPage(){
   const key=calIso(new Date(year,mo,day)),rate=calDailyRate(home,key),res=calDayReservation(home,key),past=key<today,holiday=calHolidayForDay(key);
   const inRange=cal.selStart&&cal.selEnd&&key>=cal.selStart&&key<=cal.selEnd;
   const cls=['cal-day',past?'is-past':'',res?'is-busy '+res.status:'',rate&&rate.type==='pacote'?'is-package':'',holiday?'is-holiday':'',inRange?'is-in-range':'',cal.selStart===key?'is-start':'',cal.selEnd===key?'is-end':'',key===today?'is-today':''].filter(Boolean).join(' ');
-  cells.push('<button type="button" class="'+cls+'" data-cal-day="'+key+'" '+(past?'disabled':'')+(holiday?' title="'+safe(holiday.name)+'"':'')+' aria-label="'+key+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+(res?safe(calStatusLabel[res.status]||res.status)+(rate&&rate.type==='pacote'?' · Pacote':holiday?' · Feriado':''):rate?rate.label:holiday?'Pacote '+safe(holiday.name):'—')+'</small></button>');
+  const statusText=res?safe(calStatusLabel[res.status]||res.status):'';
+  const dayText=holiday?'Pacote '+safe(holiday.name)+(statusText?' · '+statusText:''):statusText||(rate?rate.label:'—');
+  cells.push('<button type="button" class="'+cls+'" data-cal-day="'+key+'" '+(past?'disabled':'')+(holiday?' title="'+safe(holiday.name)+'"':'')+' aria-label="'+key+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+dayText+'</small></button>');
  }
  const range=calSelRange();
  const nights=range?stayNights(range.start,range.end):0;
@@ -1392,32 +1446,62 @@ async function setCalBlock(block){
  await stampPricesDatesUpdated(cal.homeId);cal.selStart=null;cal.selEnd=null;await load();
 }
 
+function openBrokerPhotoCropper(file,onConfirm,onCancel=()=>{}){
+ const objectUrl=URL.createObjectURL(file),backdrop=document.createElement('div');
+ backdrop.className='crop-backdrop';
+ backdrop.innerHTML='<section class="broker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="broker-crop-title"><h2 id="broker-crop-title">Ajuste sua foto</h2><p>Arraste a imagem para posicionar e use o controle para aproximar.</p><canvas class="broker-crop-canvas" width="640" height="640"></canvas><label class="broker-crop-zoom">Zoom<input id="broker-crop-zoom" type="range" min="1" max="3" step="0.01" value="1"></label><div class="broker-crop-actions"><button type="button" class="btn secondary" data-crop-close>Cancelar</button><button type="button" class="btn primary" data-crop-confirm>Usar esta foto</button></div></section>';
+ document.body.append(backdrop);
+ const canvas=backdrop.querySelector('canvas'),ctx=canvas.getContext('2d'),zoomInput=backdrop.querySelector('#broker-crop-zoom'),img=new Image();
+ let zoom=1,offsetX=0,offsetY=0,drag=null,closed=false;
+ const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+ const draw=()=>{
+  if(!img.naturalWidth)return;
+  const base=Math.max(canvas.width/img.naturalWidth,canvas.height/img.naturalHeight),scale=base*zoom,w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+  const limitX=Math.max(0,(w-canvas.width)/2),limitY=Math.max(0,(h-canvas.height)/2);
+  offsetX=clamp(offsetX,-limitX,limitX);offsetY=clamp(offsetY,-limitY,limitY);
+  ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(canvas.width-w)/2+offsetX,(canvas.height-h)/2+offsetY,w,h);
+ };
+ const close=cancelled=>{if(closed)return;closed=true;URL.revokeObjectURL(objectUrl);backdrop.remove();if(cancelled)onCancel()};
+ img.onload=draw;img.onerror=()=>{say('Não foi possível abrir esta imagem.',true);close(true)};img.src=objectUrl;
+ zoomInput.oninput=()=>{zoom=Number(zoomInput.value)||1;draw()};
+ canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,ox:offsetX,oy:offsetY};canvas.setPointerCapture(e.pointerId)};
+ canvas.onpointermove=e=>{if(!drag)return;const rect=canvas.getBoundingClientRect();offsetX=drag.ox+(e.clientX-drag.x)*(canvas.width/rect.width);offsetY=drag.oy+(e.clientY-drag.y)*(canvas.height/rect.height);draw()};
+ canvas.onpointerup=()=>{drag=null};canvas.onpointercancel=()=>{drag=null};
+ backdrop.querySelector('[data-crop-close]').onclick=()=>close(true);
+ backdrop.querySelector('[data-crop-confirm]').onclick=()=>canvas.toBlob(blob=>{if(!blob){say('Não foi possível preparar a foto.',true);return}close(false);onConfirm(new File([blob],'foto-perfil.jpg',{type:'image/jpeg'}))},'image/jpeg',.9);
+}
+
 function brokerProfilePage(){
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{};
  const avatar=p.photo_url?'<img class="broker-profile-preview" src="'+safe(p.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
- return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Esses dados aparecem no rodapé dos anúncios publicados por esta conta.</p></div></div>'+
+ const docUrl=safeHttpUrl(p.creci_document_url);
+ const docStatus=docUrl?'<a class="broker-document-current" href="'+safe(docUrl)+'" target="_blank" rel="noopener noreferrer">Consultar documento cadastrado ↗</a>':'<small class="field-help">Nenhum documento profissional cadastrado.</small>';
+ return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Estes dados aparecem no rodapé profissional dos anúncios. O botão de reserva continua flutuante.</p></div></div>'+
  '<section class="panel broker-profile-panel"><form id="broker-profile-form" class="form">'+
- '<div class="broker-profile-avatar">'+avatar+'</div>'+
+ '<div class="broker-profile-avatar" data-broker-photo-preview>'+avatar+'</div><small class="field-help">A foto aparece em formato circular. Você poderá arrastar e ajustar o enquadramento antes de salvar.</small>'+
  '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
- '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888"><small class="field-help">É o número que receberá os contatos no botão “Quero reservar”.</small></label>'+
- '<label>CRECI (opcional)<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
- '<label>Foto de perfil<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP. Até 5 MB.</small></label>'+
+ '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888" required><small class="field-help">Número que receberá os contatos no botão flutuante “Quero reservar”.</small></label>'+
+ '<label>CRECI<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
+ '<label>Foto de perfil<input id="broker-profile-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" '+(p.photo_url?'':'required')+'><small class="field-help">'+(p.photo_url?'Escolha outra foto para substituir a atual. JPG, PNG ou WebP, até 5 MB.':'Obrigatória no primeiro cadastro. JPG, PNG ou WebP, até 5 MB.')+'</small></label>'+
+ '<label>Documento profissional CRECI<input id="broker-creci-document" name="creci_document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"><small class="field-help">PDF, JPG, PNG ou WebP, até 5 MB. O documento será consultável pelo visitante.</small></label>'+docStatus+
+ (docUrl?'<label class="broker-remove-document"><input type="checkbox" name="remove_creci_document"> Remover documento cadastrado</label>':'')+
  '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
 }
 function brokerProfileDefaults(){
- const meta=state.user?.user_metadata||{},raw=String(meta.full_name||meta.name||state.user?.email||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- const erica=/erica/.test(raw);
- return erica?{display_name:'Érica Bronca',whatsapp:'5512981235534',creci:'199167-F',photo_url:null}
- :{display_name:'André Bronca',whatsapp:'5512988806488',creci:'327982-F',photo_url:null};
+ const meta=state.user?.user_metadata||{},email=String(state.user?.email||'').toLowerCase();
+ const raw=String(meta.full_name||meta.name||email.split('@')[0]||'Corretor').trim();
+ if(email==='ericabronca@gmail.com')return {display_name:'Érica Bronca',whatsapp:'5512981235534',creci:'199167-F',photo_url:null,creci_document_url:null,is_active:true};
+ if(['andrebronca@gmail.com','andrebronca60@gmail.com'].includes(email))return {display_name:'André Bronca',whatsapp:'5512988806488',creci:'327982-F',photo_url:null,creci_document_url:null,is_active:true};
+ return {display_name:raw,whatsapp:'',creci:'',photo_url:null,creci_document_url:null,is_active:true};
 }
 async function openBrokerProfile(){
   state.page='perfil';state.brokerProfileLoading=true;page();
   try{
-   const {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();
+   const {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').eq('user_id',state.user.id).maybeSingle();
    if(error)throw error;
    const defaults=brokerProfileDefaults();
    state.brokerProfile={...defaults,...(data||{})};
-   for(const key of ['display_name','whatsapp','creci','photo_url'])if(!state.brokerProfile[key])state.brokerProfile[key]=defaults[key];
+   for(const key of ['display_name','whatsapp','creci','photo_url','creci_document_url'])if(!state.brokerProfile[key])state.brokerProfile[key]=defaults[key];
    refreshProfileNavAvatar();
   }catch(error){
    say(/mare_broker_profiles|schema cache|does not exist/i.test(error.message||'')?'O perfil individual ainda precisa da migration no Supabase.':'Não foi possível carregar seu perfil: '+error.message,true);
@@ -1449,7 +1533,7 @@ if(state.page==='ofertas')c.innerHTML=`<div class="heading"><div><small class="k
 if(state.page==='importar')c.innerHTML=`<div class="heading"><div><small class="kicker">IMPORTAÇÃO DE ANÚNCIOS</small><h1>Traga os dados para cá.</h1><p>Cole o texto do anúncio ou informe um link. Você revisa tudo antes de cadastrar.</p></div></div><div class="two-col"><section class="panel"><h2>Origem do anúncio</h2><div class="tabs"><button data-mode="url" class="${state.mode==='url'?'selected':''}">Link do anúncio</button><button data-mode="texto" class="${state.mode==='texto'?'selected':''}">Colar texto (alternativa)</button></div><form id="import" class="form">${state.mode==='url'?'<label>Link do anúncio</label><input name="url" type="url" placeholder="Cole um link do TemporadaLivre, CasaTemporada ou Airbnb" required><p class="field-help">Compatível com TemporadaLivre, CasaTemporada e Airbnb. O BancoImob tentará buscar título, descrição, características e fotos automaticamente.</p>':'<label>Texto do anúncio</label><textarea name="texto" rows="10" placeholder="Cole aqui o título, descrição e informações do anúncio que você copiou do site."></textarea><p class="field-help">Use esta alternativa apenas se o site bloquear a leitura automática do link.</p>'}<button class="btn primary full">Preparar prévia →</button></form></section><section class="panel"><small class="kicker">REVISÃO</small><h2>Confira antes de salvar.</h2><div id="draft">Ainda não há dados para revisar.</div></section></div><div class="notice"><b>Importação responsável</b><p>O leitor tenta buscar título e descrição do anúncio. Se o site bloquear a leitura, use “Colar texto”. Revise os dados antes de cadastrar.</p></div>`;
 if(state.page==='proprietarios'&&isAdmin())c.innerHTML=ownersPage();
 if(state.page==='revisar')c.innerHTML=reviewPage();
-if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">ACESSOS</small><h1>Equipe BancoImob</h1><p>Contas de consulta não podem cadastrar, alterar ou excluir imóveis.</p></div></div><section class="panel team-panel"><h2>Criar acesso de consulta</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Criar acesso</button><p class="field-help">O usuário será criado como somente leitura. Ele poderá consultar imóveis, fotos e informações internas.</p></form></section><section class="panel team-panel"><h2>Usuários cadastrados</h2><p class="field-help">Mais recentes primeiro. Consulte quando cada conta foi criada e o último acesso.</p><div id="team-list">Carregando usuários…</div></section>';
+if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">GESTÃO DE ACESSOS</small><h1>Equipe BancoImob</h1><p>O administrador gerencia perfis, senhas e acesso de cada corretor. Desativar uma conta não apaga imóveis nem histórico.</p></div></div><section class="panel team-panel"><h2>Adicionar corretor</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Adicionar à equipe</button><p class="field-help">O corretor pode editar somente o próprio perfil em Perfil → Meu perfil.</p></form></section><section class="panel team-panel"><h2>Pessoas da equipe</h2><p class="field-help">Edite dados públicos, redefina senhas ou desative/reative o acesso. Nenhuma conta ou histórico será apagado.</p><div id="team-list">Carregando equipe…</div></section>';
 wire();if(keepScroll)window.scrollTo(0,scrollY);else window.scrollTo(0,0);state._lastPage=state.page;}
 /* Campos principais que faltam num imóvel (critério da Revisão rápida).
  * Suítes = 0 + já revisado (há registro em mare_review_dismissals) =
@@ -1488,20 +1572,85 @@ function dismissReview(id){
  const p=state.homes.find(x=>x.id===id);if(!p)return;
  db.from('mare_review_dismissals').upsert({user_id:state.user.id,imovel_id:id,dismissed_updated_at:p.updated_at},{onConflict:'user_id,imovel_id'}).then(({error})=>{if(error){say('Não foi possível dispensar: '+error.message,true);return}state.reviewDismissals=state.reviewDismissals.filter(x=>x.imovel_id!==id);state.reviewDismissals.push({imovel_id:id,dismissed_updated_at:p.updated_at});page()});
 }
+async function teamApi(method,body){
+ const session=await db.auth.getSession(),token=session.data.session?.access_token;
+ if(!token)throw new Error('Sua sessão expirou. Entre novamente.');
+ const response=await fetch('/api/team-users',{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},...(body?{body:JSON.stringify(body)}:{})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result.error||'Não foi possível concluir a operação.');
+ return result;
+}
+async function uploadAdminTeamFile(userId,file,kind){
+ const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'},ext=extensions[file.type];
+ if(!ext)throw new Error('Formato de arquivo não permitido.');
+ const signed=await teamApi('PATCH',{action:'upload-token',userId,kind,contentType:file.type,extension:ext});
+ const upload=await db.storage.from('broker-profiles').uploadToSignedUrl(signed.path,signed.token,file,{contentType:file.type});
+ if(upload.error)throw upload.error;
+ return db.storage.from('broker-profiles').getPublicUrl(signed.path).data.publicUrl;
+}
+function openTeamEditModal(user){
+ if(!isAdmin()||!user||user.role==='Administrador')return;
+ const p=user.profile||{},name=p.display_name||user.name||'';
+ const photoHtml=p.photo_url?'<img class="team-edit-avatar" src="'+safe(p.photo_url)+'" alt="">':'<span class="team-edit-avatar team-edit-avatar-empty">'+safe(String(name||'?').trim().charAt(0).toUpperCase())+'</span>';
+ const overlay=document.createElement('div');overlay.className='backdrop';overlay.id='team-edit-modal';
+ overlay.innerHTML='<section class="modal team-edit-modal" role="dialog" aria-modal="true" aria-labelledby="team-edit-title"><header class="modal-head"><div><small class="kicker">GESTÃO DA EQUIPE</small><h2 id="team-edit-title">Editar corretor</h2><p>'+safe(user.email)+'</p></div><button type="button" class="icon-btn" data-team-modal-close data-close aria-label="Fechar">×</button></header><form id="team-edit-form" class="form"><div class="team-edit-photo" data-team-photo-preview>'+photoHtml+'</div><label>Foto do corretor<input name="photo" id="team-edit-photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP, até 5 MB. O recorte será confirmado antes de enviar.</small></label><label>Nome público<input name="name" maxlength="100" value="'+safe(name)+'" required></label><label>WhatsApp<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'"></label><label>CRECI<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'"></label><label>Documento profissional CRECI<input name="document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"><small class="field-help">'+(p.creci_document_url?'<a href="'+safe(safeHttpUrl(p.creci_document_url))+'" target="_blank" rel="noopener noreferrer">Abrir documento atual ↗</a> · ':'')+'PDF, JPG, PNG ou WebP, até 5 MB.</small></label><label>Nova senha (opcional)<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Deixe em branco para manter a atual"><small class="field-help">Mínimo de 10 caracteres.</small></label><label class="team-active-toggle"><input name="active" type="checkbox" '+(user.active!==false?'checked':'')+'> Conta ativa — permite entrar no BancoImob</label><div class="team-edit-actions"><button type="button" class="btn secondary" data-team-modal-close data-close>Cancelar</button><button type="submit" class="btn primary">Salvar alterações</button></div><p class="field-help" id="team-edit-feedback">Desativar a conta não exclui o perfil, os imóveis nem o histórico de acessos.</p></form></section>';
+ document.body.append(overlay);
+ let croppedPhoto=null,previewUrl='';
+ const form=overlay.querySelector('#team-edit-form'),photoInput=overlay.querySelector('#team-edit-photo'),docInput=form.elements.document,preview=overlay.querySelector('[data-team-photo-preview]');
+ const close=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);overlay.remove()};
+ overlay.querySelectorAll('[data-team-modal-close]').forEach(button=>button.onclick=close);
+ overlay.onclick=e=>{if(e.target===overlay)close()};
+ photoInput.onchange=()=>{
+  const file=photoInput.files?.[0];if(!file)return;
+  if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);photoInput.value='';return}
+  openBrokerPhotoCropper(file,cropped=>{
+   croppedPhoto=cropped;if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(cropped);
+   preview.innerHTML='<img class="team-edit-avatar" src="'+safe(previewUrl)+'" alt="Prévia da foto">';
+  },()=>{croppedPhoto=null;photoInput.value=''});
+ };
+ docInput.onchange=()=>{const file=docInput.files?.[0];if(file&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type)||file.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);docInput.value=''}};
+ form.onsubmit=async e=>{
+  e.preventDefault();const data=new FormData(form),button=form.querySelector('button[type="submit"]'),feedback=form.querySelector('#team-edit-feedback');
+  const display_name=String(data.get('name')||'').trim(),whatsapp=String(data.get('whatsapp')||'').replace(/\D/g,'').slice(0,15),creci=String(data.get('creci')||'').trim().slice(0,30),password=String(data.get('password')||'');
+  if(!display_name){say('Informe o nome público.',true);return}
+  if(whatsapp&&(whatsapp.length<10||whatsapp.length>15)){say('Informe um WhatsApp válido com DDD.',true);return}
+  if(password&&password.length<10){say('A nova senha precisa ter pelo menos 10 caracteres.',true);return}
+  button.disabled=true;button.textContent='Salvando…';feedback.textContent='Atualizando dados e arquivos…';
+  try{
+   let photo_url=p.photo_url||null,creci_document_url=p.creci_document_url||null;
+   if(croppedPhoto)photo_url=await uploadAdminTeamFile(user.id,croppedPhoto,'photo');
+   const documentFile=docInput.files?.[0];if(documentFile)creci_document_url=await uploadAdminTeamFile(user.id,documentFile,'document');
+   await teamApi('PATCH',{action:'update',userId:user.id,name:display_name,whatsapp,creci,photo_url,creci_document_url,password,active:data.get('active')==='on'});
+   say('Dados do corretor atualizados.');close();loadTeam();
+  }catch(error){feedback.textContent=error.message;say(error.message,true)}
+  finally{if(button.isConnected){button.disabled=false;button.textContent='Salvar alterações'}}
+ };
+}
 function loadTeam(){
  const host=document.querySelector('#team-list');if(!host)return;
- db.auth.getSession().then(({data})=>fetch('/api/team-users',{headers:{Authorization:'Bearer '+(data.session?.access_token||'')}})).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{
-  if(!ok)throw new Error(j.error||'Falha ao carregar usuários');
+ teamApi('GET').then(j=>{
   const users=(j.users||[]).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
+  const initialsFor=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';
   const render=()=>{
    const input=host.querySelector('#team-search'),query=String(input?.value||'').trim().toLocaleLowerCase('pt-BR');
-   const filtered=users.filter(u=>[u.name,u.email,u.role].join(' ').toLocaleLowerCase('pt-BR').includes(query));
+   const filtered=users.filter(u=>[u.name,u.email,u.role,u.profile?.display_name,u.profile?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query));
    const list=host.querySelector('#team-results');
-   if(list)list.innerHTML=filtered.map(u=>'<div class="team-user"><b>'+safe(u.name||u.email)+'</b><span>'+safe(u.email)+'</span><small>'+safe(u.role||'Consulta')+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+'</small></div>').join('')||'<p>Nenhum usuário encontrado.</p>';
-   const count=host.querySelector('#team-count');if(count)count.textContent=filtered.length+' de '+users.length+' usuários';
+   if(list)list.innerHTML=filtered.map(u=>{
+    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" class="team-user-photo">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
+    const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url),profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
+    const status=u.active===false?'Desativado':'Ativo';
+    const actions=u.role==='Administrador'?'':'<div class="team-user-actions"><button type="button" class="btn secondary" data-team-edit="'+safe(u.id)+'">Gerenciar</button><button type="button" class="btn '+(u.active===false?'primary':'secondary')+'" data-team-toggle="'+safe(u.id)+'">'+(u.active===false?'Reativar':'Desativar')+'</button></div>';
+    return '<article class="team-user"><div class="team-user-main"><div class="team-user-person">'+photo+'<div class="team-user-person-text"><b>'+safe(name)+'</b><span>'+safe(u.email)+'</span></div></div><span class="team-user-status '+(u.active===false?'inactive':'')+'">'+status+'</span><small>'+safe(profileLine)+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+(p.whatsapp?' · WhatsApp '+safe(p.whatsapp):'')+(p.creci?' · CRECI '+safe(p.creci):'')+(p.creci_document_url?' · Documento CRECI cadastrado':'')+'</small></div>'+actions+'</article>';
+   }).join('')||'<p>Nenhuma pessoa encontrada.</p>';
+   const count=host.querySelector('#team-count');if(count)count.textContent=filtered.length+' de '+users.length+' pessoas';
   };
-  host.innerHTML='<input id="team-search" type="search" placeholder="Buscar por nome ou e-mail…" aria-label="Buscar usuários"><p id="team-count" class="field-help"></p><div id="team-results"></div>';
-  host.querySelector('#team-search').addEventListener('input',render);render();
+  host.innerHTML='<input id="team-search" type="search" placeholder="Buscar por nome, e-mail ou WhatsApp…" aria-label="Buscar equipe"><p id="team-count" class="field-help"></p><div id="team-results"></div>';
+  host.querySelector('#team-search').addEventListener('input',render);
+  host.onclick=async e=>{
+   const edit=e.target.closest('[data-team-edit]');if(edit){const user=users.find(u=>u.id===edit.dataset.teamEdit);if(user)openTeamEditModal(user);return}
+   const toggle=e.target.closest('[data-team-toggle]');if(toggle){const user=users.find(u=>u.id===toggle.dataset.teamToggle);if(!user)return;const active=user.active===false;if(!active&&!confirm('Desativar esta conta? O acesso será interrompido, mas os imóveis e o histórico serão preservados.'))return;toggle.disabled=true;try{await teamApi('PATCH',{action:'update',userId:user.id,active});say(active?'Acesso reativado.':'Acesso desativado.');loadTeam()}catch(error){say(error.message,true);toggle.disabled=false}}
+  };
+  render();
  }).catch(e=>{host.textContent=e.message});
 }
 async function runDeleteHome(id,button){
@@ -1607,7 +1756,7 @@ function cards(list){
   const priceQuote=homePriceSummary(p);
   const st=homeStatus(p);
   const privateAlias=p.apelido_privado?'<p class="private-alias">'+safe(p.apelido_privado)+'</p>':'';
-  return '<article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+safe(titleLine)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+''+(st?'<div class="card-status status-'+st.key+'">'+safe(st.label)+'</div>':'')+syncLineHtml(p)+'<div class="card-foot"><div class="card-actions">'+(p.ativo===false?'<button data-unarchive-home="'+p.id+'">Desarquivar</button>':'')+(isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações">•••</button><span class="menu" role="menu">'+(isAdmin()?'<button type="button" role="menuitem" class="danger-text" data-remove-home="'+p.id+'">Excluir imóvel</button>':'')+'<button type="button" role="menuitem" data-open-public="'+p.id+'">Abrir prévia</button><button type="button" role="menuitem" data-open-calendar="'+p.id+'">Calendário</button>'+(p.proprietario?'<button type="button" role="menuitem" data-open-owner-profile="'+safe(p.proprietario)+'">Proprietário</button>':'')+'<button type="button" role="menuitem" data-copy-public-link="'+p.id+'">Copiar link do anúncio</button><button type="button" role="menuitem" data-generate-contract="'+p.id+'">Gerar contrato</button></span></span></div></div></div></article>';
+  return '<article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+safe(titleLine)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+''+(st?'<div class="card-status status-'+st.key+'">'+safe(st.label)+'</div>':'')+syncLineHtml(p)+'<div class="card-foot"><div class="card-actions">'+(p.ativo===false?'<button data-unarchive-home="'+p.id+'">Desarquivar</button>':'')+(isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações">•••</button><span class="menu" role="menu">'+(isAdmin()?'<button type="button" role="menuitem" class="danger-text" data-remove-home="'+p.id+'">Excluir imóvel</button>':'')+'<button type="button" role="menuitem" data-open-public="'+p.id+'">Abrir anúncio</button><button type="button" role="menuitem" data-open-calendar="'+p.id+'">Calendário</button>'+(p.proprietario?'<button type="button" role="menuitem" data-open-owner-profile="'+safe(p.proprietario)+'">Proprietário</button>':'')+'<button type="button" role="menuitem" data-copy-public-link="'+p.id+'">Copiar link do anúncio</button><button type="button" role="menuitem" data-generate-contract="'+p.id+'">Gerar contrato</button></span></span></div></div></div></article>';
  }).join('')+'</div>'+(state.page==='imoveis'?alphabetRailHtml(ordered,'homes'):'');
 }
 async function readContractHandoffResponse(response){
@@ -1809,33 +1958,65 @@ function setupAlphabetRails(){
 }
 function wire(){
 const brokerForm=document.querySelector('#broker-profile-form');
+const brokerPhotoInput=document.querySelector('#broker-profile-photo');
+if(brokerPhotoInput)brokerPhotoInput.onchange=()=>{
+ const file=brokerPhotoInput.files?.[0],preview=document.querySelector('[data-broker-photo-preview]');
+ if(!file||!preview)return;
+ if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);brokerPhotoInput.value='';return}
+ openBrokerPhotoCropper(file,cropped=>{
+  state._brokerPhotoCropped=cropped;
+  if(state._brokerPhotoPreviewURL)URL.revokeObjectURL(state._brokerPhotoPreviewURL);
+  state._brokerPhotoPreviewURL=URL.createObjectURL(cropped);
+  preview.innerHTML='<img class="broker-profile-preview" src="'+safe(state._brokerPhotoPreviewURL)+'" alt="Prévia da foto de perfil">';
+ },()=>{
+  state._brokerPhotoCropped=null;brokerPhotoInput.value='';
+  if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
+  preview.innerHTML=state.brokerProfile?.photo_url?'<img class="broker-profile-preview" src="'+safe(state.brokerProfile.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+ });
+};
+const creciDocInput=document.querySelector('#broker-creci-document');
+if(creciDocInput)creciDocInput.onchange=()=>{
+ const file=creciDocInput.files?.[0];
+ if(file&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type)||file.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);creciDocInput.value=''}
+};
 if(brokerForm)brokerForm.onsubmit=async e=>{
  e.preventDefault();const f=new FormData(brokerForm),button=brokerForm.querySelector('button[type="submit"]');
  const display_name=String(f.get('display_name')||'').trim().slice(0,100);
  const whatsapp=String(f.get('whatsapp')||'').replace(/[^0-9]/g,'').slice(0,15);
  const creci=String(f.get('creci')||'').trim().slice(0,30);
- const photo=f.get('photo');
+ const photo=state._brokerPhotoCropped||(f.get('photo')?.size?f.get('photo'):null);
+ const documentFile=f.get('creci_document'),removeDocument=f.get('remove_creci_document')==='on';
  if(!display_name){say('Informe o nome que aparecerá nos anúncios.',true);return}
- if(whatsapp&& (whatsapp.length<10||whatsapp.length>15)){say('Confira o número do WhatsApp com DDD.',true);return}
+ if(whatsapp.length<10||whatsapp.length>15){say('Informe um WhatsApp válido com DDD.',true);return}
+ if(documentFile?.size&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(documentFile.type)||documentFile.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);return}
  button.disabled=true;button.textContent='Salvando…';
  try{
   let photo_url=state.brokerProfile?.photo_url||null;
+  let creci_document_url=removeDocument?null:(state.brokerProfile?.creci_document_url||null);
   if(photo&&photo.size){
    if(!/^image\/(jpeg|png|webp)$/i.test(photo.type)||photo.size>5*1024*1024)throw new Error('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.');
-   const ext=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
-   const path=state.user.id+'/perfil-'+Date.now()+'.'+ext;
-   const upload=await db.storage.from('broker-profiles').upload(path,photo,{upsert:true,contentType:photo.type,cacheControl:'3600'});
+   const path=state.user.id+'/perfil-'+Date.now()+'.jpg';
+   const upload=await db.storage.from('broker-profiles').upload(path,photo,{upsert:false,contentType:'image/jpeg',cacheControl:'3600'});
    if(upload.error)throw upload.error;
    photo_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
-  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,updated_at:new Date().toISOString()};
-  const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url').single();
+  if(documentFile?.size){
+   const ext=documentFile.type==='application/pdf'?'pdf':documentFile.type==='image/png'?'png':documentFile.type==='image/webp'?'webp':'jpg';
+   const path=state.user.id+'/creci-documento-'+Date.now()+'.'+ext;
+   const upload=await db.storage.from('broker-profiles').upload(path,documentFile,{upsert:false,contentType:documentFile.type,cacheControl:'3600'});
+   if(upload.error)throw upload.error;
+   creci_document_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
+  }
+  const row={display_name,whatsapp,creci,photo_url,creci_document_url,updated_at:new Date().toISOString()};
+  const saved=await db.from('mare_broker_profiles').update(row).eq('user_id',state.user.id).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();
   if(saved.error)throw saved.error;
-  state.brokerProfile=saved.data;refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
+  state.brokerProfile=saved.data;state._brokerPhotoCropped=null;
+  if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
+  refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
  finally{button.disabled=false;button.textContent='Salvar perfil'}
 };
-document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
+document.querySelectorAll('[data-analytics-broker-folder]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=b.dataset.analyticsBrokerFolder;analyticsState.groupId=null;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsState.selecting=false;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-broker-back]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=null;analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
 const analyticsNewGroup=document.querySelector('#analytics-new-group');if(analyticsNewGroup)analyticsNewGroup.onclick=()=>openAnalyticsGroupNameSheet('Novo grupo','','Criar pasta',nome=>{const grupo=analyticsCreateGroup(nome);if(grupo)say('Pasta '+grupo.nome+' criada. Toque nos ••• de uma pessoa ou selecione várias pra jogar dentro.')});
 const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(analyticsSelectMode)analyticsSelectMode.onclick=()=>{analyticsState.selecting=true;analyticsState.selected=[];page()};
 const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
@@ -1844,7 +2025,7 @@ document.querySelectorAll('[data-analytics-person-menu]').forEach(b=>b.onclick=e
 document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclick=()=>openAnalyticsAssignSheet([b.dataset.analyticsAssignVisitor]));
 document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});
 document.querySelectorAll('[data-analytics-group-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsGroupMenuSheet(b.dataset.analyticsGroupMenu)});
-document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic,'preview'),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink,'share');try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
+document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async()=>{const url=publicListingUrl(b.dataset.copyPublicLink);try{await navigator.clipboard.writeText(url);say('Link público copiado!')}catch{prompt('Copie o link público:',url)}});document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
 document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const menu=b.parentElement.querySelector('.menu');if(!menu)return;const wasOpen=menu.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open');const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')});if(!wasOpen){menu.classList.add('open');b.setAttribute('aria-expanded','true')}});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});
@@ -1856,7 +2037,7 @@ document.querySelectorAll('[data-delete-home-confirm]').forEach(b=>b.onclick=()=
 document.querySelectorAll('[data-view-mode]').forEach(b=>b.onclick=()=>{state.viewMode=b.dataset.viewMode;page()});
 document.querySelectorAll('[data-status-filter]').forEach(b=>b.onclick=()=>{state.statusFilter=b.dataset.statusFilter;page()});
 
-if(!window.__bancoimobDocBound){window.__bancoimobDocBound=true;const closeOverlays=()=>{const pm=document.querySelector('#profileMenu');if(pm&&!pm.hidden){pm.hidden=true;const pb=document.querySelector('#profileBtn');if(pb)pb.setAttribute('aria-expanded','false')}document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open');const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')});document.querySelectorAll('.analytics-fab-wrap.open').forEach(w=>{w.classList.remove('open');const b=w.querySelector('#analytics-menu-btn');if(b)b.setAttribute('aria-expanded','false')});};document.addEventListener('click',e=>{closeOverlays()});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const layers=[...document.querySelectorAll('.backdrop,.crop-backdrop')],top=layers[layers.length-1];if(top){const close=top.querySelector('[data-close],[data-cd-close],[data-crop-close]');if(close){e.preventDefault();close.click();return}}closeOverlays()});}document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');button.disabled=true;button.textContent='Criando…';try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de consulta criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();document.querySelectorAll('[data-owner-edit]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.ownerEdit));document.querySelectorAll('[data-open-owner-profile]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.openOwnerProfile));const ownerNewForm=document.querySelector('#owner-new-form');if(ownerNewForm)ownerNewForm.onsubmit=e=>{e.preventDefault();ownerProfileModal(String(new FormData(ownerNewForm).get('name')||'').trim())};const swipe=document.querySelector('[data-review-swipe]');if(swipe){const wrap=swipe.closest('.review-swipe-wrap'),id=swipe.dataset.reviewSwipe,admin=isAdmin();let sx=0,sy=0,active=false,drag=false,dx=0;const resetSwipe=()=>{swipe.style.transition='transform .25s ease';swipe.style.transform='';if(wrap)wrap.classList.remove('swipe-show-dismiss','swipe-show-right')};swipe.addEventListener('pointerdown',e=>{if(e.target.closest('button,a,input,textarea,select,.review-gallery-wrap'))return;if(e.pointerType==='mouse'&&e.button!==0)return;sx=e.clientX;sy=e.clientY;dx=0;active=true;drag=false;swipe.style.transition='none'});swipe.addEventListener('pointermove',e=>{if(!active)return;const mx=e.clientX-sx,my=e.clientY-sy;if(!drag){if(Math.abs(mx)<8)return;if(Math.abs(my)>Math.abs(mx)){active=false;swipe.style.transition='';return}drag=true;try{swipe.setPointerCapture(e.pointerId)}catch(_){}}dx=mx;const w=swipe.offsetWidth||1,clamped=Math.max(-w*.6,Math.min(w*.6,dx));swipe.style.transform='translateX('+clamped+'px)';if(wrap){wrap.classList.toggle('swipe-show-dismiss',clamped>8);wrap.classList.toggle('swipe-show-right',clamped<-8)}});const endSwipe=()=>{if(!active)return;active=false;if(!drag){swipe.style.transition='';return}if(Math.abs(dx)<=100){resetSwipe();return}const dir=dx<0?-1:1,w=swipe.offsetWidth||1;swipe.style.transition='transform .22s ease';swipe.style.transform='translateX('+(dir*1.25*w)+'px)';setTimeout(()=>{if(dir<0){if(admin)homeModal(state.homes.find(p=>p.id===id));else dismissReview(id)}else{dismissReview(id)}},220);setTimeout(resetSwipe,600)};swipe.addEventListener('pointerup',endSwipe);swipe.addEventListener('pointercancel',()=>{if(!active)return;active=false;resetSwipe()})}document.querySelectorAll('.review-gallery-track').forEach(track=>{if(track.children.length<2)return;let index=0;track._timer=setInterval(()=>{if(!track.isConnected){clearInterval(track._timer);return}index=(index+1)%track.children.length;const el=track.children[index];if(el){const left=el.offsetLeft-track.offsetLeft-(track.clientWidth-el.clientWidth)/2;track.scrollTo({left:Math.max(0,left),behavior:'smooth'})}},4200)});// Os filtros são rascunhos até o clique explícito em Pesquisar.
+if(!window.__bancoimobDocBound){window.__bancoimobDocBound=true;const closeOverlays=()=>{const pm=document.querySelector('#profileMenu');if(pm&&!pm.hidden){pm.hidden=true;const pb=document.querySelector('#profileBtn');if(pb)pb.setAttribute('aria-expanded','false')}document.querySelectorAll('.menu.open').forEach(m=>{m.classList.remove('open');const t=m.parentElement.querySelector('[data-card-menu]');if(t)t.setAttribute('aria-expanded','false')});document.querySelectorAll('.analytics-fab-wrap.open').forEach(w=>{w.classList.remove('open');const b=w.querySelector('#analytics-menu-btn');if(b)b.setAttribute('aria-expanded','false')});};document.addEventListener('click',e=>{closeOverlays()});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const layers=[...document.querySelectorAll('.backdrop,.crop-backdrop')],top=layers[layers.length-1];if(top){const close=top.querySelector('[data-close],[data-cd-close],[data-crop-close]');if(close){e.preventDefault();close.click();return}}closeOverlays()});}document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');button.disabled=true;button.textContent='Criando…';try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de corretor criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();document.querySelectorAll('[data-owner-edit]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.ownerEdit));document.querySelectorAll('[data-open-owner-profile]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.openOwnerProfile));const ownerNewForm=document.querySelector('#owner-new-form');if(ownerNewForm)ownerNewForm.onsubmit=e=>{e.preventDefault();ownerProfileModal(String(new FormData(ownerNewForm).get('name')||'').trim())};const swipe=document.querySelector('[data-review-swipe]');if(swipe){const wrap=swipe.closest('.review-swipe-wrap'),id=swipe.dataset.reviewSwipe,admin=isAdmin();let sx=0,sy=0,active=false,drag=false,dx=0;const resetSwipe=()=>{swipe.style.transition='transform .25s ease';swipe.style.transform='';if(wrap)wrap.classList.remove('swipe-show-dismiss','swipe-show-right')};swipe.addEventListener('pointerdown',e=>{if(e.target.closest('button,a,input,textarea,select,.review-gallery-wrap'))return;if(e.pointerType==='mouse'&&e.button!==0)return;sx=e.clientX;sy=e.clientY;dx=0;active=true;drag=false;swipe.style.transition='none'});swipe.addEventListener('pointermove',e=>{if(!active)return;const mx=e.clientX-sx,my=e.clientY-sy;if(!drag){if(Math.abs(mx)<8)return;if(Math.abs(my)>Math.abs(mx)){active=false;swipe.style.transition='';return}drag=true;try{swipe.setPointerCapture(e.pointerId)}catch(_){}}dx=mx;const w=swipe.offsetWidth||1,clamped=Math.max(-w*.6,Math.min(w*.6,dx));swipe.style.transform='translateX('+clamped+'px)';if(wrap){wrap.classList.toggle('swipe-show-dismiss',clamped>8);wrap.classList.toggle('swipe-show-right',clamped<-8)}});const endSwipe=()=>{if(!active)return;active=false;if(!drag){swipe.style.transition='';return}if(Math.abs(dx)<=100){resetSwipe();return}const dir=dx<0?-1:1,w=swipe.offsetWidth||1;swipe.style.transition='transform .22s ease';swipe.style.transform='translateX('+(dir*1.25*w)+'px)';setTimeout(()=>{if(dir<0){if(admin)homeModal(state.homes.find(p=>p.id===id));else dismissReview(id)}else{dismissReview(id)}},220);setTimeout(resetSwipe,600)};swipe.addEventListener('pointerup',endSwipe);swipe.addEventListener('pointercancel',()=>{if(!active)return;active=false;resetSwipe()})}document.querySelectorAll('.review-gallery-track').forEach(track=>{if(track.children.length<2)return;let index=0;track._timer=setInterval(()=>{if(!track.isConnected){clearInterval(track._timer);return}index=(index+1)%track.children.length;const el=track.children[index];if(el){const left=el.offsetLeft-track.offsetLeft-(track.clientWidth-el.clientWidth)/2;track.scrollTo({left:Math.max(0,left),behavior:'smooth'})}},4200)});// Os filtros são rascunhos até o clique explícito em Pesquisar.
 const searchInput=document.querySelector('#search');
 if(searchInput){let searchTimer=null;searchInput.oninput=()=>{state.searchDraft=searchInput.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{state.query=state.searchDraft.trim();const pos=searchInput.selectionStart;page();const after=document.querySelector('#search');if(after){after.focus();try{after.setSelectionRange(pos,pos)}catch{}}},300)};searchInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();document.querySelector('#apply-search-lupa')?.click()}}}
 document.querySelectorAll('[data-distance-chip]').forEach(b=>b.onclick=()=>{state.filterDraft.distance=b.dataset.distanceChip;page()});document.querySelectorAll('[data-price-range]').forEach(s=>s.onchange=()=>{const parts=s.value.split('-');state.filterDraft.minPrice=parts[0]||'';state.filterDraft.maxPrice=parts[1]||'';page()});
@@ -2308,6 +2489,7 @@ async function load(){
   const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
   if(h.error)throw new Error(h.error.message);
   {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
+  try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
   if(reservations.error)say('Não foi possível carregar o calendário: '+reservations.error.message,true);
   if(prices.error)say('Não foi possível carregar os preços: '+prices.error.message,true);
   state.loading=false;

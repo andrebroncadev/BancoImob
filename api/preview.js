@@ -55,14 +55,17 @@ function isSupabaseStorageImage(photo) {
   } catch { return false; }
 }
 
-async function getListing(id) {
+async function getListing(id, brokerId = '') {
   const base = String(process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
   if (!base || !key) throw new Error('Supabase preview environment is not configured');
-  const response = await fetch(base + '/rest/v1/rpc/mare_public_listing', {
+  const hasBroker = UUID.test(String(brokerId || ''));
+  const rpc = hasBroker ? 'mare_public_listing_for_broker' : 'mare_public_listing';
+  const params = hasBroker ? { p_imovel_id: id, p_broker_id: brokerId } : { p_imovel_id: id };
+  const response = await fetch(base + '/rest/v1/rpc/' + rpc, {
     method: 'POST',
     headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_imovel_id: id })
+    body: JSON.stringify(params)
   });
   if (!response.ok) throw new Error('Public listing RPC returned ' + response.status);
   const payload = await response.json();
@@ -106,7 +109,7 @@ function mergeFotos(listing, extraFotos) {
 // Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
-function pageHtml({ id, listing, canonical, version, previewOnly = false }) {
+function pageHtml({ id, listing, canonical, version, brokerId = '' }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -123,7 +126,7 @@ function pageHtml({ id, listing, canonical, version, previewOnly = false }) {
   const allOrdered = cover
     ? [toItem(cover, 'image'), ...[...photos.filter(photo => photo.url !== cover.url).map(f => toItem(f, 'image')), ...videos.map(f => toItem(f, 'video'))].sort(byOrdem)]
     : videos.map(f => toItem(f, 'video'));
-  const ordered = previewOnly ? allOrdered.slice(0, 1) : allOrdered;
+  const ordered = allOrdered;
   const heroItem = ordered[0] || null;
   const rest = ordered.slice(1);
   const location = [listing?.bairro, listing?.cidade].filter(Boolean).join(' · ');
@@ -209,7 +212,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     ? '<div class="room-chips"><button type="button" class="room-chip" data-room="__all">Todas · ' + ordered.length + '</button>' +
       roomsPresent.map(room => '<button type="button" class="room-chip" data-room="' + room.slug + '">' + room.label + ' · ' + room.count + '</button>').join('') + '</div>'
     : '';
-  const galleryHtml = !previewOnly && rest.length
+  const galleryHtml = rest.length
     ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' + roomChipsHtml +
       '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
       '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
@@ -230,14 +233,29 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
    * precisa enviar e o Andre conduz. Sem BANCOIMOB_WHATSAPP_NUMBER
    * configurada, o botão não aparece — nunca número inventado. */
   const broker = listing?.corretor && typeof listing.corretor === 'object' ? listing.corretor : {};
-  const whatsNumber = String(broker.whatsapp || process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+  const hasBrokerProfile = Boolean(broker.nome || broker.creci || broker.foto_url);
+  const whatsNumber = String(broker.whatsapp || (!hasBrokerProfile ? process.env.BANCOIMOB_WHATSAPP_NUMBER : '') || '').replace(/\D/g, '');
   const reserveMessage = [
     'Olá! Quero reservar o anúncio “' + name + '”. Me conta o que você precisa que eu te envie para fazer a reserva?',
-    origin + '/imovel/' + id
+    origin + '/imovel/' + id + (UUID.test(String(brokerId || '')) ? '?corretor=' + encodeURIComponent(brokerId) : '')
   ].join('\n');
   const whatsIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.6.2-.9l.5-.6c.1-.2.1-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.9.9-1.1 2.2-.2 3.9a11.6 11.6 0 0 0 4.5 4c1.7.8 2.4.9 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.5-.3z"/></svg>';
-  const reserveHtml = !previewOnly && /^\d{10,15}$/.test(whatsNumber)
+  const reserveHtml = /^\d{10,15}$/.test(whatsNumber)
     ? '<div class="reserve-bar"><a class="reserve-btn" id="reserve-btn" href="https://wa.me/' + whatsNumber + '?text=' + encodeURIComponent(reserveMessage) + '" target="_blank" rel="noopener">' + whatsIcon + '<span>Quero reservar</span></a></div><div class="reserve-spacer" aria-hidden="true"></div>'
+    : '';
+  const documentUrl = (() => {
+    try {
+      const parsed = new URL(String(broker.creci_document_url || '').trim());
+      return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
+    } catch { return ''; }
+  })();
+  const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
+    ? '<section class="broker-contact"><div class="broker-contact-card">' +
+      (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
+      '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
+      (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
+      (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Consultar documento profissional</a>' : '') +
+      '</div></div></section>'
     : '';
   const descriptionHtml = description
     ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
@@ -295,7 +313,7 @@ ${imageTags}
 .room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
 .room-chip:hover{border-color:var(--gold)}
 .tags .tag-btn{padding:9px 14px;border:1px solid #d8c9a3;background:#fbf8f0;color:#6f5a32;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
-.reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:center;padding:8px 16px calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(250,247,241,.92) 45%,rgba(250,247,241,0));pointer-events:none}
+.reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:flex-start;padding:8px max(16px,calc((100vw - 1120px)/2)) calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(250,247,241,.92) 45%,rgba(250,247,241,0));pointer-events:none}
 .reserve-btn{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;min-height:48px;background:#fffefa;color:#0f7a3d;border:1.5px solid #1faa55;text-decoration:none;font-size:15px;font-weight:700;border-radius:30px;padding:11px 24px;box-shadow:0 4px 16px rgba(20,60,40,.18);font-family:inherit}
 .reserve-btn svg{width:20px;height:20px;flex:0 0 auto;color:#1faa55}
 .reserve-btn:active{transform:scale(.98)}
@@ -347,7 +365,7 @@ ${imageTags}
 .description{margin:0;padding:clamp(22px,4vw,36px);background:#fffefa;border:1px solid var(--line);border-radius:14px}
 .description p{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:18px;line-height:1.95;color:#33383e;max-width:62ch;margin:0 0 1.1em}
 .description p:last-child{margin-bottom:0}
-.footer-broker{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 auto 12px;text-align:left}.footer-broker img,.footer-broker-placeholder{width:48px;height:48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.footer-broker>div{display:flex;flex-direction:column;gap:3px}.footer-broker small{font-size:12px;color:var(--muted)}
+.broker-contact{display:flex;justify-content:flex-start;align-items:center;margin:16px 0 8px}.broker-contact-card{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-align:left}.broker-contact-card img,.broker-contact-placeholder{width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.broker-contact-card>div{display:flex;flex-direction:column;gap:4px}.broker-contact-card small{font-size:12px;color:var(--muted)}.broker-contact-details{min-width:0}.broker-document-link{display:inline-block;width:fit-content;margin-top:2px;color:var(--gold,#a27b37);font-size:12px;font-weight:750;text-decoration:underline;text-underline-offset:3px}.broker-contact{margin:22px 0 10px}.broker-contact-card{min-height:56px}
 .footer{padding:24px 0;border-top:1px solid var(--line);margin-top:52px;color:#777;font-size:11px}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(9,15,23,.96);display:none}
 .lightbox.open{display:block}
@@ -425,11 +443,12 @@ ${imageTags}
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
+${brokerContactHtml}
 <footer class="footer">
-${broker.nome || broker.creci || broker.foto_url ? `<div class="footer-broker">${broker.foto_url ? `<img src="${escapeHtml(broker.foto_url)}" alt="">` : `<span class="footer-broker-placeholder">${escapeHtml(String(broker.nome || "C").trim().charAt(0).toUpperCase())}</span>`}<div><b>${escapeHtml(broker.nome || "Atendimento")}</b>${broker.creci ? `<small>CRECI ${escapeHtml(broker.creci)}</small>` : ""}</div></div>` : `<b>BancoImob</b>`}
+<b>BancoImob</b>
 <small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
 </footer>
-${previewOnly ? '<div class="internal-preview-note">Prévia interna · somente foto de capa</div>' : reserveHtml}
+${reserveHtml}
 </main>
 <div class="photo-grid" id="photo-grid" role="dialog" aria-label="Galeria de fotos" aria-hidden="true">
 <div class="photo-grid-head"><span id="photo-grid-title">Galeria</span><button class="photo-grid-close" id="photo-grid-close" aria-label="Fechar galeria">×</button></div>
@@ -488,7 +507,7 @@ var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('cl
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
 })();
 </script>
-${previewOnly ? '' : '<script src="/track.js" defer></script>'}
+<script src="/track.js" defer></script>
 </body>
 </html>`;
 }
@@ -521,6 +540,7 @@ function intIn(value, min, max) {
 function origemOf(event) {
   const utm = text(event.utm_source, 120).toLowerCase();
   const ref = text(event.referrer, 300).toLowerCase();
+  if (/^link-corretor-[a-z0-9-]+-[0-9a-f]{8}$/.test(utm)) return utm;
   if (/link-erica/.test(utm)) return 'link-erica';
   if (/link-andre/.test(utm)) return 'link-andre';
   if (/whatsapp|wa\.me/.test(utm) || /whatsapp/.test(ref)) return 'whatsapp';
@@ -626,7 +646,7 @@ async function handleTrackEvent(req, res) {
 export default async function handler(req, res) {
   if (req.method === 'POST') return handleTrackEvent(req, res);
   const id = String(req.query?.id || '');
-  const previewOnly = String(req.query?.bi_preview || '') === '1';
+  const brokerId = String(req.query?.corretor || '');
   const version = String(req.query?.v || '').replace(/[^0-9a-z_-]/gi, '').slice(0, 24);
   const canonical = origin + '/imovel/' + id + (version ? '?v=' + encodeURIComponent(version) : '');
   if (!UUID.test(id)) {
@@ -636,7 +656,7 @@ export default async function handler(req, res) {
 
   let listing = null;
   try {
-    const [found, extraFotos] = await Promise.all([getListing(id), getFotos(id)]);
+    const [found, extraFotos] = await Promise.all([getListing(id, brokerId), getFotos(id)]);
     listing = mergeFotos(found, extraFotos);
   }
   catch (error) { console.error('[BancoImob OG] listing lookup failed:', error?.message || error); }
@@ -657,5 +677,5 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  res.status(200).send(pageHtml({ id, listing, canonical, version, previewOnly }));
+  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId }));
 }

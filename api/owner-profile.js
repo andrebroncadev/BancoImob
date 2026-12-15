@@ -17,7 +17,8 @@
  * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
  * Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
 
 /* ==========================================================================
  * SEÇÃO: owner-profile — proprietários + analytics
@@ -700,16 +701,18 @@ return handler;
 
 /* ==========================================================================
  * SEÇÃO: team-users — usuários da equipe
- * Rota: GET/POST /api/team-users (rewrite)
- * Código original preservado abaixo, isolado nesta seção.
+ * Rota: GET/POST/PATCH /api/team-users (rewrite)
  * ========================================================================== */
 const handleTeamUsers = (() => {
 const clean = (value, max = 200) => String(value ?? '').trim().slice(0, max);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MIME_EXT = {'image/jpeg':'jpg','image/png':'png','image/webp':'webp','application/pdf':'pdf'};
+const ADMIN_EMAIL = 'andrebronca60@gmail.com';
 
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Método não permitido.' });
+  if (!['GET', 'POST', 'PATCH'].includes(req.method)) return res.status(405).json({ error: 'Método não permitido.' });
 
   const url = String(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').replace(/\/$/, '');
   const publishableKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '';
@@ -724,33 +727,159 @@ async function handler(req, res) {
     });
     if (!verified.ok) return res.status(401).json({ error: 'Sessão inválida ou expirada.' });
     const currentUser = await verified.json();
-    if (String(currentUser.email || '').toLowerCase() !== 'andrebronca60@gmail.com') {
+    if (String(currentUser.email || '').toLowerCase() !== ADMIN_EMAIL) {
       return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
     }
-    if (!serviceKey) return res.status(503).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY na Vercel para habilitar o gerenciamento de usuários.' });
+    if (!serviceKey) return res.status(503).json({ error: 'Configure SUPABASE_SERVICE_ROLE_KEY no ambiente Preview e Production da Vercel para habilitar o gerenciamento de usuários.' });
 
     const adminHeaders = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
-    if (req.method === 'GET') {
-      const response = await fetch(url + '/auth/v1/admin/users?page=1&per_page=100', { headers: adminHeaders });
+    const readAdminUser = async userId => {
+      const response = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), { headers: adminHeaders });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar os usuários.' });
-      const users = (result.users || []).map(user => ({
-        id: user.id,
-        email: user.email,
-        name: clean(user.user_metadata?.full_name || user.user_metadata?.name || ''),
-        created_at: user.created_at,
-        last_sign_in_at: user.last_sign_in_at,
-        role: String(user.email || '').toLowerCase() === 'andrebronca60@gmail.com' ? 'Administrador' : 'Consulta'
-      }));
+      if (!response.ok) throw new Error('Não foi possível localizar esta conta de corretor.');
+      return result.user || result;
+    };
+    const validPublicStorageUrl = value => {
+      if (!value) return true;
+      try {
+        const parsed = new URL(String(value)),base = new URL(url);
+        return parsed.protocol === 'https:' && parsed.host === base.host && parsed.pathname.includes('/storage/v1/object/public/broker-profiles/');
+      } catch { return false; }
+    };
+
+    if (req.method === 'GET') {
+      const allUsers = [];
+      for (let page = 1; page <= 10; page++) {
+        const response = await fetch(url + '/auth/v1/admin/users?page=' + page + '&per_page=100', { headers: adminHeaders });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar os usuários.' });
+        const batch = Array.isArray(result.users) ? result.users : [];
+        allUsers.push(...batch);
+        if (batch.length < 100) break;
+      }
+      let profiles = [];
+      const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active', { headers: adminHeaders });
+      if (profileResponse.ok) profiles = await profileResponse.json().catch(() => []);
+      const profilesByUser = new Map((Array.isArray(profiles) ? profiles : []).map(profile => [profile.user_id, profile]));
+      const users = allUsers.map(user => {
+        const profile = profilesByUser.get(user.id) || null;
+        const banned = Boolean(user.banned_until && new Date(user.banned_until).getTime() > Date.now());
+        return {
+          id: user.id,
+          email: user.email,
+          name: clean(user.user_metadata?.full_name || user.user_metadata?.name || ''),
+          created_at: user.created_at,
+          last_sign_in_at: user.last_sign_in_at,
+          role: String(user.email || '').toLowerCase() === ADMIN_EMAIL ? 'Administrador' : 'Corretor',
+          active: !banned && profile?.is_active !== false,
+          profile
+        };
+      });
       return res.status(200).json({ users });
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+
+    if (req.method === 'PATCH' && body.action === 'upload-token') {
+      const userId = clean(body.userId, 64), kind = clean(body.kind, 20), contentType = clean(body.contentType, 80), extension = clean(body.extension, 8);
+      if (!UUID_RE.test(userId)) return res.status(400).json({ error: 'Conta de corretor inválida.' });
+      const user = await readAdminUser(userId);
+      if (String(user.email || '').toLowerCase() === ADMIN_EMAIL) return res.status(403).json({ error: 'O perfil administrador não pode ser editado por esta tela.' });
+      const allowed = kind === 'photo' ? ['image/jpeg','image/png','image/webp'] : kind === 'document' ? ['application/pdf','image/jpeg','image/png','image/webp'] : [];
+      if (!allowed.includes(contentType) || MIME_EXT[contentType] !== extension) return res.status(400).json({ error: 'Formato de arquivo não permitido.' });
+      const path = userId + '/' + (kind === 'photo' ? 'perfil' : 'creci-documento') + '-' + Date.now() + '-' + randomUUID() + '.' + extension;
+      const adminStorage = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const signed = await adminStorage.storage.from('broker-profiles').createSignedUploadUrl(path);
+      if (signed.error || !signed.data?.token) {
+        console.error('[BancoImob team users] signed upload failed:', signed.error?.message || 'missing upload token');
+        return res.status(502).json({ error: 'Não foi possível preparar o envio do arquivo.' });
+      }
+      return res.status(200).json({ path, token: signed.data.token });
+    }
+
+    if (req.method === 'PATCH' && body.action === 'update') {
+      const userId = clean(body.userId, 64);
+      if (!UUID_RE.test(userId)) return res.status(400).json({ error: 'Conta de corretor inválida.' });
+      const targetUser = await readAdminUser(userId);
+      if (String(targetUser.email || '').toLowerCase() === ADMIN_EMAIL) return res.status(403).json({ error: 'A conta administradora não pode ser alterada por esta tela.' });
+
+      const password = String(body.password || '');
+      if (password && (password.length < 10 || password.length > 128)) return res.status(400).json({ error: 'A nova senha deve ter entre 10 e 128 caracteres.' });
+      const name = body.name === undefined ? clean(targetUser.user_metadata?.full_name || targetUser.user_metadata?.name || '',100) : clean(body.name,100);
+      if (!name) return res.status(400).json({ error: 'Informe o nome público do corretor.' });
+      const whatsapp = body.whatsapp === undefined ? '' : clean(body.whatsapp,24).replace(/\D/g,'');
+      if (whatsapp && (whatsapp.length < 10 || whatsapp.length > 15)) return res.status(400).json({ error: 'Informe um WhatsApp válido com DDD.' });
+      const creci = body.creci === undefined ? '' : clean(body.creci,30);
+      const currentBan = Boolean(targetUser.banned_until && new Date(targetUser.banned_until).getTime() > Date.now());
+      const active = typeof body.active === 'boolean' ? body.active : !currentBan;
+      const photoUrl = body.photo_url === undefined ? null : clean(body.photo_url,2048);
+      const documentUrl = body.creci_document_url === undefined ? null : clean(body.creci_document_url,2048);
+      if (!validPublicStorageUrl(photoUrl) || !validPublicStorageUrl(documentUrl)) {
+        return res.status(400).json({ error: 'Foto e documento devem ser arquivos públicos do BancoImob.' });
+      }
+
+      const oldProfileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) + '&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active', { headers: adminHeaders });
+      if (!oldProfileResponse.ok) return res.status(502).json({ error: 'Não foi possível consultar o perfil atual.' });
+      const oldRows = await oldProfileResponse.json().catch(() => []);
+      const old = Array.isArray(oldRows) && oldRows[0] ? oldRows[0] : {};
+      const profile = {
+        user_id: userId,
+        display_name: name,
+        whatsapp: body.whatsapp === undefined ? String(old.whatsapp || '') : whatsapp,
+        creci: body.creci === undefined ? String(old.creci || '') : creci,
+        photo_url: body.photo_url === undefined ? (old.photo_url || null) : (photoUrl || null),
+        creci_document_url: body.creci_document_url === undefined ? (old.creci_document_url || null) : (documentUrl || null),
+        is_active: active,
+        updated_at: new Date().toISOString()
+      };
+
+      const profileMethod = oldRows?.length ? 'PATCH' : 'POST';
+      const profilePath = oldRows?.length ? 'mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) : 'mare_broker_profiles';
+      const profileResponse = await fetch(url + '/rest/v1/' + profilePath, {
+        method: profileMethod,
+        headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(profile)
+      });
+      if (!profileResponse.ok) {
+        console.error('[BancoImob team users] profile update failed:', (await profileResponse.text().catch(() => '')).slice(0,250));
+        return res.status(502).json({ error: 'Não foi possível salvar o perfil do corretor. A conta não foi alterada.' });
+      }
+
+      const userPayload = {
+        user_metadata: { ...(targetUser.user_metadata || {}), full_name: name },
+        ban_duration: active ? 'none' : '876000h'
+      };
+      if (password) userPayload.password = password;
+      const authUpdate = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
+        method: 'PUT', headers: adminHeaders, body: JSON.stringify(userPayload)
+      });
+      if (!authUpdate.ok) {
+        let rollbackOk = false;
+        if (oldRows?.length) {
+          const rollback = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId), {
+            method: 'PATCH',
+            headers: { ...adminHeaders, Prefer: 'return=minimal' },
+            body: JSON.stringify(old)
+          });
+          rollbackOk = rollback.ok;
+        } else {
+          const rollback = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId), {
+            method: 'DELETE', headers: adminHeaders
+          });
+          rollbackOk = rollback.ok;
+        }
+        console.error('[BancoImob team users] auth update failed; profile rollback ' + (rollbackOk ? 'succeeded' : 'failed'));
+        return res.status(502).json({ error: 'Não foi possível atualizar a conta ou a senha do corretor.' + (rollbackOk ? ' Os dados do perfil foram restaurados.' : ' Confira o perfil antes de tentar novamente.') });
+      }
+      return res.status(200).json({ user: { id: userId, email: targetUser.email, name, active }, passwordChanged: Boolean(password) });
+    }
+
+    if (req.method !== 'POST') return res.status(400).json({ error: 'Ação administrativa inválida.' });
     const name = clean(body.name, 100);
     const email = clean(body.email, 254).toLowerCase();
     const password = String(body.password || '');
     if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Informe nome e e-mail válidos.' });
-    if (email === 'andrebronca60@gmail.com') return res.status(400).json({ error: 'Este e-mail já é reservado ao administrador.' });
+    if (email === ADMIN_EMAIL) return res.status(400).json({ error: 'Este e-mail já é reservado ao administrador.' });
     if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'A senha inicial deve ter entre 10 e 128 caracteres.' });
 
     const response = await fetch(url + '/auth/v1/admin/users', {
@@ -771,16 +900,30 @@ async function handler(req, res) {
         error: /already|registered|exists/i.test(message) ? 'Este e-mail já possui uma conta.' : 'Não foi possível criar a conta. Confira os dados e tente novamente.'
       });
     }
-    return res.status(201).json({ user: { id: result.id, email: result.email, name, role: 'Consulta' } });
+    const createdUserId = String(result.id || result.user?.id || '');
+    let profileReady = false;
+    if (createdUserId) {
+      try {
+        const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles', {
+          method: 'POST',
+          headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ user_id: createdUserId, display_name: name, whatsapp: '', creci: '', photo_url: null, creci_document_url: null, is_active: true })
+        });
+        profileReady = profileResponse.ok;
+        if (!profileReady) console.error('[BancoImob team users] profile bootstrap HTTP ' + profileResponse.status, (await profileResponse.text().catch(() => '')).slice(0, 250));
+      } catch (error) {
+        console.error('[BancoImob team users] profile bootstrap failed:', error?.message || error);
+      }
+    }
+    return res.status(201).json({ user: { id: createdUserId, email: result.email || email, name, role: 'Corretor', active: true }, profileReady });
   } catch (error) {
     console.error('[BancoImob team users]', error?.message || error);
-    return res.status(502).json({ error: 'Falha ao acessar o serviço de autenticação.' });
+    return res.status(502).json({ error: error?.message || 'Falha ao acessar o serviço de autenticação.' });
   }
 }
 
 return handler;
 })();
-
 /* ==========================================================================
  * ROTEADOR — decide a seção pelo parâmetro interno __route (só o rewrite
  * de vercel.json manda esse parâmetro; quem chama de fora não muda nada).
