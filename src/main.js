@@ -1446,6 +1446,31 @@ async function setCalBlock(block){
  await stampPricesDatesUpdated(cal.homeId);cal.selStart=null;cal.selEnd=null;await load();
 }
 
+function openBrokerPhotoCropper(file,onConfirm,onCancel=()=>{}){
+ const objectUrl=URL.createObjectURL(file),backdrop=document.createElement('div');
+ backdrop.className='crop-backdrop';
+ backdrop.innerHTML='<section class="broker-crop-dialog" role="dialog" aria-modal="true" aria-labelledby="broker-crop-title"><h2 id="broker-crop-title">Ajuste sua foto</h2><p>Arraste a imagem para posicionar e use o controle para aproximar.</p><canvas class="broker-crop-canvas" width="640" height="640"></canvas><label class="broker-crop-zoom">Zoom<input id="broker-crop-zoom" type="range" min="1" max="3" step="0.01" value="1"></label><div class="broker-crop-actions"><button type="button" class="btn secondary" data-crop-close>Cancelar</button><button type="button" class="btn primary" data-crop-confirm>Usar esta foto</button></div></section>';
+ document.body.append(backdrop);
+ const canvas=backdrop.querySelector('canvas'),ctx=canvas.getContext('2d'),zoomInput=backdrop.querySelector('#broker-crop-zoom'),img=new Image();
+ let zoom=1,offsetX=0,offsetY=0,drag=null,closed=false;
+ const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+ const draw=()=>{
+  if(!img.naturalWidth)return;
+  const base=Math.max(canvas.width/img.naturalWidth,canvas.height/img.naturalHeight),scale=base*zoom,w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+  const limitX=Math.max(0,(w-canvas.width)/2),limitY=Math.max(0,(h-canvas.height)/2);
+  offsetX=clamp(offsetX,-limitX,limitX);offsetY=clamp(offsetY,-limitY,limitY);
+  ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(canvas.width-w)/2+offsetX,(canvas.height-h)/2+offsetY,w,h);
+ };
+ const close=cancelled=>{if(closed)return;closed=true;URL.revokeObjectURL(objectUrl);backdrop.remove();if(cancelled)onCancel()};
+ img.onload=draw;img.onerror=()=>{say('Não foi possível abrir esta imagem.',true);close(true)};img.src=objectUrl;
+ zoomInput.oninput=()=>{zoom=Number(zoomInput.value)||1;draw()};
+ canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,ox:offsetX,oy:offsetY};canvas.setPointerCapture(e.pointerId)};
+ canvas.onpointermove=e=>{if(!drag)return;const rect=canvas.getBoundingClientRect();offsetX=drag.ox+(e.clientX-drag.x)*(canvas.width/rect.width);offsetY=drag.oy+(e.clientY-drag.y)*(canvas.height/rect.height);draw()};
+ canvas.onpointerup=()=>{drag=null};canvas.onpointercancel=()=>{drag=null};
+ backdrop.querySelector('[data-crop-close]').onclick=()=>close(true);
+ backdrop.querySelector('[data-crop-confirm]').onclick=()=>canvas.toBlob(blob=>{if(!blob){say('Não foi possível preparar a foto.',true);return}close(false);onConfirm(new File([blob],'foto-perfil.jpg',{type:'image/jpeg'}))},'image/jpeg',.9);
+}
+
 function brokerProfilePage(){
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{};
  const avatar=p.photo_url?'<img class="broker-profile-preview" src="'+safe(p.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
@@ -1877,40 +1902,56 @@ const brokerForm=document.querySelector('#broker-profile-form');
 const brokerPhotoInput=document.querySelector('#broker-profile-photo');
 if(brokerPhotoInput)brokerPhotoInput.onchange=()=>{
  const file=brokerPhotoInput.files?.[0],preview=document.querySelector('[data-broker-photo-preview]');
- if(!preview)return;
- if(!file){
+ if(!file||!preview)return;
+ if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);brokerPhotoInput.value='';return}
+ openBrokerPhotoCropper(file,cropped=>{
+  state._brokerPhotoCropped=cropped;
+  if(state._brokerPhotoPreviewURL)URL.revokeObjectURL(state._brokerPhotoPreviewURL);
+  state._brokerPhotoPreviewURL=URL.createObjectURL(cropped);
+  preview.innerHTML='<img class="broker-profile-preview" src="'+safe(state._brokerPhotoPreviewURL)+'" alt="Prévia da foto de perfil">';
+ },()=>{
+  state._brokerPhotoCropped=null;brokerPhotoInput.value='';
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
   preview.innerHTML=state.brokerProfile?.photo_url?'<img class="broker-profile-preview" src="'+safe(state.brokerProfile.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
-  return;
- }
- if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);brokerPhotoInput.value='';return}
- if(state._brokerPhotoPreviewURL)URL.revokeObjectURL(state._brokerPhotoPreviewURL);
- state._brokerPhotoPreviewURL=URL.createObjectURL(file);
- preview.innerHTML='<img class="broker-profile-preview" src="'+safe(state._brokerPhotoPreviewURL)+'" alt="Prévia da foto de perfil">';
+ });
+};
+const creciDocInput=document.querySelector('#broker-creci-document');
+if(creciDocInput)creciDocInput.onchange=()=>{
+ const file=creciDocInput.files?.[0];
+ if(file&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type)||file.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);creciDocInput.value=''}
 };
 if(brokerForm)brokerForm.onsubmit=async e=>{
  e.preventDefault();const f=new FormData(brokerForm),button=brokerForm.querySelector('button[type="submit"]');
  const display_name=String(f.get('display_name')||'').trim().slice(0,100);
  const whatsapp=String(f.get('whatsapp')||'').replace(/[^0-9]/g,'').slice(0,15);
  const creci=String(f.get('creci')||'').trim().slice(0,30);
- const photo=f.get('photo');
+ const photo=state._brokerPhotoCropped||(f.get('photo')?.size?f.get('photo'):null);
+ const documentFile=f.get('creci_document'),removeDocument=f.get('remove_creci_document')==='on';
  if(!display_name){say('Informe o nome que aparecerá nos anúncios.',true);return}
  if(whatsapp.length<10||whatsapp.length>15){say('Informe um WhatsApp válido com DDD.',true);return}
+ if(documentFile?.size&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(documentFile.type)||documentFile.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);return}
  button.disabled=true;button.textContent='Salvando…';
  try{
   let photo_url=state.brokerProfile?.photo_url||null;
+  let creci_document_url=removeDocument?null:(state.brokerProfile?.creci_document_url||null);
   if(photo&&photo.size){
    if(!/^image\/(jpeg|png|webp)$/i.test(photo.type)||photo.size>5*1024*1024)throw new Error('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.');
-   const ext=photo.type==='image/png'?'png':photo.type==='image/webp'?'webp':'jpg';
-   const path=state.user.id+'/perfil-'+Date.now()+'.'+ext;
-   const upload=await db.storage.from('broker-profiles').upload(path,photo,{upsert:true,contentType:photo.type,cacheControl:'3600'});
+   const path=state.user.id+'/perfil-'+Date.now()+'.jpg';
+   const upload=await db.storage.from('broker-profiles').upload(path,photo,{upsert:false,contentType:'image/jpeg',cacheControl:'3600'});
    if(upload.error)throw upload.error;
    photo_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
-  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,updated_at:new Date().toISOString()};
-  const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url').single();
+  if(documentFile?.size){
+   const ext=documentFile.type==='application/pdf'?'pdf':documentFile.type==='image/png'?'png':documentFile.type==='image/webp'?'webp':'jpg';
+   const path=state.user.id+'/creci-documento-'+Date.now()+'.'+ext;
+   const upload=await db.storage.from('broker-profiles').upload(path,documentFile,{upsert:false,contentType:documentFile.type,cacheControl:'3600'});
+   if(upload.error)throw upload.error;
+   creci_document_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
+  }
+  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active:state.brokerProfile?.is_active!==false,updated_at:new Date().toISOString()};
+  const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();
   if(saved.error)throw saved.error;
-  state.brokerProfile=saved.data;
+  state.brokerProfile=saved.data;state._brokerPhotoCropped=null;
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
   refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
