@@ -1537,6 +1537,7 @@ function openBrokerPhotoCropper(file,onConfirm,onCancel=()=>{}){
 }
 
 function brokerProfilePage(){
+ if(state.brokerProfileLoading)return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Carregando seu perfil…</p></div></div>';
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{};
  const avatar=p.photo_url?'<img class="broker-profile-preview" src="'+safe(p.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  const docUrl=safeHttpUrl(p.creci_document_url);
@@ -1559,6 +1560,17 @@ function brokerProfileDefaults(){
  if(['andrebronca@gmail.com','andrebronca60@gmail.com'].includes(email))return {display_name:'André Bronca',whatsapp:'5512988806488',creci:'327982-F',photo_url:null,creci_document_url:null,is_active:true};
  return {display_name:raw,whatsapp:'',creci:'',photo_url:null,creci_document_url:null,is_active:true};
 }
+async function syncAndreProfile(){
+ const email=String(state.user?.email||'').toLowerCase();
+ if(!['andrebronca@gmail.com','andrebronca60@gmail.com'].includes(email))return null;
+ try{
+  const session=await db.auth.getSession(),token=session.data.session?.access_token;
+  if(!token)return null;
+  const response=await fetch('/api/team-users?action=sync-andre-profile',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'});
+  const result=await response.json().catch(()=>({}));
+  return response.ok?result.profile||null:null;
+ }catch{return null}
+}
 async function openBrokerProfile(){
   state.page='perfil';state.brokerProfileLoading=true;page();
   try{
@@ -1566,6 +1578,8 @@ async function openBrokerProfile(){
    if(error)throw error;
    const defaults=brokerProfileDefaults();
    state.brokerProfile={...defaults,...(data||{})};
+   const synced=await syncAndreProfile();
+   if(synced)state.brokerProfile={...state.brokerProfile,...synced};
    for(const key of ['display_name','whatsapp','creci','photo_url','creci_document_url'])if(!state.brokerProfile[key])state.brokerProfile[key]=defaults[key];
    refreshProfileNavAvatar();
   }catch(error){
@@ -2093,6 +2107,9 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
   const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();
   if(saved.error)throw saved.error;
   state.brokerProfile=saved.data;state._brokerPhotoCropped=null;
+  if(documentFile?.size&&!saved.data?.creci_document_url)throw new Error('O documento subiu, mas não ficou salvo no perfil. Tente salvar de novo.');
+  const synced=await syncAndreProfile();
+  if(synced)state.brokerProfile={...state.brokerProfile,...synced};
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
   refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}

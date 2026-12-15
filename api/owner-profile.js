@@ -786,6 +786,55 @@ async function handler(req, res) {
       writeReturnCookie(res, req, null, serviceKey);
       return res.status(200).json({ token_hash: tokenHash });
     }
+    /* André e André60 são a mesma pessoa: foto, documento CRECI e dados
+     * profissionais ficam iguais nas duas contas, para o link público
+     * mostrar a foto/documento independente de qual conta gerou. */
+    if (req.method === 'POST' && queryAction === 'sync-andre-profile') {
+      const pair = ['andrebronca@gmail.com', 'andrebronca60@gmail.com'];
+      const callerEmail = String(currentUser.email || '').toLowerCase();
+      if (!pair.includes(callerEmail)) return res.status(403).json({ error: 'Sincronização disponível só para as contas do André.' });
+      const idsByEmail = new Map([[callerEmail, currentUser.id]]);
+      for (let page = 1; page <= 10 && idsByEmail.size < 2; page++) {
+        const response = await fetch(url + '/auth/v1/admin/users?page=' + page + '&per_page=100', { headers: adminHeaders });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) break;
+        const batch = Array.isArray(result.users) ? result.users : [];
+        for (const user of batch) {
+          const email = String(user.email || '').toLowerCase();
+          if (pair.includes(email)) idsByEmail.set(email, user.id);
+        }
+        if (batch.length < 100) break;
+      }
+      const ids = [...idsByEmail.values()];
+      const profileResponse = await fetch(
+        url + '/rest/v1/mare_broker_profiles?user_id=in.(' + ids.join(',') + ')&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active',
+        { headers: adminHeaders }
+      );
+      if (!profileResponse.ok) return res.status(502).json({ error: 'Não foi possível sincronizar o perfil.' });
+      const rows = await profileResponse.json().catch(() => []);
+      const mine = (Array.isArray(rows) ? rows : []).find(row => row.user_id === currentUser.id) || {};
+      const other = (Array.isArray(rows) ? rows : []).find(row => row.user_id !== currentUser.id) || {};
+      const merged = {
+        display_name: mine.display_name || other.display_name || 'André Bronca',
+        whatsapp: mine.whatsapp || other.whatsapp || '',
+        creci: mine.creci || other.creci || '',
+        photo_url: mine.photo_url || other.photo_url || null,
+        creci_document_url: mine.creci_document_url || other.creci_document_url || null,
+        updated_at: new Date().toISOString()
+      };
+      for (const id of ids) {
+        const upsert = await fetch(url + '/rest/v1/mare_broker_profiles', {
+          method: 'POST',
+          headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ user_id: id, ...merged })
+        });
+        if (!upsert.ok) {
+          console.error('[BancoImob andre sync] upsert failed', upsert.status, (await upsert.text().catch(() => '')).slice(0, 250));
+          return res.status(502).json({ error: 'Não foi possível sincronizar o perfil entre as contas.' });
+        }
+      }
+      return res.status(200).json({ profile: merged });
+    }
     if (!isAdmin) {
       return res.status(403).json({ error: 'Somente o administrador pode gerenciar acessos.' });
     }
