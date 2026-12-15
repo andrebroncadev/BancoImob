@@ -1405,11 +1405,11 @@ async function setCalBlock(block){
 function brokerProfilePage(){
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{};
  const avatar=p.photo_url?'<img class="broker-profile-preview" src="'+safe(p.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
- return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Esses dados aparecem no rodapé dos anúncios publicados por esta conta.</p></div></div>'+
+ return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Configure sua identificação pública. O WhatsApp ativa o botão “Quero reservar” nos links compartilhados por você.</p></div></div>'+
  '<section class="panel broker-profile-panel"><form id="broker-profile-form" class="form">'+
  '<div class="broker-profile-avatar">'+avatar+'</div>'+
  '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
- '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888"><small class="field-help">É o número que receberá os contatos no botão “Quero reservar”.</small></label>'+
+ '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888" required><small class="field-help">Obrigatório: é o número que receberá os contatos no botão “Quero reservar”.</small></label>'+
  '<label>CRECI (opcional)<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
  '<label>Foto de perfil<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP. Até 5 MB.</small></label>'+
  '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
@@ -1833,7 +1833,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
  const creci=String(f.get('creci')||'').trim().slice(0,30);
  const photo=f.get('photo');
  if(!display_name){say('Informe o nome que aparecerá nos anúncios.',true);return}
- if(whatsapp&& (whatsapp.length<10||whatsapp.length>15)){say('Confira o número do WhatsApp com DDD.',true);return}
+ if(whatsapp.length<10||whatsapp.length>15){say('Informe um WhatsApp válido com DDD.',true);return}
  button.disabled=true;button.textContent='Salvando…';
  try{
   let photo_url=state.brokerProfile?.photo_url||null;
