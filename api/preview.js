@@ -254,20 +254,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
       '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
       (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
-      (documentUrl ? '<a class="broker-document-link" href="#creci-documento">CRECI: por que isso protege sua reserva</a>' : '') +
-      '</div>' +
-      (documentUrl ? '<a class="broker-creci-chevron" href="#creci-documento" aria-label="Ver documento CRECI mais abaixo"><span>CRECI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a>' : '') +
-      '</div></section>'
-    : '';
-  const creciPageUrl = UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : '';
-  const creciSectionHtml = documentUrl
-    ? '<section class="section creci-section" id="creci-documento"><div class="section-head"><span class="kicker">Segurança na reserva</span><h2>Corretor registrado no CRECI</h2></div>' +
-      '<div class="creci-card"><p><b>' + escapeHtml(broker.nome || 'Seu corretor') + '</b>' + (broker.creci ? ' · CRECI ' + escapeHtml(broker.creci) : '') + ' — profissional registrado e fiscalizado pelo Conselho Regional de Corretores de Imóveis. É esse registro que identifica quem está intermediando sua reserva, com responsabilidade profissional e canal oficial de reclamação.</p>' +
-      (/\.pdf($|\?)/i.test(documentUrl)
-        ? '<iframe class="creci-doc" src="' + escapeHtml(documentUrl) + '#toolbar=0&navpanes=0" title="Documento profissional CRECI" loading="lazy"></iframe>'
-        : '<img class="creci-doc-img" src="' + escapeHtml(documentUrl) + '" alt="Documento profissional CRECI" loading="lazy">') +
-      '<div class="creci-actions"><a class="creci-btn" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Abrir documento em tela cheia ↗</a>' +
-      (creciPageUrl ? '<a class="creci-btn secondary" href="' + escapeHtml(creciPageUrl) + '" target="_blank" rel="noopener noreferrer">Entenda por que o CRECI protege você</a>' : '') +
+      (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : documentUrl) + '" target="_blank" rel="noopener noreferrer">CRECI: por que isso protege sua reserva ↗</a>' : '') +
       '</div></div></section>'
     : '';
   const descriptionHtml = description
@@ -305,7 +292,12 @@ ${imageTags}
 <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light;font-family:Arial,Helvetica,sans-serif;color:#22303f;background:#faf7f1;--navy:#17345b;--gold:#a98d4f;--gold-deep:#8a7440;--muted:#6f7377;--line:#e8e2d5}
-*{box-sizing:border-box}body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+.chevron{margin-left:auto;display:flex;flex-direction:column;align-items:center;color:#a27b37;text-decoration:none;font-size:11px;font-weight:800;letter-spacing:.08em;padding:6px 10px;animation:bounce 1.8s ease-in-out infinite}
+.chevron svg{width:28px;height:28px}
+@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
+#documento{scroll-margin-top:16px}
+body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .site-header{height:66px;display:flex;align-items:center;justify-content:space-between;padding:0 max(18px,calc((100vw - 1120px)/2));background:#fffefa;border-bottom:1px solid var(--line)}
 .brand{font-size:19px;font-weight:800;color:var(--navy);text-decoration:none}
 .header-note{font-size:11px;color:#777}
@@ -470,7 +462,6 @@ ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
 ${brokerContactHtml}
-${creciSectionHtml}
 <footer class="footer">
 <b>BancoImob</b>
 <small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
@@ -731,7 +722,7 @@ function creciPageHtml(profile) {
   } catch {}
   const isPdf = /\.pdf($|\?)/i.test(documentUrl);
   const docHtml = documentUrl
-    ? '<section class="card"><h2>Documento profissional de ' + escapeHtml(nome) + '</h2>' +
+    ? '<section class="card" id="documento"><h2>Documento profissional de ' + escapeHtml(nome) + '</h2>' +
       (isPdf
         ? '<iframe class="doc" src="' + escapeHtml(documentUrl) + '#toolbar=0&navpanes=0" title="Documento profissional CRECI"></iframe>'
         : '<img class="doc-img" src="' + escapeHtml(documentUrl) + '" alt="Documento profissional CRECI">') +
@@ -776,6 +767,7 @@ footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 <section class="card broker">
 ${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
 <div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}</div>
+${documentUrl ? '<a class="chevron" href="#documento" aria-label="Ver o documento mais abaixo"><span>CRECI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a>' : ''}
 </section>
 
 <section class="card">
