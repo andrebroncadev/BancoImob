@@ -1408,7 +1408,7 @@ function brokerProfileDefaults(){
  const meta=state.user?.user_metadata||{},raw=String(meta.full_name||meta.name||state.user?.email||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const erica=/erica/.test(raw);
  return erica?{display_name:'Érica Bronca',whatsapp:'5512981235534',creci:'199167-F',photo_url:null}
- :{display_name:'André Bronca',whatsapp:'',creci:'327982-F',photo_url:null};
+ :{display_name:'André Bronca',whatsapp:'5512988806488',creci:'327982-F',photo_url:null};
 }
 async function openBrokerProfile(){
   state.page='perfil';state.brokerProfileLoading=true;page();
