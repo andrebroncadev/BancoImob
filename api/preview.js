@@ -241,7 +241,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     : '';
   const descriptionHtml = description
     ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
-      description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\n/g, '<br>') + '</p>').join('') +
+      description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</p>').join('') +
       '</div></section>'
     : '';
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
