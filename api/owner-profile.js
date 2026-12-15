@@ -624,6 +624,17 @@ async function handler(req, res) {
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
     if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: action.startsWith('analytics') ? 'Somente o administrador pode ver os acessos aos anúncios.' : 'Somente o administrador pode gerenciar dados contratuais.' });
 
+    if (req.method === 'POST' && action === 'analytics-rename-visitor') {
+      stage = 'renaming announcement visitor';
+      let body = req.body;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      const visitorId = String(body?.visitorId || '').trim();
+      const name = String(body?.name || '').trim().slice(0, 100);
+      if (!/^[A-Za-z0-9-]{8,64}$/.test(visitorId) || !name) return respond(res, 400, { error: 'Informe um visitante válido e um nome.' });
+      await dbRequest(cfg, 'mare_anuncio_eventos?visitor_id=eq.' + encodeURIComponent(visitorId), 'PATCH', { visitor_name: name }, 'return=minimal');
+      return respond(res, 200, { ok: true, visitorId, name });
+    }
+
     if (req.method === 'GET' && action === 'analytics') {
       stage = 'loading announcement analytics';
       return handleAnalytics(cfg, res);
