@@ -965,7 +965,7 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 .analytics-sheet .actions .btn{flex:1;min-height:48px}
 
 /* Perfil individual do corretor */
-.broker-profile-panel{max-width:620px}.broker-profile-avatar{width:64px;height:64px;flex:0 0 64px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--theme-surface,#f0f2f4);border:1px solid var(--theme-line,#ddd);margin:4px 0 8px}.broker-profile-preview{display:block;width:64px;height:64px;max-width:none;max-height:none;object-fit:cover;border-radius:50%}.broker-profile-placeholder{font-size:22px;font-weight:700;color:var(--theme-muted,#777)}.broker-profile-panel .field-help{display:block;margin-top:5px}
+.broker-profile-panel{max-width:620px}.broker-profile-avatar{width:clamp(4rem,12vw,5rem);height:auto;aspect-ratio:1;flex:0 0 clamp(4rem,12vw,5rem);border-radius:50%;overflow:hidden;display:grid;place-items:center;background:var(--theme-surface,#f0f2f4);border:1px solid var(--theme-line,#ddd);margin:4px 0 8px}.broker-profile-preview{display:block;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:1;object-fit:cover;border-radius:50%}.broker-profile-placeholder{font-size:clamp(1.2rem,4vw,1.5rem);font-weight:700;color:var(--theme-muted,#777)}.broker-profile-panel .field-help{display:block;margin-top:5px}
 
 .user-mini img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 
@@ -1002,7 +1002,7 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 .team-user-person-text{min-width:0}
 .team-user-person-text b,.team-user-person-text span{display:block;overflow-wrap:anywhere}
 .team-user-person-text span{font-size:12px;color:var(--muted,#73777d)}
-.team-user-initials{width:42px;height:42px;flex:0 0 42px;border-radius:50%;display:grid;place-items:center;background:var(--surface2,#eee);font-weight:700}
+.team-user-initials,.team-user-photo{width:clamp(2.6rem,8vw,3rem);height:auto;aspect-ratio:1;flex:0 0 clamp(2.6rem,8vw,3rem);border-radius:50%;display:grid;place-items:center;object-fit:cover;background:var(--surface2,#eee);font-weight:700}
 .team-user-status{width:fit-content;padding:3px 8px;border-radius:20px;background:#e6f3e9;color:#247443;font-size:11px;font-weight:750}
 .team-user-status.inactive{background:#fbe9e8;color:#a3332b}
 .team-user small{display:block;color:var(--muted,#888);font-size:11px;line-height:1.5}
@@ -1013,7 +1013,7 @@ html[data-theme="dark"] .room-chip-edit.is-current{background:#2a2415;color:#e8d
 .team-edit-modal .modal-head h2{margin:3px 0}
 .team-edit-modal .modal-head p{margin:0;color:var(--theme-muted,#777);font-size:12px;overflow-wrap:anywhere}
 .team-edit-photo{display:grid;place-items:center;margin:3px 0}
-.team-edit-avatar{width:76px;height:76px;border-radius:50%;object-fit:cover;display:block}
+.team-edit-avatar{width:clamp(4.5rem,14vw,5rem);height:auto;aspect-ratio:1;border-radius:50%;object-fit:cover;display:block}
 .team-edit-avatar-empty{display:grid;place-items:center;background:var(--surface2,#eee);font-size:24px;font-weight:700}
 .team-active-toggle{display:flex!important;align-items:center;gap:9px}
 #team-edit-feedback{overflow-wrap:anywhere}
