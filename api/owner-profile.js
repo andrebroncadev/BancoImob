@@ -772,6 +772,12 @@ async function handler(req, res) {
       const active = Boolean(payload && Number(payload.exp) > Date.now() && payload.targetId === currentUser.id);
       return res.status(200).json({ active, targetEmail: active ? currentUser.email : null, adminEmail: active ? payload.adminEmail : null });
     }
+    if (req.method === 'POST' && queryAction === 'impersonate-clear') {
+      /* Login normal (sem vir do admin): apaga qualquer cookie de volta
+       * que tenha sobrado neste navegador. */
+      writeReturnCookie(res, req, null, serviceKey);
+      return res.status(200).json({ ok: true });
+    }
     if (req.method === 'POST' && queryAction === 'impersonate-return') {
       const payload = readReturnCookie(req, serviceKey);
       if (!payload || Number(payload.exp) <= Date.now() || payload.targetId !== currentUser.id) {

@@ -159,14 +159,23 @@ function profileMenuHtml(){
  return accountAction+'<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
 
+const ACCOUNT_SWITCH_FLAG='bi:conta-acessada-pelo-admin';
 async function refreshAccountSwitchStatus(){
  state.accountSwitch=null;
  try{
+  /* "Voltar à conta admin" só existe se ESTA aba entrou na conta pelo
+   * admin (marca na sessionStorage ao trocar). Login normal — mesmo
+   * com cookie antigo sobrando no navegador — não mostra a volta e
+   * ainda apaga esse cookie. */
+  let flag='';try{flag=sessionStorage.getItem(ACCOUNT_SWITCH_FLAG)||''}catch{}
   const session=await db.auth.getSession(),token=session.data.session?.access_token;
   if(!token)return;
   const response=await fetch('/api/team-users?action=impersonation-status',{headers:{Authorization:'Bearer '+token},cache:'no-store'});
   const result=await response.json().catch(()=>({}));
-  if(response.ok&&result.active)state.accountSwitch=result;
+  if(response.ok&&result.active&&flag&&flag===state.user?.id)state.accountSwitch=result;
+  else if(response.ok&&result.active){
+   await fetch('/api/team-users?action=impersonate-clear',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:'{}'}).catch(()=>{});
+  }
  }catch{state.accountSwitch=null;}
 }
 async function enterTeamAccount(user,button){
@@ -180,6 +189,7 @@ async function enterTeamAccount(user,button){
   if(!response.ok||!result.token_hash)throw new Error(result.error||'Não foi possível entrar na conta.');
   const auth=await db.auth.verifyOtp({token_hash:result.token_hash,type:'magiclink'});
   if(auth.error)throw auth.error;
+  try{sessionStorage.setItem(ACCOUNT_SWITCH_FLAG,user.id)}catch{}
   state.page='imoveis';
   say('Conta acessada: '+(result.targetEmail||user.email)+'.');
  }catch(error){say(error.message||'Não foi possível entrar na conta.',true);if(button){button.disabled=false;button.textContent='Entrar na conta'}}
@@ -193,6 +203,7 @@ async function returnToAdmin(){
   if(!response.ok||!result.token_hash)throw new Error(result.error||'Não foi possível voltar à conta admin.');
   const auth=await db.auth.verifyOtp({token_hash:result.token_hash,type:'magiclink'});
   if(auth.error)throw auth.error;
+  try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}
   state.page='equipe';
   say('Você voltou à conta de administrador.');
  }catch(error){say(error.message||'Não foi possível voltar à conta admin.',true)}
@@ -210,7 +221,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){button.disabled=false;button.textContent='Excluir conta'}}
 }
 
-function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>db.auth.signOut();const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
+function shell(){app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
