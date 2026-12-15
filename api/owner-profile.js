@@ -734,13 +734,20 @@ async function handler(req, res) {
       const response = await fetch(url + '/auth/v1/admin/users?page=1&per_page=100', { headers: adminHeaders });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) return res.status(502).json({ error: 'Não foi possível consultar os usuários.' });
+      let profiles = [];
+      try {
+        const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?select=user_id,display_name,whatsapp,creci,photo_url', { headers: adminHeaders });
+        if (profileResponse.ok) profiles = await profileResponse.json();
+      } catch { /* a listagem de contas continua disponível mesmo se o perfil falhar */ }
+      const profilesByUser = new Map((Array.isArray(profiles) ? profiles : []).map(profile => [profile.user_id, profile]));
       const users = (result.users || []).map(user => ({
         id: user.id,
         email: user.email,
         name: clean(user.user_metadata?.full_name || user.user_metadata?.name || ''),
         created_at: user.created_at,
         last_sign_in_at: user.last_sign_in_at,
-        role: String(user.email || '').toLowerCase() === 'andrebronca60@gmail.com' ? 'Administrador' : 'Consulta'
+        role: String(user.email || '').toLowerCase() === 'andrebronca60@gmail.com' ? 'Administrador' : 'Consulta',
+        profile: profilesByUser.get(user.id) || null
       }));
       return res.status(200).json({ users });
     }
@@ -771,7 +778,22 @@ async function handler(req, res) {
         error: /already|registered|exists/i.test(message) ? 'Este e-mail já possui uma conta.' : 'Não foi possível criar a conta. Confira os dados e tente novamente.'
       });
     }
-    return res.status(201).json({ user: { id: result.id, email: result.email, name, role: 'Consulta' } });
+    const createdUserId = String(result.id || result.user?.id || '');
+    let profileReady = false;
+    if (createdUserId) {
+      try {
+        const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles', {
+          method: 'POST',
+          headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ user_id: createdUserId, display_name: name, whatsapp: '', creci: '', photo_url: null })
+        });
+        profileReady = profileResponse.ok;
+        if (!profileReady) console.error('[BancoImob team users] profile bootstrap HTTP ' + profileResponse.status, (await profileResponse.text().catch(() => '')).slice(0, 250));
+      } catch (error) {
+        console.error('[BancoImob team users] profile bootstrap failed:', error?.message || error);
+      }
+    }
+    return res.status(201).json({ user: { id: createdUserId, email: result.email || email, name, role: 'Consulta' }, profileReady });
   } catch (error) {
     console.error('[BancoImob team users]', error?.message || error);
     return res.status(502).json({ error: 'Falha ao acessar o serviço de autenticação.' });
