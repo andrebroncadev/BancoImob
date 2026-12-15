@@ -833,16 +833,6 @@ async function handler(req, res) {
         updated_at: new Date().toISOString()
       };
 
-      const userPayload = {
-        user_metadata: { ...(targetUser.user_metadata || {}), full_name: name },
-        ban_duration: active ? 'none' : '876000h'
-      };
-      if (password) userPayload.password = password;
-      const authUpdate = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
-        method: 'PUT', headers: adminHeaders, body: JSON.stringify(userPayload)
-      });
-      if (!authUpdate.ok) return res.status(502).json({ error: 'Não foi possível atualizar a conta ou a senha do corretor.' });
-
       const profileMethod = oldRows?.length ? 'PATCH' : 'POST';
       const profilePath = oldRows?.length ? 'mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) : 'mare_broker_profiles';
       const profileResponse = await fetch(url + '/rest/v1/' + profilePath, {
@@ -851,12 +841,35 @@ async function handler(req, res) {
         body: JSON.stringify(profile)
       });
       if (!profileResponse.ok) {
-        await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
-          method: 'PUT', headers: adminHeaders,
-          body: JSON.stringify({ ban_duration: currentBan ? '876000h' : 'none', user_metadata: targetUser.user_metadata || {} })
-        }).catch(() => {});
         console.error('[BancoImob team users] profile update failed:', (await profileResponse.text().catch(() => '')).slice(0,250));
-        return res.status(502).json({ error: 'Não foi possível salvar o perfil do corretor. O acesso foi revertido quando possível.' });
+        return res.status(502).json({ error: 'Não foi possível salvar o perfil do corretor. A conta não foi alterada.' });
+      }
+
+      const userPayload = {
+        user_metadata: { ...(targetUser.user_metadata || {}), full_name: name },
+        ban_duration: active ? 'none' : '876000h'
+      };
+      if (password) userPayload.password = password;
+      const authUpdate = await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(userId), {
+        method: 'PUT', headers: adminHeaders, body: JSON.stringify(userPayload)
+      });
+      if (!authUpdate.ok) {
+        let rollbackOk = false;
+        if (oldRows?.length) {
+          const rollback = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId), {
+            method: 'PATCH',
+            headers: { ...adminHeaders, Prefer: 'return=minimal' },
+            body: JSON.stringify(old)
+          });
+          rollbackOk = rollback.ok;
+        } else {
+          const rollback = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId), {
+            method: 'DELETE', headers: adminHeaders
+          });
+          rollbackOk = rollback.ok;
+        }
+        console.error('[BancoImob team users] auth update failed; profile rollback ' + (rollbackOk ? 'succeeded' : 'failed'));
+        return res.status(502).json({ error: 'Não foi possível atualizar a conta ou a senha do corretor.' + (rollbackOk ? ' Os dados do perfil foram restaurados.' : ' Confira o perfil antes de tentar novamente.') });
       }
       return res.status(200).json({ user: { id: userId, email: targetUser.email, name, active }, passwordChanged: Boolean(password) });
     }
