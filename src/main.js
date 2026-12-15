@@ -1411,7 +1411,7 @@ function brokerProfilePage(){
  '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
  '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888" required><small class="field-help">Obrigatório: é o número que receberá os contatos no botão “Quero reservar”.</small></label>'+
  '<label>CRECI (opcional)<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
- '<label>Foto de perfil<input name="photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP. Até 5 MB.</small></label>'+
+ '<label>Foto de perfil<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" '+(p.photo_url?'':'required')+'><small class="field-help">'+(p.photo_url?'JPG, PNG ou WebP. Até 5 MB.':'Obrigatória no primeiro cadastro. JPG, PNG ou WebP, até 5 MB.')+'</small></label>'+
  '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
 }
 function brokerProfileDefaults(){
