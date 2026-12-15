@@ -24,12 +24,16 @@ const brlInputText = value => value===''||value===null||value===undefined?'':brl
 const safe = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeHttpUrl = raw => {try{const u=new URL(String(raw||'').trim());return ['http:','https:'].includes(u.protocol)?u.href:''}catch{return ''}};
 const brokerLinkSource = () => {
- const meta=state.user?.user_metadata||{},name=String(state.brokerProfile?.display_name||meta.full_name||meta.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- return /erica/.test(name)||/erica/.test(String(state.user?.email||'').toLowerCase())?'link-erica':'link-andre';
+ const meta=state.user?.user_metadata||{};
+ const name=String(state.brokerProfile?.display_name||meta.full_name||meta.name||state.user?.email?.split('@')[0]||'corretor')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  .replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'corretor';
+ const suffix=String(state.user?.id||'').replace(/-/g,'').slice(0,8);
+ return 'link-corretor-'+name+'-'+suffix;
 };
 const publicListingUrl = (id,mode='share') => {
  const base=location.origin+'/imovel/'+encodeURIComponent(String(id||''));
- return mode==='preview'?base+'?bi_preview=1':base+'?utm_source='+encodeURIComponent(brokerLinkSource());
+ return mode==='preview'?base+'?bi_preview=1':base+'?corretor='+encodeURIComponent(state.user?.id||'')+'&utm_source='+encodeURIComponent(brokerLinkSource());
 };
 function videoEmbedUrl(raw){
  try{const u=new URL(String(raw||'').trim());if(!['https:','http:'].includes(u.protocol))return '';const host=u.hostname.toLowerCase().replace(/^www\./,'');
@@ -598,6 +602,12 @@ const analyticsClickLabels = {
 };
 const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
 const analyticsOriginLabel = { 'link-erica': 'link da Érica', 'link-andre': 'link do André', whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
+function analyticsOriginText(origin){
+ const value=String(origin||'');
+ const match=value.match(/^link-corretor-([a-z0-9-]+)-([0-9a-f]{8})$/i);
+ if(match)return 'link de '+match[1].split('-').filter(Boolean).map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
+ return analyticsOriginLabel[value]||value||'link direto';
+}
 const analyticsDeviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
 function analyticsVisitorName(v) {
   return v.nome || ('#' + (v.codigo || '?'));
@@ -947,7 +957,7 @@ function analyticsVisitorDetailHtml(v) {
     isTeam ? 'aparelho da equipe' : '',
     'primeiro acesso ' + analyticsWhen(v.primeiroAcesso),
     'último acesso ' + analyticsWhen(v.ultimoAcesso),
-    'veio de ' + (analyticsOriginLabel[v.origem] || v.origem || 'link direto'),
+    'veio de ' + analyticsOriginText(v.origem),
     analyticsDeviceLabel[v.aparelho] || '',
     v.tela ? 'tela ' + v.tela : '',
     v.idioma ? 'idioma ' + v.idioma : '',
@@ -1405,10 +1415,11 @@ function brokerProfilePage(){
  '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
 }
 function brokerProfileDefaults(){
- const meta=state.user?.user_metadata||{},raw=String(meta.full_name||meta.name||state.user?.email||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
- const erica=/erica/.test(raw);
- return erica?{display_name:'Érica Bronca',whatsapp:'5512981235534',creci:'199167-F',photo_url:null}
- :{display_name:'André Bronca',whatsapp:'5512988806488',creci:'327982-F',photo_url:null};
+ const meta=state.user?.user_metadata||{},email=String(state.user?.email||'').toLowerCase();
+ const raw=String(meta.full_name||meta.name||email.split('@')[0]||'Corretor').trim();
+ if(email==='ericabronca@gmail.com')return {display_name:'Érica Bronca',whatsapp:'5512981235534',creci:'199167-F',photo_url:null};
+ if(['andrebronca@gmail.com','andrebronca60@gmail.com'].includes(email))return {display_name:'André Bronca',whatsapp:'5512988806488',creci:'327982-F',photo_url:null};
+ return {display_name:raw,whatsapp:'',creci:'',photo_url:null};
 }
 async function openBrokerProfile(){
   state.page='perfil';state.brokerProfileLoading=true;page();
@@ -1449,7 +1460,7 @@ if(state.page==='ofertas')c.innerHTML=`<div class="heading"><div><small class="k
 if(state.page==='importar')c.innerHTML=`<div class="heading"><div><small class="kicker">IMPORTAÇÃO DE ANÚNCIOS</small><h1>Traga os dados para cá.</h1><p>Cole o texto do anúncio ou informe um link. Você revisa tudo antes de cadastrar.</p></div></div><div class="two-col"><section class="panel"><h2>Origem do anúncio</h2><div class="tabs"><button data-mode="url" class="${state.mode==='url'?'selected':''}">Link do anúncio</button><button data-mode="texto" class="${state.mode==='texto'?'selected':''}">Colar texto (alternativa)</button></div><form id="import" class="form">${state.mode==='url'?'<label>Link do anúncio</label><input name="url" type="url" placeholder="Cole um link do TemporadaLivre, CasaTemporada ou Airbnb" required><p class="field-help">Compatível com TemporadaLivre, CasaTemporada e Airbnb. O BancoImob tentará buscar título, descrição, características e fotos automaticamente.</p>':'<label>Texto do anúncio</label><textarea name="texto" rows="10" placeholder="Cole aqui o título, descrição e informações do anúncio que você copiou do site."></textarea><p class="field-help">Use esta alternativa apenas se o site bloquear a leitura automática do link.</p>'}<button class="btn primary full">Preparar prévia →</button></form></section><section class="panel"><small class="kicker">REVISÃO</small><h2>Confira antes de salvar.</h2><div id="draft">Ainda não há dados para revisar.</div></section></div><div class="notice"><b>Importação responsável</b><p>O leitor tenta buscar título e descrição do anúncio. Se o site bloquear a leitura, use “Colar texto”. Revise os dados antes de cadastrar.</p></div>`;
 if(state.page==='proprietarios'&&isAdmin())c.innerHTML=ownersPage();
 if(state.page==='revisar')c.innerHTML=reviewPage();
-if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">ACESSOS</small><h1>Equipe BancoImob</h1><p>Contas de consulta não podem cadastrar, alterar ou excluir imóveis.</p></div></div><section class="panel team-panel"><h2>Criar acesso de consulta</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Criar acesso</button><p class="field-help">O usuário será criado como somente leitura. Ele poderá consultar imóveis, fotos e informações internas.</p></form></section><section class="panel team-panel"><h2>Usuários cadastrados</h2><p class="field-help">Mais recentes primeiro. Consulte quando cada conta foi criada e o último acesso.</p><div id="team-list">Carregando usuários…</div></section>';
+if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">GESTÃO DE ACESSOS</small><h1>Equipe BancoImob</h1><p>Adicione corretores. Cada conta terá perfil, foto, link próprio e botão de reserva com o WhatsApp dela.</p></div></div><section class="panel team-panel"><h2>Adicionar corretor</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Adicionar à equipe</button><p class="field-help">A conta começa com acesso de consulta aos imóveis. Depois de entrar, a pessoa completa o próprio perfil em Perfil → Meu perfil, incluindo WhatsApp, CRECI e foto. Ela não poderá editar imóveis.</p></form></section><section class="panel team-panel"><h2>Pessoas da equipe</h2><p class="field-help">Perfis, status de configuração, criação da conta e último acesso.</p><div id="team-list">Carregando equipe…</div></section>';
 wire();if(keepScroll)window.scrollTo(0,scrollY);else window.scrollTo(0,0);state._lastPage=state.page;}
 /* Campos principais que faltam num imóvel (critério da Revisão rápida).
  * Suítes = 0 + já revisado (há registro em mare_review_dismissals) =
@@ -1491,16 +1502,22 @@ function dismissReview(id){
 function loadTeam(){
  const host=document.querySelector('#team-list');if(!host)return;
  db.auth.getSession().then(({data})=>fetch('/api/team-users',{headers:{Authorization:'Bearer '+(data.session?.access_token||'')}})).then(r=>r.json().then(j=>({ok:r.ok,j}))).then(({ok,j})=>{
-  if(!ok)throw new Error(j.error||'Falha ao carregar usuários');
+  if(!ok)throw new Error(j.error||'Falha ao carregar equipe');
   const users=(j.users||[]).sort((a,b)=>new Date(b.created_at||0)-new Date(a.created_at||0));
+  const initialsFor=name=>String(name||'?').trim().split(/\\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase()||'?';
   const render=()=>{
    const input=host.querySelector('#team-search'),query=String(input?.value||'').trim().toLocaleLowerCase('pt-BR');
-   const filtered=users.filter(u=>[u.name,u.email,u.role].join(' ').toLocaleLowerCase('pt-BR').includes(query));
+   const filtered=users.filter(u=>[u.name,u.email,u.role,u.profile?.display_name,u.profile?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query));
    const list=host.querySelector('#team-results');
-   if(list)list.innerHTML=filtered.map(u=>'<div class="team-user"><b>'+safe(u.name||u.email)+'</b><span>'+safe(u.email)+'</span><small>'+safe(u.role||'Consulta')+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+'</small></div>').join('')||'<p>Nenhum usuário encontrado.</p>';
-   const count=host.querySelector('#team-count');if(count)count.textContent=filtered.length+' de '+users.length+' usuários';
+   if(list)list.innerHTML=filtered.map(u=>{
+    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" style="width:42px;height:42px;border-radius:50%;object-fit:cover;flex:0 0 42px">':'<span style="width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--surface2,#eee);font-weight:700;flex:0 0 42px">'+safe(initialsFor(name))+'</span>';
+    const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url);
+    const profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
+    return '<div class="team-user"><div style="display:flex;align-items:center;gap:11px;min-width:0">'+photo+'<div style="min-width:0"><b>'+safe(name)+'</b><span style="display:block;overflow-wrap:anywhere">'+safe(u.email)+'</span></div></div><span>'+safe(u.role||'Consulta')+'</span><small>'+safe(profileLine.trim())+' · Criado em '+(u.created_at?new Date(u.created_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'data indisponível')+' · '+(u.last_sign_in_at?'Último acesso '+new Date(u.last_sign_in_at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Ainda não acessou')+(p.whatsapp?' · WhatsApp '+safe(p.whatsapp):'')+(p.creci?' · CRECI '+safe(p.creci):'')+'</small></div>';
+   }).join('')||'<p>Nenhuma pessoa encontrada.</p>';
+   const count=host.querySelector('#team-count');if(count)count.textContent=filtered.length+' de '+users.length+' pessoas';
   };
-  host.innerHTML='<input id="team-search" type="search" placeholder="Buscar por nome ou e-mail…" aria-label="Buscar usuários"><p id="team-count" class="field-help"></p><div id="team-results"></div>';
+  host.innerHTML='<input id="team-search" type="search" placeholder="Buscar por nome, e-mail ou WhatsApp…" aria-label="Buscar equipe"><p id="team-count" class="field-help"></p><div id="team-results"></div>';
   host.querySelector('#team-search').addEventListener('input',render);render();
  }).catch(e=>{host.textContent=e.message});
 }
@@ -2308,6 +2325,7 @@ async function load(){
   const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
   if(h.error)throw new Error(h.error.message);
   {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
+  try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
   if(reservations.error)say('Não foi possível carregar o calendário: '+reservations.error.message,true);
   if(prices.error)say('Não foi possível carregar os preços: '+prices.error.message,true);
   state.loading=false;
