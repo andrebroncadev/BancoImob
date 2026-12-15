@@ -216,7 +216,7 @@ function openAboutModal(){
  * marcados neste navegador (visitor_id salvo) ou tocando num visitante
  * e marcando como equipe; "Limpar acessos da equipe" apaga só os
  * acessos desses aparelhos. */
-const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, homeId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false, refreshOnEnter: false, refreshQueued: false, groupId: null, selecting: false, selected: [], grupos: null, gruposSynced: false, gruposServer: null, gruposLoading: false, gruposTried: false, gruposPushing: false, gruposPushQueued: false };
+const analyticsState = { loading: false, loaded: false, error: '', data: null, visitorId: null, homeId: null, clearing: false, novos: 0, badgeAt: 0, badgeLoading: false, refreshOnEnter: false, refreshQueued: false, groupId: null, brokerFolderId: null, selecting: false, selected: [], grupos: null, gruposSynced: false, gruposServer: null, gruposLoading: false, gruposTried: false, gruposPushing: false, gruposPushQueued: false };
 const ANALYTICS_SEEN_KEY = 'bancoimob:acessos-vistos-ate';
 function analyticsSeenUntil() {
   try {
@@ -608,6 +608,35 @@ function analyticsOriginText(origin){
  if(match)return 'link de '+match[1].split('-').filter(Boolean).map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
  return analyticsOriginLabel[value]||value||'link direto';
 }
+function analyticsBrokerFolder(v){
+ const origin=String(v?.origem||'').toLowerCase();
+ if(origin==='link-andre')return {id:'andre',name:'André'};
+ if(origin==='link-erica')return {id:'erica',name:'Érica'};
+ const match=origin.match(/^link-corretor-([a-z0-9-]+)-[0-9a-f]{8}$/i);
+ if(!match)return null;
+ const raw=match[1].split('-').filter(Boolean);
+ const name=raw.map(part=>part.charAt(0).toUpperCase()+part.slice(1)).join(' ');
+ if(/^(andre|andre-bronca)$/i.test(match[1]))return {id:'andre',name:'André'};
+ if(/^(erica|erica-bronca)$/i.test(match[1]))return {id:'erica',name:'Érica'};
+ return {id:match[1],name};
+}
+function analyticsBrokerFolderDetailHtml(folderId,visitors){
+ const people=(visitors||[]).filter(v=>analyticsBrokerFolder(v)?.id===folderId)
+  .sort((a,b)=>new Date(b.ultimoAcesso)-new Date(a.ultimoAcesso));
+ const folder=people.map(analyticsBrokerFolder).find(Boolean)||({id:folderId,name:folderId==='andre'?'André':folderId==='erica'?'Érica':folderId});
+ const back='<button type="button" class="btn secondary analytics-back" data-analytics-broker-back>‹ Voltar às pastas</button>';
+ return back+'<p class="analytics-breadcrumb">Acessos › '+safe(folder.name)+'</p><h2 class="analytics-home-title">'+safe(folder.name)+'</h2>'+
+  '<p class="field-help">Visitantes que acessaram anúncios pelos links deste corretor.</p>'+
+  analyticsPersonCardsHtml(people,'<section class="panel analytics-panel"><p class="field-help">Nenhum visitante registrado nesta pasta nos últimos 30 dias.</p></section>');
+}
+function analyticsBrokerFolderCardHtml(folder,visitors){
+ const group={id:'broker:'+folder.id,nome:folder.name,membros:folder.people.map(v=>v.visitor_id)};
+ const stats=analyticsGroupStats(group,visitors);
+ const row=(label,value)=>'<div class="analytics-report-row"><span>'+label+'</span><b>'+value+'</b></div>';
+ return '<div class="analytics-person-wrap"><button type="button" class="analytics-person analytics-group-card" data-analytics-broker-folder="'+safe(folder.id)+'">'+
+  '<span class="analytics-person-head"><span class="analytics-folder-icon">'+ANALYTICS_FOLDER_SVG+'</span><b>'+safe(folder.name)+'</b><small>'+folder.people.length+' visitante(s) · '+(stats.ultimoAcesso?'último acesso '+safe(analyticsWhen(stats.ultimoAcesso)):'sem acessos recentes')+'</small></span>'+
+  '<span class="analytics-report">'+row('Acessos',stats.acessos)+row('Tempo',analyticsDuration(stats.tempoTotalSeg))+'</span></button></div>';
+}
 const analyticsDeviceLabel = { celular: 'celular', tablet: 'tablet', pc: 'computador' };
 function analyticsVisitorName(v) {
   return v.nome || ('#' + (v.codigo || '?'));
@@ -743,18 +772,28 @@ function analyticsGroupDetailHtml(grupo, visitantes) {
 }
 function analyticsListHtml(visitantes) {
   const grupos = analyticsGroups();
-  const semGrupo = (visitantes || []).filter(v => !analyticsGroupOf(v.visitor_id));
+  const brokerMap=new Map();
+  for(const v of visitantes||[]){
+    const folder=analyticsBrokerFolder(v);
+    if(!folder)continue;
+    if(!brokerMap.has(folder.id))brokerMap.set(folder.id,{...folder,people:[]});
+    brokerMap.get(folder.id).people.push(v);
+  }
+  const brokerFolders=[...brokerMap.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+  const semGrupo = (visitantes || []).filter(v => !analyticsGroupOf(v.visitor_id) && !analyticsBrokerFolder(v));
   let html = '';
+  if (brokerFolders.length) {
+    html += '<h2 class="analytics-section-title">Equipe · acessos por corretor</h2><div class="analytics-people analytics-groups">' +
+      brokerFolders.map(folder=>analyticsBrokerFolderCardHtml(folder,visitantes)).join('') + '</div>';
+  }
   if (grupos.length) {
-    html += '<h2 class="analytics-section-title">Pastas</h2><div class="analytics-people analytics-groups">' +
+    html += '<h2 class="analytics-section-title">Pastas personalizadas</h2><div class="analytics-people analytics-groups">' +
       grupos.map(g => analyticsGroupCardHtml(g, visitantes)).join('') + '</div>';
   }
   if (semGrupo.length) {
-    if (grupos.length) html += '<h2 class="analytics-section-title">Pessoas</h2>';
+    if (brokerFolders.length || grupos.length) html += '<h2 class="analytics-section-title">Outras origens</h2>';
     html += analyticsPersonCardsHtml(semGrupo);
-  } else if ((visitantes || []).length && grupos.length) {
-    html += '<section class="panel analytics-panel"><p class="field-help">Todas as pessoas estão em pastas.</p></section>';
-  } else if (!(visitantes || []).length && !grupos.length) {
+  } else if (!(visitantes || []).length && !grupos.length && !brokerFolders.length) {
     html += analyticsPersonCardsHtml([]);
   }
   return html + analyticsSelectBarHtml();
@@ -940,7 +979,8 @@ function analyticsVisitorDetailHtml(v) {
   const grupoAtual = analyticsState.groupId
     ? analyticsGroups().find(g => g.id === analyticsState.groupId && g.membros.includes(analyticsState.visitorId))
     : null;
-  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-visitor-back>' + (grupoAtual ? '‹ Voltar à pasta' : '‹ Voltar às pessoas') + '</button>';
+  const brokerFolder = analyticsState.brokerFolderId ? analyticsBrokerFolder((v||{})) : null;
+  const back = '<button type="button" class="btn secondary analytics-back" data-analytics-visitor-back>' + (grupoAtual || brokerFolder ? '‹ Voltar à pasta' : '‹ Voltar às pessoas') + '</button>';
   if (!v) return back + '<section class="panel analytics-panel"><p class="field-help">Visitante não encontrado nos últimos 30 dias.</p></section>';
   if (analyticsState.homeId) {
     const home = (v.imoveis || []).find(h => h.imovel_id === analyticsState.homeId);
@@ -991,7 +1031,7 @@ function analyticsVisitorDetailHtml(v) {
       }).join('') + '</div></section>'
     : '<section class="panel analytics-panel"><h2>Imóveis visitados</h2><p class="field-help">Nenhum imóvel registrado para esta pessoa nos últimos 30 dias.</p></section>';
   return back +
-    '<p class="analytics-breadcrumb">Acessos › ' + (grupoAtual ? safe(grupoAtual.nome) + ' › ' : '') + safe(analyticsVisitorName(v)) + '</p>' +
+    '<p class="analytics-breadcrumb">Acessos › ' + (grupoAtual ? safe(grupoAtual.nome) : brokerFolder ? safe(brokerFolder.name) : '') + (grupoAtual || brokerFolder ? ' › ' : '') + safe(analyticsVisitorName(v)) + '</p>' +
     '<h2 class="analytics-home-title">' + safe(analyticsVisitorName(v)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsReportHtml(v) +
@@ -1039,6 +1079,7 @@ function analyticsPage() {
     const visitor = (data.visitantesDetalhe || []).find(v => v.visitor_id === analyticsState.visitorId);
     return head + analyticsVisitorDetailHtml(visitor);
   }
+  if (analyticsState.brokerFolderId) return head + analyticsBrokerFolderDetailHtml(analyticsState.brokerFolderId,data.visitantesDetalhe||[]);
   if (analyticsState.groupId) {
     const grupo = analyticsGroups().find(g => g.id === analyticsState.groupId);
     return head + analyticsGroupDetailHtml(grupo, data.visitantesDetalhe || []);
@@ -1294,6 +1335,11 @@ function calHolidayForRange(start,end){const p=calHolidayForDay(start);return p&
  * pacote de feriado ja selecionado sai do pacote: aquele dia vira inicio
  * de selecao avulsa. */
 function calNextSelection(sel,day,pricePack,holidayPack){
+ const isNewYear=Boolean(holidayPack&&normalizeSearchText(holidayPack.name).includes('reveillon'));
+ if(isNewYear){
+  if(sel.selStart===holidayPack.start&&sel.selEnd===holidayPack.end)return{selStart:day,selEnd:null};
+  return{selStart:holidayPack.start,selEnd:holidayPack.end};
+ }
  if(sel.selStart&&!sel.selEnd){if(day>sel.selStart)return{selStart:sel.selStart,selEnd:day};if(day===sel.selStart)return{selStart:null,selEnd:null};return{selStart:day,selEnd:null}}
  if(pricePack){const s=pricePack.data_inicio,e=pricePack.data_fim;return sel.selStart===s&&sel.selEnd===e?{selStart:null,selEnd:null}:{selStart:s,selEnd:e}}
  if(holidayPack){return sel.selStart===holidayPack.start&&sel.selEnd===holidayPack.end?{selStart:day,selEnd:null}:{selStart:holidayPack.start,selEnd:holidayPack.end}}
@@ -1323,7 +1369,9 @@ function pricesAndDatesPage(){
   const key=calIso(new Date(year,mo,day)),rate=calDailyRate(home,key),res=calDayReservation(home,key),past=key<today,holiday=calHolidayForDay(key);
   const inRange=cal.selStart&&cal.selEnd&&key>=cal.selStart&&key<=cal.selEnd;
   const cls=['cal-day',past?'is-past':'',res?'is-busy '+res.status:'',rate&&rate.type==='pacote'?'is-package':'',holiday?'is-holiday':'',inRange?'is-in-range':'',cal.selStart===key?'is-start':'',cal.selEnd===key?'is-end':'',key===today?'is-today':''].filter(Boolean).join(' ');
-  cells.push('<button type="button" class="'+cls+'" data-cal-day="'+key+'" '+(past?'disabled':'')+(holiday?' title="'+safe(holiday.name)+'"':'')+' aria-label="'+key+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+(res?safe(calStatusLabel[res.status]||res.status)+(rate&&rate.type==='pacote'?' · Pacote':holiday?' · Feriado':''):rate?rate.label:holiday?'Pacote '+safe(holiday.name):'—')+'</small></button>');
+  const statusText=res?safe(calStatusLabel[res.status]||res.status):'';
+  const dayText=holiday?'Pacote '+safe(holiday.name)+(statusText?' · '+statusText:''):statusText||(rate?rate.label:'—');
+  cells.push('<button type="button" class="'+cls+'" data-cal-day="'+key+'" '+(past?'disabled':'')+(holiday?' title="'+safe(holiday.name)+'"':'')+' aria-label="'+key+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+dayText+'</small></button>');
  }
  const range=calSelRange();
  const nights=range?stayNights(range.start,range.end):0;
@@ -1407,11 +1455,11 @@ function brokerProfilePage(){
  const avatar=p.photo_url?'<img class="broker-profile-preview" src="'+safe(p.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Configure sua identificação pública. O WhatsApp ativa o botão “Quero reservar” nos links compartilhados por você.</p></div></div>'+
  '<section class="panel broker-profile-panel"><form id="broker-profile-form" class="form">'+
- '<div class="broker-profile-avatar">'+avatar+'</div>'+
+ '<div class="broker-profile-avatar" data-broker-photo-preview>'+avatar+'</div><small class="field-help">Prévia no tamanho e no corte em que aparecerá no anúncio.</small>'+
  '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
  '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888" required><small class="field-help">Obrigatório: é o número que receberá os contatos no botão “Quero reservar”.</small></label>'+
  '<label>CRECI (opcional)<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
- '<label>Foto de perfil<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" '+(p.photo_url?'':'required')+'><small class="field-help">'+(p.photo_url?'JPG, PNG ou WebP. Até 5 MB.':'Obrigatória no primeiro cadastro. JPG, PNG ou WebP, até 5 MB.')+'</small></label>'+
+ '<label>Foto de perfil<input id="broker-profile-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" '+(p.photo_url?'':'required')+'><small class="field-help">'+(p.photo_url?'Escolha outra foto para substituir a atual. JPG, PNG ou WebP, até 5 MB.':'Obrigatória no primeiro cadastro. JPG, PNG ou WebP, até 5 MB.')+'</small></label>'+
  '<button class="btn primary" type="submit">Salvar perfil</button></form></section>';
 }
 function brokerProfileDefaults(){
@@ -1852,7 +1900,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
  finally{button.disabled=false;button.textContent='Salvar perfil'}
 };
-document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
+document.querySelectorAll('[data-analytics-broker-folder]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=b.dataset.analyticsBrokerFolder;analyticsState.groupId=null;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsState.selecting=false;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-broker-back]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=null;analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
 const analyticsNewGroup=document.querySelector('#analytics-new-group');if(analyticsNewGroup)analyticsNewGroup.onclick=()=>openAnalyticsGroupNameSheet('Novo grupo','','Criar pasta',nome=>{const grupo=analyticsCreateGroup(nome);if(grupo)say('Pasta '+grupo.nome+' criada. Toque nos ••• de uma pessoa ou selecione várias pra jogar dentro.')});
 const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(analyticsSelectMode)analyticsSelectMode.onclick=()=>{analyticsState.selecting=true;analyticsState.selected=[];page()};
 const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
