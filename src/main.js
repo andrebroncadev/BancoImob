@@ -1874,6 +1874,20 @@ function setupAlphabetRails(){
 }
 function wire(){
 const brokerForm=document.querySelector('#broker-profile-form');
+const brokerPhotoInput=document.querySelector('#broker-profile-photo');
+if(brokerPhotoInput)brokerPhotoInput.onchange=()=>{
+ const file=brokerPhotoInput.files?.[0],preview=document.querySelector('[data-broker-photo-preview]');
+ if(!preview)return;
+ if(!file){
+  if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
+  preview.innerHTML=state.brokerProfile?.photo_url?'<img class="broker-profile-preview" src="'+safe(state.brokerProfile.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+  return;
+ }
+ if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);brokerPhotoInput.value='';return}
+ if(state._brokerPhotoPreviewURL)URL.revokeObjectURL(state._brokerPhotoPreviewURL);
+ state._brokerPhotoPreviewURL=URL.createObjectURL(file);
+ preview.innerHTML='<img class="broker-profile-preview" src="'+safe(state._brokerPhotoPreviewURL)+'" alt="Prévia da foto de perfil">';
+};
 if(brokerForm)brokerForm.onsubmit=async e=>{
  e.preventDefault();const f=new FormData(brokerForm),button=brokerForm.querySelector('button[type="submit"]');
  const display_name=String(f.get('display_name')||'').trim().slice(0,100);
