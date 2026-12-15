@@ -33,7 +33,7 @@ const brokerLinkSource = () => {
 };
 const publicListingUrl = (id,mode='share') => {
  const base=location.origin+'/imovel/'+encodeURIComponent(String(id||''));
- return mode==='preview'?base+'?bi_preview=1':base+'?corretor='+encodeURIComponent(state.user?.id||'')+'&utm_source='+encodeURIComponent(brokerLinkSource());
+ return mode==='preview'?base+'?bi_preview=1&corretor='+encodeURIComponent(state.user?.id||''):base+'?corretor='+encodeURIComponent(state.user?.id||'')+'&utm_source='+encodeURIComponent(brokerLinkSource());
 };
 function videoEmbedUrl(raw){
  try{const u=new URL(String(raw||'').trim());if(!['https:','http:'].includes(u.protocol))return '';const host=u.hostname.toLowerCase().replace(/^www\./,'');
