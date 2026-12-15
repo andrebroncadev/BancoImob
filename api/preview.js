@@ -254,7 +254,20 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
       '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
       (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
-      (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : documentUrl) + '" target="_blank" rel="noopener noreferrer">CRECI: por que isso protege sua reserva ↗</a>' : '') +
+      (documentUrl ? '<a class="broker-document-link" href="#creci-documento">CRECI: por que isso protege sua reserva</a>' : '') +
+      '</div>' +
+      (documentUrl ? '<a class="broker-creci-chevron" href="#creci-documento" aria-label="Ver documento CRECI mais abaixo"><span>CRECI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a>' : '') +
+      '</div></section>'
+    : '';
+  const creciPageUrl = UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : '';
+  const creciSectionHtml = documentUrl
+    ? '<section class="section creci-section" id="creci-documento"><div class="section-head"><span class="kicker">Segurança na reserva</span><h2>Corretor registrado no CRECI</h2></div>' +
+      '<div class="creci-card"><p><b>' + escapeHtml(broker.nome || 'Seu corretor') + '</b>' + (broker.creci ? ' · CRECI ' + escapeHtml(broker.creci) : '') + ' — profissional registrado e fiscalizado pelo Conselho Regional de Corretores de Imóveis. É esse registro que identifica quem está intermediando sua reserva, com responsabilidade profissional e canal oficial de reclamação.</p>' +
+      (/\.pdf($|\?)/i.test(documentUrl)
+        ? '<iframe class="creci-doc" src="' + escapeHtml(documentUrl) + '#toolbar=0&navpanes=0" title="Documento profissional CRECI" loading="lazy"></iframe>'
+        : '<img class="creci-doc-img" src="' + escapeHtml(documentUrl) + '" alt="Documento profissional CRECI" loading="lazy">') +
+      '<div class="creci-actions"><a class="creci-btn" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Abrir documento em tela cheia ↗</a>' +
+      (creciPageUrl ? '<a class="creci-btn secondary" href="' + escapeHtml(creciPageUrl) + '" target="_blank" rel="noopener noreferrer">Entenda por que o CRECI protege você</a>' : '') +
       '</div></div></section>'
     : '';
   const descriptionHtml = description
@@ -366,6 +379,19 @@ ${imageTags}
 .description p{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:18px;line-height:1.95;color:#33383e;max-width:62ch;margin:0 0 1.1em}
 .description p:last-child{margin-bottom:0}
 .broker-contact{display:flex;justify-content:flex-start;align-items:center;margin:16px 0 8px}.broker-contact-card{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-align:left}.broker-contact-card img,.broker-contact-placeholder{width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.broker-contact-card>div{display:flex;flex-direction:column;gap:4px}.broker-contact-card small{font-size:12px;color:var(--muted)}.broker-contact-details{min-width:0}.broker-document-link{display:inline-block;width:fit-content;margin-top:2px;color:var(--gold,#a27b37);font-size:12px;font-weight:750;text-decoration:underline;text-underline-offset:3px}.broker-contact{margin:22px 0 10px}.broker-contact-card{min-height:56px}
+html{scroll-behavior:smooth}
+.broker-contact-card{flex:1}
+.broker-creci-chevron{margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:0;color:var(--gold,#a27b37);text-decoration:none;font-size:11px;font-weight:800;letter-spacing:.08em;padding:6px 10px;border-radius:14px;animation:creciBounce 1.8s ease-in-out infinite}
+.broker-creci-chevron svg{width:26px;height:26px}
+@keyframes creciBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
+.creci-section{scroll-margin-top:16px}
+.creci-card{background:#fffefa;border:1px solid var(--line);border-radius:14px;padding:clamp(18px,4vw,28px)}
+.creci-card p{margin:0 0 16px;line-height:1.65;color:#33383e}
+.creci-doc{width:100%;height:440px;border:1px solid var(--line);border-radius:12px;background:#f3f5f8}
+.creci-doc-img{width:100%;border-radius:12px}
+.creci-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.creci-btn{display:inline-block;background:#17345b;color:#fff;text-decoration:none;font-weight:700;border-radius:999px;padding:12px 20px;font-size:14px}
+.creci-btn.secondary{background:transparent;color:#17345b;border:1.5px solid #17345b}
 .footer{padding:24px 0;border-top:1px solid var(--line);margin-top:52px;color:#777;font-size:11px}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(9,15,23,.96);display:none}
 .lightbox.open{display:block}
@@ -444,6 +470,7 @@ ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
 ${brokerContactHtml}
+${creciSectionHtml}
 <footer class="footer">
 <b>BancoImob</b>
 <small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
