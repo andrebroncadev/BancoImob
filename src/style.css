@@ -497,11 +497,16 @@ html[data-theme="dark"] .home-card .card-description{
 .card-status.status-disponivel{color:#1e7a3c}
 .card-status.status-disponivel::before{color:var(--theme-muted,#8a8a86)}
 html[data-theme="dark"] .card-status.status-disponivel{color:#7cc79b}
+.card-status.status-reservado{color:#b52332}
+.card-status.status-reservado::before{color:var(--theme-muted,#8a8a86)}
+html[data-theme="dark"] .card-status.status-reservado{color:#e07882}
 /* No celular, os botões do card ficam à direita, perto da mão destra. */
 @media(max-width:640px){.card-foot{justify-content:flex-end}.card-actions{margin-left:auto;justify-content:flex-end}}
 .status-filter{display:flex;gap:2px;flex-wrap:wrap;margin:12px 0 0}
 .status-filter button{border:0;border-bottom:2px solid transparent;background:transparent;padding:8px 10px;font:600 13px system-ui,sans-serif;color:var(--theme-muted,#6f7075);cursor:pointer}
 .status-filter button[aria-pressed="true"]{color:var(--theme-text,#28292d);border-bottom-color:#1a1a1a;font-weight:700}
+.status-filter-help{position:relative;display:inline-flex}
+.status-filter-help[data-tooltip]:hover::after,.status-filter-help[data-tooltip]:focus-within::after{content:attr(data-tooltip);position:absolute;z-index:20;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);padding:6px 9px;border-radius:6px;background:var(--theme-navy,#17324f);color:#fff;font:600 11px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 3px 10px #0002;pointer-events:none}
 .about-wrap{position:relative;margin-top:10px}
 .about-wrap #aboutTrigger{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;padding:2px 0;color:var(--theme-text,#28292d);cursor:pointer}
 .about-wrap .info-icon{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px Georgia,serif}
