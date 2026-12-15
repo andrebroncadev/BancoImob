@@ -109,7 +109,7 @@ function mergeFotos(listing, extraFotos) {
 // Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
-function pageHtml({ id, listing, canonical, version, previewOnly = false, brokerId = '' }) {
+function pageHtml({ id, listing, canonical, version, brokerId = '' }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -126,7 +126,7 @@ function pageHtml({ id, listing, canonical, version, previewOnly = false, broker
   const allOrdered = cover
     ? [toItem(cover, 'image'), ...[...photos.filter(photo => photo.url !== cover.url).map(f => toItem(f, 'image')), ...videos.map(f => toItem(f, 'video'))].sort(byOrdem)]
     : videos.map(f => toItem(f, 'video'));
-  const ordered = previewOnly ? allOrdered.slice(0, 1) : allOrdered;
+  const ordered = allOrdered;
   const heroItem = ordered[0] || null;
   const rest = ordered.slice(1);
   const location = [listing?.bairro, listing?.cidade].filter(Boolean).join(' · ');
@@ -212,7 +212,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     ? '<div class="room-chips"><button type="button" class="room-chip" data-room="__all">Todas · ' + ordered.length + '</button>' +
       roomsPresent.map(room => '<button type="button" class="room-chip" data-room="' + room.slug + '">' + room.label + ' · ' + room.count + '</button>').join('') + '</div>'
     : '';
-  const galleryHtml = !previewOnly && rest.length
+  const galleryHtml = rest.length
     ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' + roomChipsHtml +
       '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
       '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
@@ -243,10 +243,19 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const reserveHtml = /^\d{10,15}$/.test(whatsNumber)
     ? '<div class="reserve-bar"><a class="reserve-btn" id="reserve-btn" href="https://wa.me/' + whatsNumber + '?text=' + encodeURIComponent(reserveMessage) + '" target="_blank" rel="noopener">' + whatsIcon + '<span>Quero reservar</span></a></div><div class="reserve-spacer" aria-hidden="true"></div>'
     : '';
-  const brokerContactHtml = broker.nome || broker.creci || broker.foto_url
+  const documentUrl = (() => {
+    try {
+      const parsed = new URL(String(broker.creci_document_url || '').trim());
+      return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
+    } catch { return ''; }
+  })();
+  const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
     ? '<section class="broker-contact"><div class="broker-contact-card">' +
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
-      '<div><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' + (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') + '</div></div></section>'
+      '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
+      (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
+      (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Consultar documento profissional</a>' : '') +
+      '</div></div></section>'
     : '';
   const descriptionHtml = description
     ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
@@ -430,11 +439,11 @@ ${imageTags}
 <header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>
 <main class="container">
 <section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
-${brokerContactHtml}
 <div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
+${brokerContactHtml}
 <footer class="footer">
 <b>BancoImob</b>
 <small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
@@ -498,7 +507,7 @@ var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('cl
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
 })();
 </script>
-${previewOnly ? '' : '<script src="/track.js" defer></script>'}
+<script src="/track.js" defer></script>
 </body>
 </html>`;
 }
@@ -638,7 +647,6 @@ export default async function handler(req, res) {
   if (req.method === 'POST') return handleTrackEvent(req, res);
   const id = String(req.query?.id || '');
   const brokerId = String(req.query?.corretor || '');
-  const previewOnly = String(req.query?.bi_preview || '') === '1';
   const version = String(req.query?.v || '').replace(/[^0-9a-z_-]/gi, '').slice(0, 24);
   const canonical = origin + '/imovel/' + id + (version ? '?v=' + encodeURIComponent(version) : '');
   if (!UUID.test(id)) {
@@ -669,5 +677,5 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  res.status(200).send(pageHtml({ id, listing, canonical, version, previewOnly, brokerId }));
+  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId }));
 }
