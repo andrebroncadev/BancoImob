@@ -128,9 +128,11 @@ const nav=()=>[['imoveis','Imóveis','⌂'],['precos-datas','Preços e datas','R
 /* NAVEGAÇÃO MOBILE-FIRST: sem header no topo. A barra inferior é a
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
+function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="">':safe(initials(state.user))}
+function refreshProfileNavAvatar(){const el=document.querySelector('.user-mini');if(el)el.innerHTML=brokerNavAvatarHtml()}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','revisar'].includes(id));
- return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+safe(initials(state.user))+'</span>Perfil'+analyticsBadgeHtml()+'</button>';
+ return items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(state.page===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button>';
 }
 function profileMenuHtml(){
  return '<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Sobre o BancoImob</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+(isAdmin()?'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button><button type="button" data-page="equipe">♙ Equipe</button><button type="button" data-page="proprietarios">♟ Proprietários</button>':'')+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
@@ -1400,7 +1402,7 @@ async function openBrokerProfile(){
  try{
   const {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();
   if(error)throw error;
-  state.brokerProfile=data||{};
+  state.brokerProfile=data||{};refreshProfileNavAvatar();
  }catch(error){
   say(/mare_broker_profiles|schema cache|does not exist/i.test(error.message||'')?'O perfil individual ainda precisa da migration no Supabase.':'Não foi possível carregar seu perfil: '+error.message,true);
   state.brokerProfile=state.brokerProfile||{};
@@ -1832,7 +1834,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
   const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,updated_at:new Date().toISOString()};
   const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url').single();
   if(saved.error)throw saved.error;
-  state.brokerProfile=saved.data;page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
+  state.brokerProfile=saved.data;refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
  finally{button.disabled=false;button.textContent='Salvar perfil'}
 };
