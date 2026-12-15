@@ -228,7 +228,8 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
    * o apelido privado). Sem lista de dados: a pessoa pede o que
    * precisa enviar e o Andre conduz. Sem BANCOIMOB_WHATSAPP_NUMBER
    * configurada, o botão não aparece — nunca número inventado. */
-  const whatsNumber = String(process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
+  const broker = listing?.corretor && typeof listing.corretor === 'object' ? listing.corretor : {};
+  const whatsNumber = String(broker.whatsapp || process.env.BANCOIMOB_WHATSAPP_NUMBER || '').replace(/\D/g, '');
   const reserveMessage = [
     'Olá! Quero reservar o anúncio “' + name + '”. Me conta o que você precisa que eu te envie para fazer a reserva?',
     origin + '/imovel/' + id
@@ -345,6 +346,7 @@ ${imageTags}
 .description{margin:0;padding:clamp(22px,4vw,36px);background:#fffefa;border:1px solid var(--line);border-radius:14px}
 .description p{font-family:'Lora',Georgia,'Times New Roman',serif;font-size:18px;line-height:1.95;color:#33383e;max-width:62ch;margin:0 0 1.1em}
 .description p:last-child{margin-bottom:0}
+.footer-broker{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 auto 12px;text-align:left}.footer-broker img,.footer-broker-placeholder{width:48px;height:48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.footer-broker>div{display:flex;flex-direction:column;gap:3px}.footer-broker small{font-size:12px;color:var(--muted)}
 .footer{padding:24px 0;border-top:1px solid var(--line);margin-top:52px;color:#777;font-size:11px}
 .lightbox{position:fixed;inset:0;z-index:100;background:rgba(9,15,23,.96);display:none}
 .lightbox.open{display:block}
@@ -422,7 +424,10 @@ ${imageTags}
 ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
-<footer class="footer">BancoImob · Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</div>
+<footer class="footer">
+${broker.nome || broker.creci || broker.foto_url ? `<div class="footer-broker">${broker.foto_url ? `<img src="${escapeHtml(broker.foto_url)}" alt="">` : `<span class="footer-broker-placeholder">${escapeHtml(String(broker.nome || "C").trim().charAt(0).toUpperCase())}</span>`}<div><b>${escapeHtml(broker.nome || "Atendimento")}</b>${broker.creci ? `<small>CRECI ${escapeHtml(broker.creci)}</small>` : ""}</div></div>` : `<b>BancoImob</b>`}
+<small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
+</footer>
 ${reserveHtml}
 </main>
 <div class="photo-grid" id="photo-grid" role="dialog" aria-label="Galeria de fotos" aria-hidden="true">
