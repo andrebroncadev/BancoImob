@@ -623,7 +623,8 @@ async function handler(req, res) {
     stage = 'validating BancoImob session';
     const user = await verifyUser(cfg, req.headers.authorization);
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
-    if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: action.startsWith('analytics') ? 'Somente o administrador pode ver os acessos aos anúncios.' : 'Somente o administrador pode gerenciar dados contratuais.' });
+    /* Decisão do Andre (2026-12-15): corretores comuns também veem
+     * Proprietários e Acessos. Continua exigindo login válido. */
 
     if (req.method === 'POST' && action === 'analytics-rename-visitor') {
       stage = 'renaming announcement visitor';
