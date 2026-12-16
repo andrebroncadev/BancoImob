@@ -724,7 +724,10 @@ async function getBrokerProfile(brokerId) {
       '&is_active=eq.true&select=display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url&limit=1',
       { headers: { apikey: key, Authorization: 'Bearer ' + key } }
     );
+    let profile = null;
     if (!response.ok) {
+      /* Sem as colunas de Instagram no banco, busca o perfil básico e
+       * segue para o fallback do user_metadata logo abaixo. */
       const retry = await fetch(
         base + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(brokerId) +
         '&is_active=eq.true&select=display_name,whatsapp,creci,photo_url,creci_document_url&limit=1',
@@ -732,10 +735,11 @@ async function getBrokerProfile(brokerId) {
       );
       if (!retry.ok) return null;
       const retryRows = await retry.json().catch(() => []);
-      return Array.isArray(retryRows) ? retryRows[0] || null : null;
+      profile = Array.isArray(retryRows) ? retryRows[0] || null : null;
+    } else {
+      const rows = await response.json().catch(() => []);
+      profile = Array.isArray(rows) ? rows[0] || null : null;
     }
-    const rows = await response.json().catch(() => []);
-    const profile = Array.isArray(rows) ? rows[0] || null : null;
     if (profile && !profile.instagram_handle && !profile.instagram_url) {
       try {
         const userResponse = await fetch(base + '/auth/v1/admin/users/' + encodeURIComponent(brokerId), { headers: { apikey: key, Authorization: 'Bearer ' + key } });

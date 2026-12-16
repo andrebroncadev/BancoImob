@@ -800,6 +800,7 @@ async function handler(req, res) {
       const callerEmail = String(currentUser.email || '').toLowerCase();
       if (!pair.includes(callerEmail)) return res.status(403).json({ error: 'Sincronização disponível só para as contas do André.' });
       const idsByEmail = new Map([[callerEmail, currentUser.id]]);
+      const usersById = new Map([[currentUser.id, currentUser]]);
       for (let page = 1; page <= 10 && idsByEmail.size < 2; page++) {
         const response = await fetch(url + '/auth/v1/admin/users?page=' + page + '&per_page=100', { headers: adminHeaders });
         const result = await response.json().catch(() => ({}));
@@ -807,13 +808,13 @@ async function handler(req, res) {
         const batch = Array.isArray(result.users) ? result.users : [];
         for (const user of batch) {
           const email = String(user.email || '').toLowerCase();
-          if (pair.includes(email)) idsByEmail.set(email, user.id);
+          if (pair.includes(email)) { idsByEmail.set(email, user.id); usersById.set(user.id, user); }
         }
         if (batch.length < 100) break;
       }
       const ids = [...idsByEmail.values()];
       const profileResponse = await fetch(
-        url + '/rest/v1/mare_broker_profiles?user_id=in.(' + ids.join(',') + ')&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active',
+        url + '/rest/v1/mare_broker_profiles?user_id=in.(' + ids.join(',') + ')&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active',
         { headers: adminHeaders }
       );
       let profileRowsResponse = profileResponse;
@@ -827,14 +828,18 @@ async function handler(req, res) {
       const rows = await profileRowsResponse.json().catch(() => []);
       const mine = (Array.isArray(rows) ? rows : []).find(row => row.user_id === currentUser.id) || {};
       const other = (Array.isArray(rows) ? rows : []).find(row => row.user_id !== currentUser.id) || {};
+      /* Instagram pode estar só no user_metadata (sem migration): lê das
+       * duas contas para não apagar nem deixar de sincronizar. */
+      const metas = ids.map(id => usersById.get(id)?.user_metadata || {});
+      const metaIg = key => metas.map(meta => meta[key]).find(Boolean) || null;
       const merged = {
         display_name: mine.display_name || other.display_name || 'André Bronca',
         whatsapp: mine.whatsapp || other.whatsapp || '',
         creci: mine.creci || other.creci || '',
         photo_url: mine.photo_url || other.photo_url || null,
         creci_document_url: mine.creci_document_url || other.creci_document_url || null,
-        instagram_handle: mine.instagram_handle || other.instagram_handle || null,
-        instagram_url: mine.instagram_url || other.instagram_url || null,
+        instagram_handle: mine.instagram_handle || other.instagram_handle || metaIg('instagram_handle'),
+        instagram_url: mine.instagram_url || other.instagram_url || metaIg('instagram_url'),
         updated_at: new Date().toISOString()
       };
       for (const id of ids) {
@@ -853,6 +858,19 @@ async function handler(req, res) {
           if (retry.ok) continue;
           console.error('[BancoImob andre sync] upsert failed', upsert.status, (await upsert.text().catch(() => '')).slice(0, 250));
           return res.status(502).json({ error: 'Não foi possível sincronizar o perfil entre as contas.' });
+        }
+      }
+      /* Mesmo Instagram no user_metadata das duas contas: é de lá que o
+       * anúncio e a página CRECI leem quando não há coluna no banco. */
+      if (merged.instagram_handle || merged.instagram_url) {
+        for (const id of ids) {
+          const existing = usersById.get(id)?.user_metadata || {};
+          if (existing.instagram_handle === merged.instagram_handle && existing.instagram_url === merged.instagram_url) continue;
+          await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(id), {
+            method: 'PUT',
+            headers: adminHeaders,
+            body: JSON.stringify({ user_metadata: { ...existing, instagram_handle: merged.instagram_handle, instagram_url: merged.instagram_url } })
+          }).catch(() => null);
         }
       }
       return res.status(200).json({ profile: merged });
