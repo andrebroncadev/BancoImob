@@ -1050,3 +1050,16 @@ html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffa
 .broker-doc-preview small{color:var(--theme-muted,#73777d);overflow-wrap:anywhere}
 .broker-doc-preview-empty{justify-items:center;text-align:center;padding:22px 10px}
 .broker-doc-preview-empty span{font-size:30px;line-height:1}
+
+/* Proprietários: mesma tela de cartões do Contract Generator */
+.owner-panel-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.owner-search{min-width:min(320px,100%);padding:11px 14px;border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
+.owner-cards{display:flex;gap:12px;margin-top:14px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.owner-card{flex:0 0 128px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 10px 14px;border:1.5px solid var(--theme-line);border-radius:16px;background:var(--theme-surface);color:var(--theme-text);cursor:pointer;font:inherit;text-align:center;transition:border-color .15s,transform .15s}
+.owner-card:hover{transform:translateY(-2px)}
+.owner-avatar{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--theme-surface-2);color:var(--theme-muted);overflow:hidden}
+.owner-avatar svg{width:40px;height:40px}
+.owner-card b{font-size:.92rem;line-height:1.25;overflow-wrap:anywhere}
+.owner-card small{color:var(--theme-muted);font-size:.75rem}
+.owner-card.blank{border-style:dashed}
+.owner-card.blank .owner-avatar{font-size:34px;font-weight:300}
