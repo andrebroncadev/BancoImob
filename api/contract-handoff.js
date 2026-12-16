@@ -387,8 +387,8 @@ export default async function handler(req, res) {
     }
 
     /* Nomes dos proprietários para os cartões do Contract Generator.
-     * Só nomes (nada de CPF, endereço ou banco): os dados completos
-     * continuam só com token temporário do handoff. */
+     * A página do contrato é privada (LGPD): nem os nomes saem sem
+     * login do BancoImob ou passe válido vindo dele. */
     if (req.method === 'POST' && action === 'refresh') {
       /* Página do contrato aberta e em uso: renova o passe por mais 20 min.
          Token já vencido não renova — aí volta a pedir login. */
@@ -399,7 +399,21 @@ export default async function handler(req, res) {
       await dbRequest(cfg, 'mare_contract_handoffs?id=eq.' + encodeURIComponent(handoff.id), 'PATCH', { expires_at: expiresAt });
       return respond(res, 200, { ok: true, expiresAt });
     }
-    if (req.method === 'GET' && action === 'owner-names') {
+    if (action === 'owner-names') {
+      stage = 'validating owner names access';
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const email = String(body.email || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      let allowed = Boolean(body.token && await getHandoff(cfg, String(body.token)));
+      if (!allowed && req.method === 'POST' && email && password) {
+        const authRes = await fetch(cfg.base + '/auth/v1/token?grant_type=password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: cfg.publicKey },
+          body: JSON.stringify({ email, password })
+        }).catch(() => null);
+        allowed = Boolean(authRes && authRes.ok);
+      }
+      if (!allowed) return respond(res, 401, { error: 'Entre com sua conta do BancoImob para ver os proprietários.' });
       stage = 'loading BancoImob owner names';
       const [profiles, homes] = await Promise.all([
         dbRequest(cfg, 'mare_owner_profiles?select=owner_name&order=owner_name.asc'),
