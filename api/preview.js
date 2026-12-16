@@ -755,7 +755,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:8px 0}
 .btn.secondary{background:#17345b}
 .small{font-size:14px;color:#5b6f84}
 footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
-@media(prefers-color-scheme:dark){body{background:#101820;color:#e6edf5}.card{background:#182635;border-color:#2a3d52}h1,h2,.broker b{color:#cfe2f5}.lead,.small,footer{color:#a9bccd}}
+@media(prefers-color-scheme:dark){body{background:#101820;color:#e6edf5}.card{background:#182635;border-color:#2a3d52}h1,h2,.broker b{color:#cfe2f5}.lead,.small,footer{color:#a9bccd}.chevron{background:#f2c14e;color:#1c2b3a;border-color:#f2c14e;box-shadow:0 6px 18px rgba(242,193,78,.35)}}
 </style>
 </head>
 <body>
