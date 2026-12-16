@@ -389,6 +389,16 @@ export default async function handler(req, res) {
     /* Nomes dos proprietários para os cartões do Contract Generator.
      * Só nomes (nada de CPF, endereço ou banco): os dados completos
      * continuam só com token temporário do handoff. */
+    if (req.method === 'POST' && action === 'refresh') {
+      /* Página do contrato aberta e em uso: renova o passe por mais 20 min.
+         Token já vencido não renova — aí volta a pedir login. */
+      const token = String(req.body?.token || '');
+      const handoff = await getHandoff(cfg, token);
+      if (!handoff) return respond(res, 401, { error: 'Sessão expirada.' });
+      const expiresAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+      await dbRequest(cfg, 'mare_contract_handoffs?id=eq.' + encodeURIComponent(handoff.id), 'PATCH', { expires_at: expiresAt });
+      return respond(res, 200, { ok: true, expiresAt });
+    }
     if (req.method === 'GET' && action === 'owner-names') {
       stage = 'loading BancoImob owner names';
       const [profiles, homes] = await Promise.all([
