@@ -436,8 +436,11 @@ export default async function handler(req, res) {
     }
     if (req.method === 'GET' && action === 'owners') {
       stage = 'loading BancoImob owners';
-      const rows = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name&order=owner_name.asc');
-      return respond(res, 200, { owners: (rows || []).map(r => ({ ownerKey: r.owner_key, ownerName: r.owner_name })) });
+      const rows = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details&order=owner_name.asc');
+      /* Detalhes vão junto para os cartões de proprietário do Contract
+       * Generator pré-preencherem o contrato ao tocar num cartão. Só com
+       * token temporário do handoff, nunca público. */
+      return respond(res, 200, { owners: (rows || []).map(r => ({ ownerKey: r.owner_key, ownerName: r.owner_name, details: normalizeOwnerDetails(r.details) })) });
     }
     if (req.method === 'POST' && action === 'save-owner') {
       stage = 'saving owner profile from Contract Generator';
