@@ -293,7 +293,7 @@ ${imageTags}
 <style>
 :root{color-scheme:light;font-family:Arial,Helvetica,sans-serif;color:#22303f;background:#faf7f1;--navy:#17345b;--gold:#a98d4f;--gold-deep:#8a7440;--muted:#6f7377;--line:#e8e2d5}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-.chevron{margin-left:auto;display:inline-flex;align-items:center;gap:8px;background:#17345b;color:#fff;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:.04em;padding:12px 18px;border-radius:12px;border:1.5px solid #b49350;box-shadow:0 6px 18px rgba(23,52,91,.30);animation:bounce 1.8s ease-in-out infinite}
+.chevron{margin-left:auto;display:inline-flex;align-items:center;gap:8px;background:#17345b;color:#fff;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:.04em;padding:12px 18px;border-radius:12px;border:1.5px solid #17345b;box-shadow:0 6px 18px rgba(23,52,91,.30);animation:bounce 1.8s ease-in-out infinite}
 .chevron svg{width:20px;height:20px;flex:none}
 @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
 #documento{scroll-margin-top:16px}
