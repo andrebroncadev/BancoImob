@@ -42,6 +42,26 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'A integração com a Clicksign ainda não foi ativada no servidor (falta o token da API).' });
   }
   const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+  /* Só quem tem conta no BancoImob envia: confirma e-mail e senha no Supabase
+     antes de gastar qualquer documento da Clicksign. */
+  const authEmail = String(body.authEmail || '').trim().toLowerCase();
+  const authPassword = String(body.authPassword || '');
+  if (!authEmail || !authPassword) {
+    return res.status(401).json({ error: 'Confirme seu login do BancoImob para enviar para assinatura.' });
+  }
+  const supaBase = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const supaKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
+  if (!supaBase || !supaKey) {
+    return res.status(503).json({ error: 'Login do BancoImob não configurado no servidor.' });
+  }
+  const authRes = await fetch(supaBase + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: supaKey },
+    body: JSON.stringify({ email: authEmail, password: authPassword })
+  }).catch(() => null);
+  if (!authRes || !authRes.ok) {
+    return res.status(401).json({ error: 'E-mail ou senha do BancoImob não conferem. Confira e tente de novo.' });
+  }
   const filename = String(body.filename || 'Contrato de locação.pdf').slice(0, 160);
   const contentBase64 = String(body.contentBase64 || '');
   const signers = Array.isArray(body.signers) ? body.signers.slice(0, 20) : [];
