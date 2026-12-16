@@ -293,8 +293,8 @@ ${imageTags}
 <style>
 :root{color-scheme:light;font-family:Arial,Helvetica,sans-serif;color:#22303f;background:#faf7f1;--navy:#17345b;--gold:#a98d4f;--gold-deep:#8a7440;--muted:#6f7377;--line:#e8e2d5}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-.chevron{margin-left:auto;display:inline-flex;align-items:center;gap:8px;background:#17345b;color:#fff;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:.04em;padding:12px 18px;border-radius:12px;border:1.5px solid #17345b;box-shadow:0 6px 18px rgba(23,52,91,.30);animation:bounce 1.8s ease-in-out infinite}
-.chevron svg{width:20px;height:20px;flex:none}
+.chevron{margin-left:auto;align-self:center;flex:none;display:inline-flex;align-items:center;gap:6px;background:#ffffff;color:#17345b;text-decoration:none;font-size:13px;font-weight:800;padding:10px 14px;border-radius:10px;border:1.5px solid #bcd2ea;box-shadow:0 4px 14px rgba(23,52,91,.18);white-space:nowrap}
+.chevron svg{width:16px;height:16px;flex:none}
 @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
 #documento{scroll-margin-top:16px}
 body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
@@ -744,7 +744,7 @@ h1{font-size:30px;line-height:1.15;margin:8px 0 10px;color:#17345b}
 h2{font-size:20px;margin:0 0 10px;color:#17345b}
 .lead{font-size:17px;color:#41556b}
 .card{background:#fff;border:1px solid #dfe7f0;border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 8px 24px rgba(23,52,91,.06)}
-.broker{display:flex;gap:16px;align-items:center}
+.broker{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .broker img,.broker .ph{width:84px;height:84px;border-radius:50%;object-fit:cover;flex:none;background:#17345b;color:#fff;display:grid;place-items:center;font-size:32px;font-weight:800}
 .broker b{font-size:20px;color:#17345b;display:block}
 .badge{display:inline-block;background:#e7f4ec;color:#1e6b4a;font-weight:700;border-radius:999px;padding:4px 12px;font-size:14px;margin-top:6px}
@@ -755,7 +755,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:8px 0}
 .btn.secondary{background:#17345b}
 .small{font-size:14px;color:#5b6f84}
 footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
-@media(prefers-color-scheme:dark){body{background:#101820;color:#e6edf5}.card{background:#182635;border-color:#2a3d52}h1,h2,.broker b{color:#cfe2f5}.lead,.small,footer{color:#a9bccd}.chevron{background:#f2c14e;color:#1c2b3a;border-color:#f2c14e;box-shadow:0 6px 18px rgba(242,193,78,.35)}}
+@media(prefers-color-scheme:dark){body{background:#101820;color:#e6edf5}.card{background:#182635;border-color:#2a3d52}h1,h2,.broker b{color:#cfe2f5}.lead,.small,footer{color:#a9bccd}.chevron{background:#ffffff;color:#17345b;border-color:#ffffff;box-shadow:0 4px 14px rgba(0,0,0,.40)}}
 </style>
 </head>
 <body>
