@@ -293,8 +293,8 @@ ${imageTags}
 <style>
 :root{color-scheme:light;font-family:Arial,Helvetica,sans-serif;color:#22303f;background:#faf7f1;--navy:#17345b;--gold:#a98d4f;--gold-deep:#8a7440;--muted:#6f7377;--line:#e8e2d5}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-.chevron{margin-left:auto;display:flex;flex-direction:column;align-items:center;background:#f2c14e;color:#1c2b3a;text-decoration:none;font-size:11px;font-weight:800;letter-spacing:.08em;padding:9px 14px;border-radius:999px;border:2px solid #1c2b3a;box-shadow:0 6px 18px rgba(242,193,78,.45);animation:bounce 1.8s ease-in-out infinite}
-.chevron svg{width:28px;height:28px}
+.chevron{margin-left:auto;display:inline-flex;align-items:center;gap:8px;background:#17345b;color:#fff;text-decoration:none;font-size:13px;font-weight:800;letter-spacing:.04em;padding:12px 18px;border-radius:12px;border:1.5px solid #b49350;box-shadow:0 6px 18px rgba(23,52,91,.30);animation:bounce 1.8s ease-in-out infinite}
+.chevron svg{width:20px;height:20px;flex:none}
 @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
 #documento{scroll-margin-top:16px}
 body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
@@ -767,7 +767,7 @@ footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 <section class="card broker">
 ${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
 <div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}</div>
-${documentUrl ? '<a class="chevron" href="#documento" aria-label="Ver o documento mais abaixo"><span>CRECI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a>' : ''}
+${documentUrl ? '<a class="chevron" href="#documento" aria-label="Ver o documento mais abaixo"><span>Ver documento CRECI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a>' : ''}
 </section>
 
 <section class="card">
