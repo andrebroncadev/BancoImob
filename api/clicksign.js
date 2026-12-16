@@ -8,6 +8,8 @@ const ALLOWED_ORIGINS = new Set([
   'http://localhost:5173',
   'http://127.0.0.1:5173'
 ]);
+import { createHash } from 'node:crypto';
+
 const SIGN_AS = new Set(['lessor', 'lessee', 'broker', 'witness']);
 
 async function clicksign(path, token, body) {
@@ -46,7 +48,8 @@ export default async function handler(req, res) {
      antes de gastar qualquer documento da Clicksign. */
   const authEmail = String(body.authEmail || '').trim().toLowerCase();
   const authPassword = String(body.authPassword || '');
-  if (!authEmail || !authPassword) {
+  const handoffToken = String(body.handoffToken || '');
+  if (!handoffToken && (!authEmail || !authPassword)) {
     return res.status(401).json({ error: 'Confirme seu login do BancoImob para enviar para assinatura.' });
   }
   const supaBase = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
@@ -54,13 +57,29 @@ export default async function handler(req, res) {
   if (!supaBase || !supaKey) {
     return res.status(503).json({ error: 'Login do BancoImob não configurado no servidor.' });
   }
-  const authRes = await fetch(supaBase + '/auth/v1/token?grant_type=password', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: supaKey },
-    body: JSON.stringify({ email: authEmail, password: authPassword })
-  }).catch(() => null);
-  if (!authRes || !authRes.ok) {
-    return res.status(401).json({ error: 'E-mail ou senha do BancoImob não conferem. Confira e tente de novo.' });
+  if (handoffToken) {
+    /* Vindo do BancoImob já logado: o token temporário do handoff vale como
+       confirmação, sem pedir a senha de novo. */
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+    if (!serviceKey) return res.status(503).json({ error: 'Login do BancoImob não configurado no servidor.' });
+    const hash = createHash('sha256').update(handoffToken).digest('hex');
+    const rowsRes = await fetch(supaBase + '/rest/v1/mare_contract_handoffs?select=id&token_hash=eq.'
+      + encodeURIComponent(hash) + '&expires_at=gt.' + encodeURIComponent(new Date().toISOString()) + '&limit=1', {
+      headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey }
+    }).catch(() => null);
+    const rows = rowsRes && rowsRes.ok ? await rowsRes.json().catch(() => []) : [];
+    if (!rows.length) {
+      return res.status(401).json({ error: 'A sessão vinda do BancoImob expirou. Volte ao BancoImob e abra o contrato de novo, ou entre com e-mail e senha.' });
+    }
+  } else {
+    const authRes = await fetch(supaBase + '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: supaKey },
+      body: JSON.stringify({ email: authEmail, password: authPassword })
+    }).catch(() => null);
+    if (!authRes || !authRes.ok) {
+      return res.status(401).json({ error: 'E-mail ou senha do BancoImob não conferem. Confira e tente de novo.' });
+    }
   }
   const filename = String(body.filename || 'Contrato de locação.pdf').slice(0, 160);
   const contentBase64 = String(body.contentBase64 || '');
