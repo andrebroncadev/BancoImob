@@ -816,8 +816,15 @@ async function handler(req, res) {
         url + '/rest/v1/mare_broker_profiles?user_id=in.(' + ids.join(',') + ')&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active',
         { headers: adminHeaders }
       );
-      if (!profileResponse.ok) return res.status(502).json({ error: 'Não foi possível sincronizar o perfil.' });
-      const rows = await profileResponse.json().catch(() => []);
+      let profileRowsResponse = profileResponse;
+      if (!profileRowsResponse.ok) {
+        profileRowsResponse = await fetch(
+          url + '/rest/v1/mare_broker_profiles?user_id=in.(' + ids.join(',') + ')&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active',
+          { headers: adminHeaders }
+        );
+      }
+      if (!profileRowsResponse.ok) return res.status(502).json({ error: 'Não foi possível sincronizar o perfil.' });
+      const rows = await profileRowsResponse.json().catch(() => []);
       const mine = (Array.isArray(rows) ? rows : []).find(row => row.user_id === currentUser.id) || {};
       const other = (Array.isArray(rows) ? rows : []).find(row => row.user_id !== currentUser.id) || {};
       const merged = {
@@ -826,6 +833,8 @@ async function handler(req, res) {
         creci: mine.creci || other.creci || '',
         photo_url: mine.photo_url || other.photo_url || null,
         creci_document_url: mine.creci_document_url || other.creci_document_url || null,
+        instagram_handle: mine.instagram_handle || other.instagram_handle || null,
+        instagram_url: mine.instagram_url || other.instagram_url || null,
         updated_at: new Date().toISOString()
       };
       for (const id of ids) {
@@ -835,6 +844,13 @@ async function handler(req, res) {
           body: JSON.stringify({ user_id: id, ...merged })
         });
         if (!upsert.ok) {
+          const { instagram_handle: _ih, instagram_url: _iu, ...basicMerged } = merged;
+          const retry = await fetch(url + '/rest/v1/mare_broker_profiles', {
+            method: 'POST',
+            headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify({ user_id: id, ...basicMerged })
+          });
+          if (retry.ok) continue;
           console.error('[BancoImob andre sync] upsert failed', upsert.status, (await upsert.text().catch(() => '')).slice(0, 250));
           return res.status(502).json({ error: 'Não foi possível sincronizar o perfil entre as contas.' });
         }
@@ -990,7 +1006,7 @@ async function handler(req, res) {
         return res.status(400).json({ error: 'Foto e documento devem ser arquivos públicos do BancoImob.' });
       }
 
-      const oldProfileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) + '&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active', { headers: adminHeaders });
+      const oldProfileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) + '&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active', { headers: adminHeaders });
       if (!oldProfileResponse.ok) return res.status(502).json({ error: 'Não foi possível consultar o perfil atual.' });
       const oldRows = await oldProfileResponse.json().catch(() => []);
       const old = Array.isArray(oldRows) && oldRows[0] ? oldRows[0] : {};

@@ -254,6 +254,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
       '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
       (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
+      instagramLinkHtml(broker.instagram_handle, broker.instagram_url, 'display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:inherit;text-decoration:none;font-size:14px;font-weight:700') +
       (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : documentUrl) + '" target="_blank" rel="noopener noreferrer">CRECI: por que isso protege sua reserva ↗</a>' : '') +
       '</div></div></section>'
     : '';
@@ -694,6 +695,18 @@ async function handleTrackEvent(req, res) {
 /* Página pública explicativa do CRECI: em vez de jogar o visitante direto
  * no PDF, explica o que é o registro, por que ele importa numa locação/
  * transação e mostra o documento do corretor anexado. */
+
+const IG_LOGO = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="0.6" fill="currentColor"/></svg>';
+function instagramLinkHtml(handle, url, style) {
+  const clean = String(handle || '').trim().replace(/^@+/, '').replace(/[^A-Za-z0-9._]/g, '');
+  let href = '';
+  try { const parsed = new URL(String(url || '').trim()); if (['http:', 'https:'].includes(parsed.protocol)) href = parsed.href; } catch {}
+  if (!href && clean) href = 'https://instagram.com/' + clean;
+  if (!clean && !href) return '';
+  const label = clean ? '@' + clean : 'Instagram';
+  return '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer" style="' + style + '">' + IG_LOGO + '<span>' + escapeHtml(label) + '</span></a>';
+}
+
 async function getBrokerProfile(brokerId) {
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
@@ -701,10 +714,19 @@ async function getBrokerProfile(brokerId) {
   try {
     const response = await fetch(
       base + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(brokerId) +
-      '&is_active=eq.true&select=display_name,whatsapp,creci,photo_url,creci_document_url&limit=1',
+      '&is_active=eq.true&select=display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url&limit=1',
       { headers: { apikey: key, Authorization: 'Bearer ' + key } }
     );
-    if (!response.ok) return null;
+    if (!response.ok) {
+      const retry = await fetch(
+        base + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(brokerId) +
+        '&is_active=eq.true&select=display_name,whatsapp,creci,photo_url,creci_document_url&limit=1',
+        { headers: { apikey: key, Authorization: 'Bearer ' + key } }
+      );
+      if (!retry.ok) return null;
+      const retryRows = await retry.json().catch(() => []);
+      return Array.isArray(retryRows) ? retryRows[0] || null : null;
+    }
     const rows = await response.json().catch(() => []);
     return Array.isArray(rows) ? rows[0] || null : null;
   } catch { return null; }
@@ -766,7 +788,7 @@ footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 
 <section class="card broker">
 ${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
-<div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}${documentUrl ? '<br><a href="#documento" style="display:inline-flex;align-items:center;gap:4px;margin-top:10px;background:#ffffff;color:#17345b;text-decoration:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid #bcd2ea">Ver documento <span style="font-size:14px;line-height:1">&#8964;</span></a>' : ''}</div>
+<div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}${documentUrl ? '<br><a href="#documento" style="display:inline-flex;align-items:center;gap:4px;margin-top:10px;background:#ffffff;color:#17345b;text-decoration:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid #bcd2ea">Ver documento <span style="font-size:14px;line-height:1">&#8964;</span></a>' : ''}${instagramLinkHtml(profile?.instagram_handle, profile?.instagram_url, 'display:inline-flex;align-items:center;gap:6px;margin-top:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:700') ? '<br>' + instagramLinkHtml(profile?.instagram_handle, profile?.instagram_url, 'display:inline-flex;align-items:center;gap:6px;margin-top:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:700') : ''}</div>
 
 </section>
 
@@ -826,8 +848,11 @@ export default async function handler(req, res) {
 
   let listing = null;
   try {
-    const [found, extraFotos] = await Promise.all([getListing(id, brokerId), getFotos(id)]);
+    const [found, extraFotos, brokerProfile] = await Promise.all([getListing(id, brokerId), getFotos(id), brokerId ? getBrokerProfile(brokerId) : Promise.resolve(null)]);
     listing = mergeFotos(found, extraFotos);
+    if (listing && brokerProfile && (brokerProfile.instagram_handle || brokerProfile.instagram_url)) {
+      listing.corretor = { ...(listing.corretor || {}), instagram_handle: brokerProfile.instagram_handle || '', instagram_url: brokerProfile.instagram_url || '' };
+    }
   }
   catch (error) { console.error('[BancoImob OG] listing lookup failed:', error?.message || error); }
 

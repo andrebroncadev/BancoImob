@@ -1564,6 +1564,8 @@ function brokerProfilePage(){
  '<label>Nome público<input name="display_name" maxlength="100" value="'+safe(p.display_name||meta.full_name||meta.name||'')+'" placeholder="Nome que aparecerá no anúncio" required></label>'+
  '<label>WhatsApp para reservas<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'" placeholder="(12) 98888-8888" required><small class="field-help">Número que receberá os contatos no botão flutuante “Quero reservar”.</small></label>'+
  '<label>CRECI<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'" placeholder="Ex.: 327982-F"></label>'+
+ '<label>Instagram (@ do corretor)<input name="instagram_handle" maxlength="60" value="'+safe(p.instagram_handle||'')+'" placeholder="Ex.: andrebronca.imoveis"><small class="field-help">Aparece no anúncio e na página do CRECI com a logo do Instagram e o seu @.</small></label>'+
+ '<label>Link do Instagram<input name="instagram_url" type="url" maxlength="300" value="'+safe(p.instagram_url||'')+'" placeholder="https://instagram.com/seuusuario"><small class="field-help">Se deixar em branco, o link é montado pelo @ acima.</small></label>'+
  '<input id="broker-profile-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden-file" tabindex="-1" aria-hidden="true">'+
  '<div class="broker-doc-field"><span class="broker-doc-label">Documento profissional CRECI</span><div class="broker-doc-row"><button type="button" class="btn secondary" id="broker-doc-btn">'+(docUrl?'Substituir documento':'Enviar documento (PDF)')+'</button><span class="broker-doc-name" id="broker-doc-name">'+(pendingDoc?safe(pendingDoc.name):docUrl?'Documento cadastrado ✓':'Nenhum documento enviado ainda')+'</span></div><input id="broker-creci-document" name="creci_document" type="file" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp" class="visually-hidden-file" tabindex="-1" aria-hidden="true"><small class="field-help">PDF, JPG, PNG ou WebP, até 5 MB. O documento será consultável pelo visitante do anúncio.</small>'+docPreview+'</div>'+docStatus+
  (docUrl?'<label class="broker-remove-document"><input type="checkbox" name="remove_creci_document"> Remover documento cadastrado</label>':'')+
@@ -1590,7 +1592,8 @@ async function syncAndreProfile(){
 async function openBrokerProfile(){
   state.page='perfil';state.brokerProfileLoading=true;page();
   try{
-   const {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').eq('user_id',state.user.id).maybeSingle();
+   let {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active').eq('user_id',state.user.id).maybeSingle();
+   if(error&&/instagram/i.test(error.message||'')){const retry=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').eq('user_id',state.user.id).maybeSingle();data=retry.data;error=retry.error}
    if(error)throw error;
    const defaults=brokerProfileDefaults();
    state.brokerProfile={...defaults,...(data||{})};
@@ -2097,6 +2100,11 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
  const display_name=String(f.get('display_name')||'').trim().slice(0,100);
  const whatsapp=String(f.get('whatsapp')||'').replace(/[^0-9]/g,'').slice(0,15);
  const creci=String(f.get('creci')||'').trim().slice(0,30);
+ let instagram_handle=String(f.get('instagram_handle')||'').trim().replace(/^@+/,'').replace(/[^A-Za-z0-9._]/g,'').slice(0,60);
+ let instagram_url=String(f.get('instagram_url')||'').trim().slice(0,300);
+ if(instagram_url&&!/^https?:\/\//i.test(instagram_url))instagram_url='https://'+instagram_url;
+ if(!instagram_handle&&instagram_url){const m=instagram_url.match(/instagram\.com\/([A-Za-z0-9._]+)/i);if(m)instagram_handle=m[1]}
+ if(!instagram_url&&instagram_handle)instagram_url='https://instagram.com/'+instagram_handle;
  const photo=state._brokerPhotoCropped||(f.get('photo')?.size?f.get('photo'):null);
  const documentFile=state._brokerDocFile||f.get('creci_document'),removeDocument=f.get('remove_creci_document')==='on';
  if(!display_name){say('Informe o nome que aparecerá nos anúncios.',true);return}
@@ -2122,8 +2130,9 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
    if(upload.error)throw new Error('O documento não subiu: '+(upload.error.message||'erro no armazenamento'));
    creci_document_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
-  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,creci_document_url,updated_at:new Date().toISOString()};
-  const saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();
+  const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle:instagram_handle||null,instagram_url:instagram_url||null,updated_at:new Date().toISOString()};
+  let saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active').single();
+  if(saved.error&&/instagram/i.test(saved.error.message||'')){const {instagram_handle:_ih,instagram_url:_iu,...basicRow}=row;saved=await db.from('mare_broker_profiles').upsert(basicRow,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();if(!saved.error)say('Perfil salvo, mas o Instagram ainda precisa da migration no Supabase para ficar guardado.',true)}
   if(saved.error)throw saved.error;
   state.brokerProfile=saved.data;state._brokerPhotoCropped=null;state._brokerDocFile=null;
   if(state._brokerDocPreviewURL){URL.revokeObjectURL(state._brokerDocPreviewURL);state._brokerDocPreviewURL=null}
