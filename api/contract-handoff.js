@@ -386,6 +386,21 @@ export default async function handler(req, res) {
       return respond(res, 200, { token, expiresAt });
     }
 
+    /* Nomes dos proprietários para os cartões do Contract Generator.
+     * Só nomes (nada de CPF, endereço ou banco): os dados completos
+     * continuam só com token temporário do handoff. */
+    if (req.method === 'GET' && action === 'owner-names') {
+      stage = 'loading BancoImob owner names';
+      const [profiles, homes] = await Promise.all([
+        dbRequest(cfg, 'mare_owner_profiles?select=owner_name&order=owner_name.asc'),
+        dbRequest(cfg, 'mare_imoveis?select=proprietario&proprietario=not.is.null')
+      ]);
+      const names = [...new Set([...(profiles || []), ...(homes || [])]
+        .map(r => String(r.owner_name || r.proprietario || '').trim()).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      return respond(res, 200, { owners: names.map(ownerName => ({ ownerName })) });
+    }
+
     const token = String(req.query?.token || req.body?.token || '');
     const handoff = await getHandoff(cfg, token);
     if (!handoff) return respond(res, 401, { error: 'Este encaminhamento expirou. Volte ao BancoImob e abra o contrato novamente.' });
