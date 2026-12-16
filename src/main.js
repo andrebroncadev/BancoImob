@@ -1600,6 +1600,9 @@ async function openBrokerProfile(){
    const synced=await syncAndreProfile();
    if(synced)state.brokerProfile={...state.brokerProfile,...synced};
    for(const key of ['display_name','whatsapp','creci','photo_url','creci_document_url'])if(!state.brokerProfile[key])state.brokerProfile[key]=defaults[key];
+   const metaIg=state.user?.user_metadata||{};
+   if(!state.brokerProfile.instagram_handle&&metaIg.instagram_handle)state.brokerProfile.instagram_handle=metaIg.instagram_handle;
+   if(!state.brokerProfile.instagram_url&&metaIg.instagram_url)state.brokerProfile.instagram_url=metaIg.instagram_url;
    refreshProfileNavAvatar();
   }catch(error){
    say(/mare_broker_profiles|schema cache|does not exist/i.test(error.message||'')?'O perfil individual ainda precisa da migration no Supabase.':'Não foi possível carregar seu perfil: '+error.message,true);
@@ -2132,9 +2135,11 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
   }
   const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle:instagram_handle||null,instagram_url:instagram_url||null,updated_at:new Date().toISOString()};
   let saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active').single();
-  if(saved.error&&/instagram/i.test(saved.error.message||'')){const {instagram_handle:_ih,instagram_url:_iu,...basicRow}=row;saved=await db.from('mare_broker_profiles').upsert(basicRow,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();if(!saved.error)say('Perfil salvo, mas o Instagram ainda precisa da migration no Supabase para ficar guardado.',true)}
+  if(saved.error&&/instagram/i.test(saved.error.message||'')){const {instagram_handle:_ih,instagram_url:_iu,...basicRow}=row;saved=await db.from('mare_broker_profiles').upsert(basicRow,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();if(!saved.error){saved.data={...saved.data,instagram_handle,instagram_url}}}
   if(saved.error)throw saved.error;
-  state.brokerProfile=saved.data;state._brokerPhotoCropped=null;state._brokerDocFile=null;
+  state.brokerProfile={...saved.data,instagram_handle:saved.data?.instagram_handle||instagram_handle||null,instagram_url:saved.data?.instagram_url||instagram_url||null};
+  try{await db.auth.updateUser({data:{instagram_handle:instagram_handle||null,instagram_url:instagram_url||null}})}catch{}
+  state._brokerPhotoCropped=null;state._brokerDocFile=null;
   if(state._brokerDocPreviewURL){URL.revokeObjectURL(state._brokerDocPreviewURL);state._brokerDocPreviewURL=null}
   if(documentFile?.size&&!saved.data?.creci_document_url)throw new Error('O documento subiu, mas não ficou salvo no perfil. Tente salvar de novo.');
   const synced=await syncAndreProfile();

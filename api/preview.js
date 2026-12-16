@@ -452,6 +452,13 @@ html{scroll-behavior:smooth}
 .tags .tag-btn{border-color:#3a3325;background:#1c2430;color:#cbbd93}
 .photo-count .pc-bar{background:#263242}
 }
+a,button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+a{transition:opacity .15s ease}
+a:hover{opacity:.82;text-decoration:underline;text-underline-offset:3px}
+button{transition:transform .12s ease,opacity .15s ease,box-shadow .15s ease}
+button:hover{opacity:.92}
+button:active,a:active{transform:scale(.98)}
+a:focus-visible,button:focus-visible{outline:2px solid #2f6fb2;outline-offset:2px;border-radius:8px}
 </style>
 </head>
 <body>
@@ -728,7 +735,19 @@ async function getBrokerProfile(brokerId) {
       return Array.isArray(retryRows) ? retryRows[0] || null : null;
     }
     const rows = await response.json().catch(() => []);
-    return Array.isArray(rows) ? rows[0] || null : null;
+    const profile = Array.isArray(rows) ? rows[0] || null : null;
+    if (profile && !profile.instagram_handle && !profile.instagram_url) {
+      try {
+        const userResponse = await fetch(base + '/auth/v1/admin/users/' + encodeURIComponent(brokerId), { headers: { apikey: key, Authorization: 'Bearer ' + key } });
+        if (userResponse.ok) {
+          const authUser = await userResponse.json().catch(() => ({}));
+          const meta = authUser?.user_metadata || {};
+          if (meta.instagram_handle) profile.instagram_handle = meta.instagram_handle;
+          if (meta.instagram_url) profile.instagram_url = meta.instagram_url;
+        }
+      } catch {}
+    }
+    return profile;
   } catch { return null; }
 }
 
