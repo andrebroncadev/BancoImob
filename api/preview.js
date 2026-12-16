@@ -693,7 +693,7 @@ async function handleTrackEvent(req, res) {
 
 /* Página pública explicativa do CRECI: em vez de jogar o visitante direto
  * no PDF, explica o que é o registro, por que ele importa numa locação/
- * transação e mostra o documento do corretor incorporado. */
+ * transação e mostra o documento do corretor anexado. */
 async function getBrokerProfile(brokerId) {
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
@@ -762,7 +762,7 @@ footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 <main>
 <p class="kicker">Segurança na reserva</p>
 <h1>O que é o CRECI — e por que ele protege você</h1>
-<p class="lead">Antes de reservar um imóvel ou fechar qualquer transação, você tem o direito de saber <b>com quem está negociando</b>. O CRECI é a forma oficial de comprovar isso.</p>
+<p class="lead">Você sabe com quem está negociando. O CRECI comprova isso.</p>
 
 <section class="card broker">
 ${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
@@ -772,28 +772,26 @@ ${documentUrl ? '<a class="chevron" href="#documento" aria-label="Ver o document
 
 <section class="card">
 <h2>O que é o CRECI?</h2>
-<p>CRECI é o <b>Conselho Regional de Corretores de Imóveis</b>, o órgão que registra, habilita e fiscaliza os corretores no Brasil. Por lei (Lei nº 6.530/1978), <b>ninguém pode intermediar compra, venda ou locação de imóveis sem esse registro</b> — é uma profissão regulamentada, como a de advogado ou médico.</p>
-<p>Para ter o registro, o profissional precisa de formação específica (curso técnico ou superior em transações imobiliárias), comprovar idoneidade e seguir um <b>código de ética</b> fiscalizado pelo conselho.</p>
+<p>É o <b>Conselho Regional de Corretores de Imóveis</b>. Ele registra e fiscaliza os corretores. Por lei, só corretor registrado pode intermediar locação, compra e venda de imóveis.</p>
+<p>Para ter o registro, o corretor precisa de formação na área e seguir o código de ética da profissão.</p>
 </section>
 
 <section class="card">
-<h2>Como isso protege a sua locação ou transação?</h2>
+<h2>Por que isso protege você?</h2>
 <ul>
-<li><b>Identidade verificável:</b> o número do CRECI identifica o corretor de forma única e pode ser consultado publicamente no site do conselho do estado. Golpista não tem registro para mostrar.</li>
-<li><b>Responsabilidade profissional:</b> o corretor registrado responde pelos atos da intermediação — informações do imóvel, condições combinadas, valores e prazos. Se algo sair errado, existe um órgão para fiscalizar, advertir e até suspender o registro.</li>
-<li><b>Contrato e sinal com respaldo:</b> a reserva, o sinal e o contrato passam por um profissional habilitado, com dados reais e endereço profissional — não por um perfil anônimo de rede social.</li>
-<li><b>Canal de reclamação:</b> além do atendimento direto, você pode registrar reclamação no CRECI do estado, que apura a conduta do profissional.</li>
-<li><b>Transparência antes do pagamento:</b> documento, número de registro e foto estão aqui, abertos, antes de você transferir qualquer valor. Quem trabalha certo não esconde a própria identidade.</li>
+<li><b>Identidade conferível:</b> o número do CRECI pode ser consultado no site do conselho.</li>
+<li><b>Responsabilidade:</b> o corretor responde pelo que combina — imóvel, valores, prazos e contrato.</li>
+<li><b>Reclamação:</b> se algo der errado, você pode reclamar no CRECI, que fiscaliza e pode punir o profissional.</li>
+<li><b>Transparência:</b> foto, nome, número e documento estão aqui, antes de qualquer pagamento.</li>
 </ul>
-<p class="small">O registro não substitui a sua atenção — confira sempre o contrato, os dados de pagamento e as condições da reserva. Mas negociar com corretor registrado é a diferença entre tratar com um profissional fiscalizado e tratar com um desconhecido sem nenhum respaldo.</p>
 </section>
 
 <section class="card">
 <h2>Como conferir</h2>
 <ul>
-<li>Veja o documento profissional incorporado abaixo.</li>
-<li>Confira se o nome e o número do CRECI batem com quem está te atendendo no WhatsApp.</li>
-<li>Se quiser, consulte o registro no site oficial do CRECI do estado (em São Paulo, o CRECI-SP) usando o número acima.</li>
+<li>Veja o documento anexado abaixo.</li>
+<li>Confira se nome e número batem com quem te atende no WhatsApp.</li>
+<li>Consulte o número no site do CRECI-SP.</li>
 </ul>
 </section>
 
