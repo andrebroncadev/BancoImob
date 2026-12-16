@@ -766,8 +766,8 @@ footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 
 <section class="card broker">
 ${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
-<div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}</div>
-${documentUrl ? '<a class="chevron" href="#documento" aria-label="Ver o documento mais abaixo"><span>Ver documento CRECI</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a>' : ''}
+<div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}${documentUrl ? '<br><a href="#documento" style="display:inline-flex;align-items:center;gap:4px;margin-top:10px;background:#ffffff;color:#17345b;text-decoration:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid #bcd2ea">Ver documento <span style="font-size:14px;line-height:1">&#8964;</span></a>' : ''}</div>
+
 </section>
 
 <section class="card">
