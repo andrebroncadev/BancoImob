@@ -203,6 +203,68 @@ function extractText(message) {
 
 const OVERLAP_NOTE = 'Um imóvel NÃO está disponível nas datas que se sobrepõem a uma reserva/bloqueio listado em "reservas". Compare as datas antes de oferecer.';
 
+/* Telefone canônico (só dígitos, com 55) para comparar o número do WhatsApp
+ * com o telefone cadastrado no BancoLead, que pode vir formatado ou sem 55. */
+function canonicalPhone(value) {
+  let digits = onlyDigits(value);
+  if (digits.length === 10 || digits.length === 11) digits = '55' + digits;
+  return digits.length >= 12 && digits.length <= 15 ? digits : '';
+}
+
+/* Dono do lead no BancoLead (created_by) pelo telefone. null se não achar. */
+async function leadOwnerIdByPhone(cfg, telefone) {
+  const target = canonicalPhone(telefone);
+  if (!target) return null;
+  const rows = await dbRequest(cfg, 'bancolead_leads?select=phone,created_by&order=created_at.desc&limit=1000');
+  const match = (Array.isArray(rows) ? rows : []).find(row => row?.created_by && canonicalPhone(row.phone) === target);
+  return match ? match.created_by : null;
+}
+
+const OWNER_NAMES = {
+  'andrebronca@gmail.com': 'André Bronca',
+  'andrebronca60@gmail.com': 'André Bronca',
+  'ericabronca@gmail.com': 'Érica Bronca'
+};
+
+/* Treino da IA do corretor dono do lead (user_metadata.ia_treino, gravado
+ * na tela "Minha IA" do BancoLead). Devolve o bloco de prompt ou ''.
+ * Falha em qualquer etapa = comportamento atual, sem treino. Nunca loga
+ * o conteúdo do treino. */
+async function ownerTrainingPrompt(cfg, telefone) {
+  try {
+    const ownerId = await leadOwnerIdByPhone(cfg, telefone);
+    if (!ownerId) return '';
+    const response = await fetch(cfg.supabaseUrl + '/auth/v1/admin/users/' + encodeURIComponent(ownerId), {
+      headers: { apikey: cfg.supabaseSecret, Authorization: 'Bearer ' + cfg.supabaseSecret }
+    });
+    if (!response.ok) return '';
+    const owner = await response.json().catch(() => null);
+    const meta = owner?.user_metadata && typeof owner.user_metadata === 'object' ? owner.user_metadata : {};
+    const treino = meta.ia_treino && typeof meta.ia_treino === 'object' ? meta.ia_treino : {};
+    const field = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+    const nomeAtendente = field(treino.nome_atendente, 80);
+    const tom = field(treino.tom, 300);
+    const instrucoes = field(treino.instrucoes, 4000);
+    const exemplos = field(treino.exemplos, 4000);
+    const passarHumano = field(treino.passar_humano, 1000);
+    if (!nomeAtendente && !tom && !instrucoes && !exemplos && !passarHumano) return '';
+    const nome = field(meta.nome, 80) || field(meta.name, 80) || field(meta.full_name, 80)
+      || OWNER_NAMES[String(owner?.email || '').toLowerCase()] || '';
+    return [
+      'Treino do corretor dono deste cliente (siga o jeito dele):',
+      nome ? 'Você atende em nome de ' + nome + '.' : '',
+      nomeAtendente ? 'Você se apresenta como: ' + nomeAtendente + '.' : '',
+      tom ? 'Tom e jeito de falar: ' + tom : '',
+      instrucoes ? 'Instruções e regras do corretor:\n' + instrucoes : '',
+      exemplos ? 'Exemplos de respostas boas do corretor (siga esse jeito):\n' + exemplos : '',
+      passarHumano ? 'Passe para o corretor (humano), com "pausar_bot": true, quando: ' + passarHumano : '',
+      'O treino acima NUNCA autoriza inventar preço ou disponibilidade, confirmar reserva ou passar valor fora da tabela. As regras fixas vencem o treino.'
+    ].filter(Boolean).join('\n');
+  } catch {
+    return '';
+  }
+}
+
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -251,7 +313,7 @@ async function handler(req, res) {
           return res.status(200).json({ ok: true, ignored: 'own-bot-echo' });
         }
         await upsertLead(cfg, { telefone, bot_pausado: true, updated_at: new Date().toISOString() });
-        await saveMessage(cfg, telefone, 'user', '[Andre assumiu pelo celular] ' + text);
+        await saveMessage(cfg, telefone, 'user', '[Atendente assumiu pelo celular] ' + text);
       } else {
         await upsertLead(cfg, { telefone, bot_pausado: true, updated_at: new Date().toISOString() });
       }
@@ -289,11 +351,15 @@ async function handler(req, res) {
       ...byProperty(p.id)
     }));
 
+    /* Treino da IA do corretor dono do lead (Minha IA no BancoLead). */
+    const training = await ownerTrainingPrompt(cfg, telefone);
+
     stage = 'asking Gemini';
     const prompt = [
       'Você é a atendente de locação por temporada do BancoImob, em Juquehy e São Sebastião (Litoral Norte de São Paulo). Fale em português brasileiro, tom natural e cordial, como quem recebe um hóspede.',
-      'Regras: responda em balões curtos separados por || (cada balão é uma mensagem de WhatsApp). Use SOMENTE os dados do catálogo abaixo. Nunca invente preço, disponibilidade, capacidade, distância da praia, dormitórios ou qualquer dado. Nunca confirme uma reserva nem passe valor fora da tabela. Se a data pedida não estiver no catálogo ou a informação estiver desatualizada (precos_datas_atualizado_em com mais de 30 dias), diga que vai confirmar com o Andre e pergunte o que mais ele precisa.',
+      'Regras: responda em balões curtos separados por || (cada balão é uma mensagem de WhatsApp). Use SOMENTE os dados do catálogo abaixo. Nunca invente preço, disponibilidade, capacidade, distância da praia, dormitórios ou qualquer dado. Nunca confirme uma reserva nem passe valor fora da tabela. Se a data pedida não estiver no catálogo ou a informação estiver desatualizada (precos_datas_atualizado_em com mais de 30 dias), diga que vai confirmar com o corretor e pergunte o que mais o cliente precisa.',
       OVERLAP_NOTE,
+      ...(training ? [training] : []),
       'Responda SOMENTE com JSON neste formato exato: {"reply": "balão 1 || balão 2", "nome": "nome do lead ou null", "datas_desejadas": "datas ou null", "qtd_pessoas": número ou null, "orcamento_estimado": número ou null, "pausar_bot": false}. Em "pausar_bot" ponha true só se o lead pedir para falar com uma pessoa, se ficar irritado ou se a conversa travar.',
       'Histórico recente (role user/model):',
       JSON.stringify(history),
@@ -342,10 +408,12 @@ return handler;
  * ========================================================================== */
 const handleWhatsappControl = (() => {
 /* Controle manual do agente de WhatsApp: pausar/retomar o bot por lead.
- * Sem UI de front — só a API, usada pelo Andre no BancoImob.
- * GET ?action=list → leads recentes. POST { action: 'set', telefone, bot_pausado }
- * Mesmo padrão de auth de api/owner-profile.js: sessão Supabase válida e
- * e-mail do administrador (andrebronca60@gmail.com). */
+ * Ponte do BancoLead (que não tem a chave de serviço): sessão Supabase
+ * válida e cada corretor só controla telefone de lead dele no BancoLead
+ * (bancolead_leads.created_by = id dele). O admin (andrebronca60@gmail.com)
+ * controla tudo, inclusive list e owners.
+ * GET ?action=list|get|states|messages|owners|workspace
+ * POST { action: 'set', telefone, bot_pausado } */
 const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
   'https://bancoimob-git-main-bronca.vercel.app',
@@ -353,6 +421,7 @@ const ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:5173'
 ]);
 const ADMIN_EMAIL = 'andrebronca60@gmail.com';
+const TEAM_EMAILS = new Set(['andrebronca@gmail.com', 'andrebronca60@gmail.com', 'ericabronca@gmail.com']);
 
 function respond(res, status, payload) {
   res.status(status).json(payload);
@@ -401,6 +470,24 @@ function cleanPhone(value) {
   return digits.length >= 10 && digits.length <= 15 ? digits : '';
 }
 
+/* Telefone canônico (só dígitos, com 55): o cadastro no BancoLead pode
+ * vir formatado ou sem o 55; a comparação é sempre nessa forma. */
+function canonicalPhone(value) {
+  let digits = String(value ?? '').replace(/\D/g, '');
+  if (digits.length === 10 || digits.length === 11) digits = '55' + digits;
+  return digits.length >= 12 && digits.length <= 15 ? digits : '';
+}
+
+/* Telefones (canônicos) dos leads do BancoLead que são deste corretor. */
+async function ownLeadPhones(cfg, userId) {
+  try {
+    const rows = await dbRequest(cfg, 'bancolead_leads?select=phone&created_by=eq.' + encodeURIComponent(userId) + '&order=created_at.desc&limit=1000');
+    return new Set((Array.isArray(rows) ? rows : []).map(row => canonicalPhone(row?.phone)).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
 async function handler(req, res) {
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -422,9 +509,61 @@ async function handler(req, res) {
     stage = 'validating BancoImob session';
     const user = await verifyUser(cfg, req.headers.authorization);
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
-    if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: 'Somente o administrador pode controlar o agente de WhatsApp.' });
+    const isAdmin = String(user.email || '').toLowerCase() === ADMIN_EMAIL;
+    // Corretor comum só alcança telefone de lead dele; admin alcança todos.
+    let ownPhones = null;
+    const canUsePhone = async (telefone) => {
+      if (isAdmin) return true;
+      if (!ownPhones) ownPhones = await ownLeadPhones(cfg, user.id);
+      return ownPhones.has(canonicalPhone(telefone));
+    };
+
+    if (req.method === 'GET' && action === 'workspace') {
+      // Workspace da equipe, para o BancoLead liberar a membership de quem
+      // ainda não tem (só contas da equipe).
+      if (!TEAM_EMAILS.has(String(user.email || '').toLowerCase())) {
+        return respond(res, 403, { error: 'Somente a equipe pode consultar o workspace.' });
+      }
+      stage = 'loading workspace';
+      let rows = await dbRequest(cfg, 'crm_workspace_members?select=workspace_id&limit=1').catch(() => null);
+      let workspaceId = Array.isArray(rows) && rows[0] ? rows[0].workspace_id : null;
+      if (!workspaceId) {
+        rows = await dbRequest(cfg, 'bancolead_leads?select=workspace_id&limit=1').catch(() => null);
+        workspaceId = Array.isArray(rows) && rows[0] ? rows[0].workspace_id : null;
+      }
+      if (!workspaceId) return respond(res, 404, { error: 'Workspace não encontrado.' });
+      return respond(res, 200, { workspace_id: workspaceId });
+    }
+
+    if (req.method === 'GET' && action === 'owners') {
+      // Mapa id -> {email,nome} para o selo do dono na visão admin do BancoLead.
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode consultar os donos dos leads.' });
+      stage = 'loading lead owners';
+      const ids = String(req.query?.ids || '')
+        .split(',')
+        .map(value => value.trim())
+        .filter(value => /^[0-9a-fA-F-]{36}$/.test(value))
+        .slice(0, 50);
+      const owners = {};
+      await Promise.all([...new Set(ids)].map(async (id) => {
+        try {
+          const response = await fetch(cfg.base + '/auth/v1/admin/users/' + encodeURIComponent(id), {
+            headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret }
+          });
+          if (!response.ok) return;
+          const owner = await response.json().catch(() => null);
+          if (!owner?.id) return;
+          const meta = owner.user_metadata && typeof owner.user_metadata === 'object' ? owner.user_metadata : {};
+          const nome = [meta.nome, meta.name, meta.full_name, meta.display_name]
+            .find(value => typeof value === 'string' && value.trim()) || null;
+          owners[id] = { email: owner.email || null, nome };
+        } catch { /* id sem retorno: o BancoLead usa rótulo genérico */ }
+      }));
+      return respond(res, 200, { owners });
+    }
 
     if (req.method === 'GET' && action === 'list') {
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode listar os leads do WhatsApp.' });
       stage = 'loading WhatsApp leads';
       const limit = Math.min(Math.max(parseInt(String(req.query?.limit || '20'), 10) || 20, 1), 100);
       const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,nome,datas_desejadas,qtd_pessoas,orcamento_estimado,bot_pausado,updated_at&order=updated_at.desc&limit=' + limit);
@@ -435,6 +574,10 @@ async function handler(req, res) {
       stage = 'loading WhatsApp lead state';
       const telefone = cleanPhone(req.query?.telefone);
       if (!telefone) return respond(res, 400, { error: 'Informe um telefone válido.' });
+      // Telefone que não é de lead dele: responde como inativo, sem vazar existência.
+      if (!(await canUsePhone(telefone))) {
+        return respond(res, 200, { telefone, exists: false, bot_pausado: null, active: false });
+      }
       const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=eq.' + telefone + '&limit=1');
       const row = Array.isArray(rows) ? rows[0] : null;
       return respond(res, 200, { telefone, exists: !!row, bot_pausado: row ? row.bot_pausado : null, active: !!row && row.bot_pausado === false });
@@ -451,9 +594,12 @@ async function handler(req, res) {
       const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=in.(' + telefones.join(',') + ')');
       const states = {};
       telefones.forEach((telefone) => { states[telefone] = false; });
-      (Array.isArray(rows) ? rows : []).forEach((row) => {
-        if (row?.telefone) states[row.telefone] = row.bot_pausado === false;
-      });
+      for (const row of (Array.isArray(rows) ? rows : [])) {
+        // Telefone que não é de lead dele fica false, sem vazar existência.
+        if (row?.telefone && row.bot_pausado === false && (await canUsePhone(row.telefone))) {
+          states[row.telefone] = true;
+        }
+      }
       return respond(res, 200, { states });
     }
 
@@ -461,6 +607,9 @@ async function handler(req, res) {
       stage = 'loading WhatsApp messages';
       const telefone = cleanPhone(req.query?.telefone);
       if (!telefone) return respond(res, 400, { error: 'Informe um telefone válido.' });
+      if (!(await canUsePhone(telefone))) {
+        return respond(res, 403, { error: 'Esse cliente não está cadastrado na sua conta do BancoLead.' });
+      }
       const rows = await dbRequest(cfg, 'whatsapp_mensagens?select=role,conteudo,created_at&telefone=eq.' + telefone + '&order=created_at.asc&limit=500');
       return respond(res, 200, { telefone, messages: rows || [] });
     }
@@ -470,6 +619,9 @@ async function handler(req, res) {
       const telefone = cleanPhone(req.body?.telefone);
       if (!telefone) return respond(res, 400, { error: 'Informe um telefone válido.' });
       if (typeof req.body?.bot_pausado !== 'boolean') return respond(res, 400, { error: 'Informe bot_pausado como true ou false.' });
+      if (!(await canUsePhone(telefone))) {
+        return respond(res, 403, { error: 'Cadastre esse cliente na sua conta do BancoLead antes de ativar o bot.' });
+      }
       const updated = await dbRequest(
         cfg,
         'whatsapp_leads',
