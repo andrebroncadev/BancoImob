@@ -553,7 +553,16 @@ const AMBIENTES = new Set(['sala', 'cozinha', 'quarto', 'suite', 'banheiro', 'pi
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
-const BOT_UA = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|facebot|whatsapp|telegrambot|discordbot|slackbot|twitterbot|linkedinbot|pinterest|googlebot|google-inspectiontool|adsbot|mediapartners|applebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|headlesschrome|phantomjs|lighthouse|pagespeed|preview|curl\/|wget|python-requests|axios|node-fetch/i;
+/* Atenção: "whatsapp" solto NÃO entra aqui. Quem abre o link dentro do
+ * WhatsApp navega com um UA de navegador comum (Mozilla/5.0 ... WhatsApp/x)
+ * e é gente de verdade; só a prévia do link chega como "WhatsApp/x" seco,
+ * sem Mozilla. Filtrar "whatsapp" em qualquer posição descartava justamente
+ * o cliente que tocou no link da conversa. Idem "pinterest"/"preview" soltos:
+ * o robô do Pinterest já traz "bot" no UA, e "preview" genérico pega navegador. */
+const BOT_UA = /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|facebot|telegrambot|discordbot|slackbot|twitterbot|linkedinbot|googlebot|google-inspectiontool|adsbot|mediapartners|applebot|duckduckbot|baiduspider|yandex|semrush|ahrefs|mj12bot|dotbot|petalbot|bytespider|gptbot|claudebot|ccbot|headlesschrome|phantomjs|lighthouse|pagespeed|curl\/|wget|python-requests|axios|node-fetch/i;
+function isBotUa(ua) {
+  return BOT_UA.test(ua) || /^whatsapp\//i.test(String(ua || '').trim());
+}
 
 function text(value, max) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
@@ -622,7 +631,7 @@ async function handleTrackEvent(req, res) {
   if (req.method !== 'POST') return res.status(204).end();
   try {
     const ua = String(req.headers['user-agent'] || '');
-    if (!ua || BOT_UA.test(ua)) return res.status(204).end();
+    if (!ua || isBotUa(ua)) return res.status(204).end();
     const length = Number(req.headers['content-length'] || 0);
     if (length > 32768) return res.status(204).end();
 
@@ -633,6 +642,11 @@ async function handleTrackEvent(req, res) {
     const list = Array.isArray(body?.events) ? body.events.slice(0, 20) : [];
     const pairs = list.map(raw => ({ raw, row: cleanEvent(raw) })).filter(pair => pair.row);
     const rows = pairs.map(pair => pair.row);
+    /* Abriu dentro do WhatsApp e o link não dizia a origem: marca whatsapp
+     * (link de corretor continua valendo mais, via origemOf/lookup abaixo). */
+    if (/whatsapp/i.test(ua)) {
+      rows.forEach(row => { if (row.origem === 'direto' || row.origem === 'outros') row.origem = 'whatsapp'; });
+    }
     if (!rows.length) return res.status(204).end();
 
     const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
