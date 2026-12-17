@@ -700,9 +700,24 @@ return handler;
  * session, payload:{ from:'5512...@c.us', fromMe, body, notifyName } }.
  * Grupo (@g.us), status e fromMe seguem as mesmas regras do agente:
  * fromMe manual pausa o bot (trava humana), eco do bot é ignorado. */
-function wahaToEvolution(body) {
+async function wahaToEvolution(body) {
   const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
-  const from = String(payload.from || '');
+  let from = String(payload.from || '');
+  // WhatsApp novo manda o remetente como @lid (id interno), sem o telefone.
+  // O WAHA sabe traduzir: GET /api/{sessao}/lids/{lid} -> { pn: '5512...@c.us' }.
+  if (from.endsWith('@lid')) {
+    try {
+      const wahaUrl = String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+      const session = process.env.WAHA_SESSION || String(body.session || 'default');
+      if (wahaUrl) {
+        const r = await fetch(wahaUrl + '/api/' + encodeURIComponent(session) + '/lids/' + encodeURIComponent(from), {
+          headers: process.env.WAHA_API_KEY ? { 'X-Api-Key': process.env.WAHA_API_KEY } : {}
+        });
+        const data = r.ok ? await r.json().catch(() => null) : null;
+        if (data?.pn) from = String(data.pn);
+      }
+    } catch { /* sem tradução, a mensagem é ignorada adiante como antes */ }
+  }
   const remoteJid = from.endsWith('@c.us') ? from.replace('@c.us', '@s.whatsapp.net') : from;
   return {
     event: 'messages.upsert',
@@ -721,7 +736,7 @@ export default async function handler(req, res) {
   if (route === 'waha') {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     if (body.event && body.event !== 'message') return res.status(200).json({ ok: true, ignored: 'event' });
-    req.body = wahaToEvolution(body);
+    req.body = await wahaToEvolution(body);
   }
   return handleEvolutionWebhook(req, res);
 }
