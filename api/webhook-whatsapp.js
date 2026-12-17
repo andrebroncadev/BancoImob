@@ -427,6 +427,14 @@ async function handler(req, res) {
       return respond(res, 200, { leads: rows || [] });
     }
 
+    if (req.method === 'GET' && action === 'messages') {
+      stage = 'loading WhatsApp messages';
+      const telefone = cleanPhone(req.query?.telefone);
+      if (!telefone) return respond(res, 400, { error: 'Informe um telefone válido.' });
+      const rows = await dbRequest(cfg, 'whatsapp_mensagens?select=role,conteudo,created_at&telefone=eq.' + telefone + '&order=created_at.asc&limit=500');
+      return respond(res, 200, { telefone, messages: rows || [] });
+    }
+
     if (req.method === 'POST' && action === 'set') {
       stage = 'updating WhatsApp lead';
       const telefone = cleanPhone(req.body?.telefone);

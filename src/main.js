@@ -156,7 +156,7 @@ function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
- return accountAction+'<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Info</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button>'+(isAdmin()?'<button type="button" data-page="equipe">♙ Equipe</button>':'')+'<button type="button" data-page="proprietarios">♟ Proprietários</button>'+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ return accountAction+'<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Info</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button>'+(isAdmin()?'<button type="button" data-page="equipe">♙ Equipe</button>':'')+ '<button type="button" data-page="proprietarios">♟ Proprietários</button><button type="button" data-page="leads">✉ BancoLead</button>'+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
 
 const ACCOUNT_SWITCH_FLAG='bi:conta-acessada-pelo-admin';
@@ -1616,6 +1616,7 @@ if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-data
 if(state.page==='perfil')c.innerHTML=brokerProfilePage();
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
+else if(state.page==='leads'){c.innerHTML=leadsPage();loadLeads();}
 else if(state.page==='acessos'){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
 else if(state.page==='imoveis'){if(state.loadError&&!state.homes.length){c.innerHTML=loadErrorHtml()}else if(state.loading&&!state.homes.length){c.innerHTML=loadingHtml()}else c.innerHTML=`<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div><div class="toolbar"><div class="search-box"><input id="search" placeholder="Buscar por nome, apelido ou bairro…" value="${safe(state.searchDraft)}"><button type="button" class="search-go" id="apply-search-lupa" aria-label="Aplicar filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button></div><div class="view-switch" aria-label="Modo de visualização"><button type="button" data-view-mode="list" class="${state.viewMode==='list'?'active':''}" aria-pressed="${state.viewMode==='list'}">☷ Lista</button><button type="button" data-view-mode="grid" class="${state.viewMode==='grid'?'active':''}" aria-pressed="${state.viewMode==='grid'}">▦ Grade</button></div></div><div class="status-filter" role="group" aria-label="Filtrar por situação"><button type="button" data-status-filter="todos" aria-pressed="${state.statusFilter==='todos'}">Todos</button><span class="status-filter-help" ${hasPeriod(state.filters)?'':'data-tooltip="Selecione uma data"'}><button type="button" data-status-filter="disponivel" aria-pressed="${state.statusFilter==='disponivel'}" ${hasPeriod(state.filters)?'':'disabled'}>Disponíveis</button></span><span class="status-filter-help" ${hasPeriod(state.filters)?'':'data-tooltip="Selecione uma data"'}><button type="button" data-status-filter="reservado" aria-pressed="${state.statusFilter==='reservado'}" ${hasPeriod(state.filters)?'':'disabled'}>Reservados</button></span><button type="button" data-status-filter="arquivado" aria-pressed="${state.statusFilter==='arquivado'}">Arquivados</button></div><details class="rental-filter-panel" ${state.filterPanelOpen?'open':''}><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary><div class="filter-panel-head"><b>Filtros</b><button type="button" class="link-btn" id="clear-filters">Limpar filtros</button></div><div class="rental-filter-grid"><label>Check-in<input type="date" data-filter="startDate" value="${safe(draft.startDate)}"></label><label>Check-out<input type="date" data-filter="endDate" value="${safe(draft.endDate)}"></label><label>Hóspedes<select data-filter="guests"><option value="">Qualquer</option>${[2,4,6,8,10,12,15,20].map(n=>'<option value="'+n+'" '+(draft.guests===String(n)?'selected':'')+'>'+n+'+ hóspedes</option>').join('')}</select></label><label>Dormitórios<select data-filter="bedrooms"><option value="">Qualquer</option>${[1,2,3,4,5,6].map(n=>'<option value="'+n+'" '+(draft.bedrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Suítes<select data-filter="suites"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.suites===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Banheiros<select data-filter="bathrooms"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.bathrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><div class="distance-chips"><span>Distância da praia</span><div role="group" aria-label="Distância da praia">${[['','Qualquer'],['0','Pé na areia'],['100','Até 100 m'],['300','Até 300 m'],['1000','Até 1 km']].map(([v,l])=>'<button type="button" data-distance-chip="'+v+'" aria-pressed="'+String(draft.distance===v)+'" class="'+(draft.distance===v?'chip-active':'')+'">'+l+'</button>').join('')}</div></div><div class="price-filter-block"><div class="price-filter-title"><b>Orçamento total da hospedagem</b><small>O valor total considera a diária de cada dia no período escolhido.</small></div><label>Faixa de preço<select data-price-range>${[['','Qualquer valor'],['-5000','Até R$ 5.000'],['5000-10000','R$ 5.000 a R$ 10.000'],['10000-25000','R$ 10.000 a R$ 25.000'],['25000-50000','R$ 25.000 a R$ 50.000'],['50000-','Acima de R$ 50.000']].map(([v,l])=>'<option value="'+v+'" '+(priceRangeKey(draft.minPrice,draft.maxPrice)===v?'selected':'')+'>'+l+'</option>').join('')}</select></label><p class="filter-price-note">Sem datas, o valor não esconde nenhum imóvel.</p></div><label>Bairro / região<select data-filter="bairro"><option value="">Todos os bairros</option>${[...new Set(state.homes.map(p=>String(p.bairro||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>'<option value="'+safe(v)+'" '+(draft.bairro===v?'selected':'')+'>'+safe(v)+'</option>').join('')}</select></label><label>Tipo de imóvel<select data-filter="type"><option value="">Todos os tipos</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(draft.type===v?'selected':'')+'>'+v+'</option>').join('')}</select></label></div><div class="filter-amenities"><b>O que não pode faltar?</b><div>${['Piscina','Piscina privativa','Ar-condicionado','Wi-Fi','Churrasqueira','Área gourmet','Pé na areia','Vista para o mar','Serviço de praia','Pet friendly','Vaga de garagem','Cozinha equipada','Máquina de lavar','Varanda','Sala de jogos','Berço infantil','Jacuzzi','Condomínio fechado'].map(v=>'<label><input type="checkbox" data-filter-amenity="'+safe(v)+'" '+(draft.amenities.includes(v)?'checked':'')+'> '+safe(v)+'</label>').join('')}</div></div><div class="filter-footer"><span>${draft.amenities.length+(draft.guests?1:0)+(draft.bedrooms?1:0)+(draft.suites?1:0)+(draft.bathrooms?1:0)+(draft.distance!==''?1:0)+(draft.type?1:0)+(draft.startDate?1:0)+(draft.endDate?1:0)+(draft.priceType?1:0)+((draft.minPrice!==''||draft.maxPrice!=='')?1:0)} critérios ativos</span><button type="button" class="btn primary" id="apply-search-panel">Aplicar filtros</button></div></details>${cards(state.homes.filter(p=>{
  const d=p.detalhes||{},f=state.filters,amenities=homeAmenitySet(p);
@@ -2668,3 +2669,59 @@ async function publicListingPage(id){
  app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description"><h2>Sobre o imóvel</h2><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></section>':'')+rulesHtml+'<p class="public-note">Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
 }
 if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{db.auth.onAuthStateChange((event,s)=>{const previousId=state.user?.id||null;state.user=s?.user||null;if(previousId!==(state.user?.id||null)){state.accountSwitch=null;state.brokerProfile=null;analyticsState.loaded=false;analyticsState.data=null;analyticsState.novos=0;}if(event==='PASSWORD_RECOVERY'){changePassword();return}if(!state.user)login();else load()});db.auth.getSession().then(({data})=>{state.user=data.session?.user||null;if(state.user)load();else login()}).catch(error=>renderPageError(error))}
+
+
+/* ===== BancoLead (BL): leads do WhatsApp, conversa guardada e trava do bot ===== */
+const leadsState={leads:null,error:'',open:null,messages:null};
+function leadsPage(){
+  if(leadsState.error)return '<div class="heading"><div><h1>BancoLead</h1></div></div><section class="panel"><p>'+safe(leadsState.error)+'</p></section>';
+  if(!leadsState.leads)return '<div class="heading"><div><h1>BancoLead</h1><p>Carregando leads do WhatsApp…</p></div></div>';
+  if(!leadsState.leads.length)return '<div class="heading"><div><h1>BancoLead</h1><p>Nenhum lead ainda. Quando alguém chamar no WhatsApp, a conversa aparece aqui.</p></div></div>';
+  return '<div class="heading"><div><h1>BancoLead</h1><p>Leads do WhatsApp com a conversa guardada. Toque num lead pra ver o histórico e pausar ou retomar o bot.</p></div></div>'
+    +leadsState.leads.map(l=>{
+      const open=leadsState.open===l.telefone;
+      const info=[l.datas_desejadas,l.qtd_pessoas?l.qtd_pessoas+' pessoas':'',l.orcamento_estimado?'até R$ '+Number(l.orcamento_estimado).toLocaleString('pt-BR'):''].filter(Boolean).join(' · ');
+      return '<section class="panel" style="margin-bottom:12px"><button type="button" data-lead-open="'+safe(l.telefone)+'" style="all:unset;cursor:pointer;display:block;width:100%">'
+        +'<b>'+safe(l.nome||l.telefone)+'</b> <small>'+safe(l.telefone)+'</small> '
+        +(l.bot_pausado?'<span class="fact">bot pausado</span>':'<span class="fact">bot ativo</span>')
+        +(info?'<div><small>'+safe(info)+'</small></div>':'')+'</button>'
+        +(open?'<div id="lead-messages" style="margin-top:12px">'+(leadsState.messages===null?'Carregando conversa…':leadsState.messages.map(msg=>'<div style="margin:8px 0;padding:10px 12px;border-radius:12px;max-width:85%;'+(msg.role==='model'?'margin-left:auto;background:var(--accent-soft,#e8f0f8)':'background:var(--surface-2,#f3f5f7)')+'"><small>'+(msg.role==='model'?'IA':'Cliente')+' · '+new Date(msg.created_at).toLocaleString('pt-BR')+'</small><div>'+safe(msg.conteudo).replace(/\n/g,'<br>')+'</div></div>').join('')||'Sem mensagens guardadas.')+'</div>'
+          +'<button type="button" class="btn secondary" data-lead-toggle="'+safe(l.telefone)+'" data-pausado="'+(l.bot_pausado?'1':'')+'">'+(l.bot_pausado?'Retomar bot':'Pausar bot (eu assumo)')+'</button>':'')
+        +'</section>';
+    }).join('');
+}
+async function leadsFetch(path,opts){
+  const session=await db.auth.getSession();
+  const r=await fetch(path,{...(opts||{}),headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')}});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.error||'Não foi possível carregar os leads.');
+  return data;
+}
+async function loadLeads(){
+  try{
+    const data=await leadsFetch('/api/whatsapp-control?action=list&limit=50');
+    leadsState.leads=data.leads||[];leadsState.error='';
+  }catch(e){leadsState.error=e.message;leadsState.leads=[];}
+  if(state.page==='leads')page();
+}
+document.addEventListener('click',async e=>{
+  const openBtn=e.target.closest('[data-lead-open]');
+  if(openBtn){
+    const tel=openBtn.dataset.leadOpen;
+    leadsState.open=leadsState.open===tel?null:tel;leadsState.messages=null;page();
+    if(leadsState.open){
+      try{const d=await leadsFetch('/api/whatsapp-control?action=messages&telefone='+encodeURIComponent(tel));leadsState.messages=d.messages||[];}
+      catch(err){leadsState.messages=[];}
+      if(state.page==='leads')page();
+    }
+    return;
+  }
+  const toggle=e.target.closest('[data-lead-toggle]');
+  if(toggle){
+    toggle.disabled=true;
+    try{
+      await leadsFetch('/api/whatsapp-control',{method:'POST',body:JSON.stringify({action:'set',telefone:toggle.dataset.leadToggle,bot_pausado:!toggle.dataset.pausado})});
+      await loadLeads();
+    }catch(err){alert(err.message);toggle.disabled=false;}
+  }
+});
