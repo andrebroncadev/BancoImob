@@ -109,7 +109,49 @@ function mergeFotos(listing, extraFotos) {
 // Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
-function pageHtml({ id, listing, canonical, version, brokerId = '' }) {
+function starsHtml(nota10) {
+  const stars = Math.max(0, Math.min(5, Math.round(Number(nota10) / 2)));
+  return '<span class="review-stars" aria-label="' + stars + ' de 5 estrelas">' +
+    '★★★★★'.slice(0, stars) + '<span class="review-stars-off">' + '★★★★★'.slice(stars) + '</span></span>';
+}
+async function getReviews(id) {
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!base || !key) return [];
+  try {
+    const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel?select=nota,comentario,nome,created_at&imovel_id=eq.'
+      + encodeURIComponent(id) + '&order=created_at.desc&limit=50',
+      { headers: { apikey: key, Authorization: 'Bearer ' + key } });
+    if (!r.ok) return [];
+    const rows = await r.json().catch(() => []);
+    return Array.isArray(rows) ? rows : [];
+  } catch { return []; }
+}
+async function handleReview(req, res) {
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const imovelId = String(body.imovel_id || '');
+  const nota = Math.round(Number(body.nota));
+  if (!UUID.test(imovelId) || !(nota >= 1 && nota <= 10)) {
+    return res.status(400).json({ error: 'Escolha uma nota de 1 a 10.' });
+  }
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!base || !key) return res.status(503).json({ error: 'Avaliações ainda não ativadas.' });
+  const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel', {
+    method: 'POST',
+    headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({
+      imovel_id: imovelId, nota,
+      comentario: String(body.comentario || '').trim().slice(0, 600) || null,
+      nome: String(body.nome || '').trim().slice(0, 60) || null,
+      visitor_id: UUID.test(String(body.visitor_id || '')) ? body.visitor_id : null
+    })
+  }).catch(() => null);
+  if (!r || !r.ok) return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
+  return res.status(200).json({ ok: true });
+}
+
+function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [] }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -263,6 +305,43 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</p>').join('') +
       '</div></section>'
     : '';
+  const avg = reviews.length ? reviews.reduce((a, r) => a + Number(r.nota || 0), 0) / reviews.length : 0;
+  const commentsHtml = reviews.length
+    ? '<section class="section" id="comentarios"><div class="section-head"><span class="kicker">Quem já ficou</span><h2>Comentários ' + starsHtml(avg) + ' <small class="review-avg">' + avg.toFixed(1).replace('.', ',') + ' de 10 · ' + reviews.length + (reviews.length === 1 ? ' avaliação' : ' avaliações') + '</small></h2></div>' +
+      reviews.map(r => '<article class="review-card">' + starsHtml(r.nota) +
+        (r.comentario ? '<p>' + escapeHtml(r.comentario) + '</p>' : '') +
+        '<small>' + escapeHtml(r.nome || 'Hóspede') + ' · nota ' + Number(r.nota) + ' de 10</small></article>').join('') +
+      '</section>'
+    : '';
+  const reviewFormHtml = '<section class="section" id="avaliar"><div class="section-head"><span class="kicker">Sua vez</span><h2>Como foi sua estadia?</h2></div>' +
+    '<p class="review-hint">Dá uma nota de 1 a 10, sem compromisso — e se quiser, conta rapidinho como você se sentiu no imóvel.</p>' +
+    '<div class="review-notes" role="radiogroup" aria-label="Nota de 1 a 10">' +
+    Array.from({ length: 10 }, (_, i) => '<button type="button" class="review-note" data-nota="' + (i + 1) + '">' + (i + 1) + '</button>').join('') +
+    '</div><div class="review-chosen" id="review-chosen" hidden></div>' +
+    '<textarea id="review-text" rows="3" maxlength="600" placeholder="Como você se sentiu no imóvel? (opcional)"></textarea>' +
+    '<input id="review-name" maxlength="60" placeholder="Seu nome (opcional)">' +
+    '<button type="button" class="review-send" id="review-send">Enviar avaliação</button>' +
+    '<p class="review-status" id="review-status"></p></section>' +
+    '<style>.review-stars{color:#e8a33d;letter-spacing:2px}.review-stars-off{color:#c9d2dc}.review-avg{font-size:14px;opacity:.75}' +
+    '.review-card{border:1px solid var(--line,#e3e8ee);border-radius:14px;padding:14px 16px;margin:10px 0}.review-card p{margin:8px 0 6px;line-height:1.55}.review-card small{opacity:.7}' +
+    '.review-hint{opacity:.8;line-height:1.55}.review-notes{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}' +
+    '.review-note{width:42px;height:42px;border-radius:12px;border:1px solid var(--line,#d7dee6);background:transparent;color:inherit;font-weight:800;font-size:16px;cursor:pointer}' +
+    '.review-note.on{background:#17345b;color:#fff;border-color:#17345b}.review-chosen{margin:6px 0 10px;font-size:20px}' +
+    '#review-text,#review-name{width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border:1px solid var(--line,#d7dee6);border-radius:12px;background:transparent;color:inherit;font:inherit}' +
+    '.review-send{margin-top:8px;padding:12px 20px;border:0;border-radius:12px;background:#17345b;color:#fff;font-weight:800;cursor:pointer}' +
+    '.review-status{min-height:1.3em;opacity:.85}</style>' +
+    '<script>(function(){var nota=0;var chosen=document.getElementById("review-chosen");' +
+    'document.querySelectorAll(".review-note").forEach(function(b){b.addEventListener("click",function(){nota=Number(b.dataset.nota);' +
+    'document.querySelectorAll(".review-note").forEach(function(x){x.classList.toggle("on",Number(x.dataset.nota)<=nota)});' +
+    'var st=Math.round(nota/2);chosen.hidden=false;chosen.innerHTML="<span class=\"review-stars\">"+"★★★★★".slice(0,st)+"<span class=\"review-stars-off\">"+"★★★★★".slice(st)+"</span></span> <b>"+nota+" de 10</b>";});});' +
+    'document.getElementById("review-send").addEventListener("click",async function(){var st=document.getElementById("review-status");' +
+    'if(!nota){st.textContent="Escolhe uma nota de 1 a 10 primeiro 🙂";return;}' +
+    'this.disabled=true;st.textContent="Enviando…";' +
+    'try{var vid=null;try{vid=localStorage.getItem("bancoimob:visitor-id")}catch(e){}' +
+    'var r=await fetch("/api/preview?__route=review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({imovel_id:"' + id + '",nota:nota,comentario:document.getElementById("review-text").value,nome:document.getElementById("review-name").value,visitor_id:vid})});' +
+    'var d=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(d.error||"Não foi possível enviar.");' +
+    'st.textContent="Obrigado pela avaliação! 💙 Ela já aparece nos comentários.";setTimeout(function(){location.hash="comentarios";location.reload();},900);' +
+    '}catch(e){st.textContent=e.message;this.disabled=false;}});})();</script>';
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
     ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '', ambiente: item.ambiente || '' }
     : { type: 'image', url: item.url, ambiente: item.ambiente || '' })).replace(/</g, '\\u003c');
@@ -470,6 +549,8 @@ ${galleryHtml}
 ${amenitiesHtml}
 ${descriptionHtml}
 ${brokerContactHtml}
+${commentsHtml}
+${reviewFormHtml}
 <footer class="footer">
 <b>BancoImob</b>
 <small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
@@ -872,6 +953,7 @@ async function handleCreciPage(req, res) {
 }
 
 export default async function handler(req, res) {
+  if (req.method === 'POST' && req.query?.__route === 'review') return handleReview(req, res);
   if (req.method === 'POST') return handleTrackEvent(req, res);
   if (req.query?.__route === 'creci') return handleCreciPage(req, res);
   const id = String(req.query?.id || '');
@@ -884,9 +966,11 @@ export default async function handler(req, res) {
   }
 
   let listing = null;
+  let reviews = [];
   try {
-    const [found, extraFotos, brokerProfile] = await Promise.all([getListing(id, brokerId), getFotos(id), brokerId ? getBrokerProfile(brokerId) : Promise.resolve(null)]);
+    const [found, extraFotos, brokerProfile, foundReviews] = await Promise.all([getListing(id, brokerId), getFotos(id), brokerId ? getBrokerProfile(brokerId) : Promise.resolve(null), getReviews(id)]);
     listing = mergeFotos(found, extraFotos);
+    reviews = foundReviews || [];
     if (listing && brokerProfile && (brokerProfile.instagram_handle || brokerProfile.instagram_url)) {
       listing.corretor = { ...(listing.corretor || {}), instagram_handle: brokerProfile.instagram_handle || '', instagram_url: brokerProfile.instagram_url || '' };
     }
@@ -909,5 +993,5 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId }));
+  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews }));
 }
