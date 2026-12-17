@@ -27,6 +27,10 @@
     {
       "source": "/api/whatsapp-control",
       "destination": "/api/webhook-whatsapp?__route=control"
+    },
+    {
+      "source": "/api/whatsapp-webhook",
+      "destination": "/api/webhook-whatsapp?__route=waha"
     }
   ],
   "headers": [

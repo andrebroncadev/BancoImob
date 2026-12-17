@@ -70,10 +70,15 @@ function configEnv() {
   const evolutionUrl = String(process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
   const evolutionKey = process.env.EVOLUTION_API_KEY || '';
   const evolutionInstance = process.env.EVOLUTION_INSTANCE || '';
+  const wahaUrl = String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+  const wahaKey = process.env.WAHA_API_KEY || '';
+  const wahaSession = process.env.WAHA_SESSION || 'default';
   if (!supabaseUrl || !supabaseSecret) throw new Error('Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no Vercel.');
   if (!geminiKey) throw new Error('Configure GEMINI_API_KEY no Vercel.');
-  if (!evolutionUrl || !evolutionKey || !evolutionInstance) throw new Error('Configure EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE no Vercel.');
-  return { supabaseUrl, supabaseSecret, geminiKey, evolutionUrl, evolutionKey, evolutionInstance };
+  if (!wahaUrl && (!evolutionUrl || !evolutionKey || !evolutionInstance)) {
+    throw new Error('Configure WAHA_API_URL (e WAHA_API_KEY) ou EVOLUTION_API_URL/EVOLUTION_API_KEY/EVOLUTION_INSTANCE no Vercel.');
+  }
+  return { supabaseUrl, supabaseSecret, geminiKey, evolutionUrl, evolutionKey, evolutionInstance, wahaUrl, wahaKey, wahaSession };
 }
 
 async function dbRequest(cfg, path, method = 'GET', body, prefer) {
@@ -108,6 +113,19 @@ async function saveMessage(cfg, telefone, role, conteudo) {
 
 /* Envia um balão de texto pela Evolution API. */
 async function sendText(cfg, number, text) {
+  if (cfg.wahaUrl) {
+    const r = await fetch(cfg.wahaUrl + '/api/sendText', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(cfg.wahaKey ? { 'X-Api-Key': cfg.wahaKey } : {}) },
+      body: JSON.stringify({ session: cfg.wahaSession, chatId: number + '@c.us', text }),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!r.ok) {
+      const detail = await r.text().catch(() => '');
+      throw new Error('WAHA HTTP ' + r.status + ': ' + detail.slice(0, 200));
+    }
+    return;
+  }
   const response = await fetch(cfg.evolutionUrl + '/message/sendText/' + encodeURIComponent(cfg.evolutionInstance), {
     method: 'POST',
     headers: { apikey: cfg.evolutionKey, 'Content-Type': 'application/json' },
@@ -440,9 +458,33 @@ return handler;
  * ROTEADOR — decide a seção pelo parâmetro interno __route (só o rewrite
  * de vercel.json manda esse parâmetro; quem chama de fora não muda nada).
  * ========================================================================== */
+/* WAHA (WhatsApp no notebook do Andre): traduz o payload dele para o
+ * formato que o agente já entende. WAHA manda { event:'message',
+ * session, payload:{ from:'5512...@c.us', fromMe, body, notifyName } }.
+ * Grupo (@g.us), status e fromMe seguem as mesmas regras do agente:
+ * fromMe manual pausa o bot (trava humana), eco do bot é ignorado. */
+function wahaToEvolution(body) {
+  const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
+  const from = String(payload.from || '');
+  const remoteJid = from.endsWith('@c.us') ? from.replace('@c.us', '@s.whatsapp.net') : from;
+  return {
+    event: 'messages.upsert',
+    data: {
+      key: { remoteJid, fromMe: payload.fromMe === true, id: String(payload.id || '') },
+      message: { conversation: String(payload.body || '') },
+      pushName: String(payload.notifyName || '')
+    }
+  };
+}
+
 export default async function handler(req, res) {
   const route = String(req.query?.__route || '');
   if (req.query) delete req.query.__route;
   if (route === 'control') return handleWhatsappControl(req, res);
+  if (route === 'waha') {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    if (body.event && body.event !== 'message') return res.status(200).json({ ok: true, ignored: 'event' });
+    req.body = wahaToEvolution(body);
+  }
   return handleEvolutionWebhook(req, res);
 }
