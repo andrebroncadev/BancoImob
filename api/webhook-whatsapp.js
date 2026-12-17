@@ -431,6 +431,15 @@ async function handler(req, res) {
       return respond(res, 200, { leads: rows || [] });
     }
 
+    if (req.method === 'GET' && action === 'get') {
+      stage = 'loading WhatsApp lead state';
+      const telefone = cleanPhone(req.query?.telefone);
+      if (!telefone) return respond(res, 400, { error: 'Informe um telefone válido.' });
+      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=eq.' + telefone + '&limit=1');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      return respond(res, 200, { telefone, exists: !!row, bot_pausado: row ? row.bot_pausado : null, active: !!row && row.bot_pausado === false });
+    }
+
     if (req.method === 'GET' && action === 'messages') {
       stage = 'loading WhatsApp messages';
       const telefone = cleanPhone(req.query?.telefone);
