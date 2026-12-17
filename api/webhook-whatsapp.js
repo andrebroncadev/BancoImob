@@ -240,6 +240,10 @@ async function handler(req, res) {
      * e ignorado, para o bot não se pausar sozinho (ver cabeçalho). */
     if (fromMe) {
       stage = 'handling own message';
+      const known = await dbRequest(cfg, 'whatsapp_leads?select=telefone&telefone=eq.' + telefone);
+      if (!Array.isArray(known) || !known[0]) {
+        return res.status(200).json({ ok: true, ignored: 'not-activated-lead' });
+      }
       if (text) {
         const lastModel = await dbRequest(cfg, 'whatsapp_mensagens?select=conteudo&telefone=eq.' + telefone + '&role=eq.model&order=created_at.desc&limit=1');
         const lastText = cleanText(Array.isArray(lastModel) && lastModel[0] ? lastModel[0].conteudo : '');
@@ -260,8 +264,8 @@ async function handler(req, res) {
     stage = 'checking lead';
     const leads = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=eq.' + telefone);
     const lead = Array.isArray(leads) && leads[0] ? leads[0] : null;
-    if (lead?.bot_pausado) return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
-    if (!lead) await upsertLead(cfg, { telefone });
+    if (!lead) return res.status(200).json({ ok: true, ignored: 'not-activated-lead' });
+    if (lead.bot_pausado) return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
     await saveMessage(cfg, telefone, 'user', text);
 
     /* Contexto: últimas 12 mensagens + imóveis ativos com preços e reservas. */
@@ -442,13 +446,12 @@ async function handler(req, res) {
       if (typeof req.body?.bot_pausado !== 'boolean') return respond(res, 400, { error: 'Informe bot_pausado como true ou false.' });
       const updated = await dbRequest(
         cfg,
-        'whatsapp_leads?telefone=eq.' + telefone,
-        'PATCH',
-        { bot_pausado: req.body.bot_pausado, updated_at: new Date().toISOString() },
-        'return=representation'
+        'whatsapp_leads',
+        'POST',
+        { telefone, bot_pausado: req.body.bot_pausado, updated_at: new Date().toISOString() },
+        'resolution=merge-duplicates,return=representation'
       );
       const row = Array.isArray(updated) ? updated[0] : updated;
-      if (!row) return respond(res, 404, { error: 'Lead não encontrado para esse telefone.' });
       return respond(res, 200, { lead: row });
     }
 
