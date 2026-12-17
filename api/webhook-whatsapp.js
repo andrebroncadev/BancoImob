@@ -440,6 +440,23 @@ async function handler(req, res) {
       return respond(res, 200, { telefone, exists: !!row, bot_pausado: row ? row.bot_pausado : null, active: !!row && row.bot_pausado === false });
     }
 
+    if (req.method === 'GET' && action === 'states') {
+      stage = 'loading WhatsApp lead states';
+      const telefones = String(req.query?.telefones || '')
+        .split(',')
+        .map((value) => cleanPhone(value))
+        .filter(Boolean)
+        .slice(0, 200);
+      if (!telefones.length) return respond(res, 200, { states: {} });
+      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=in.(' + telefones.join(',') + ')');
+      const states = {};
+      telefones.forEach((telefone) => { states[telefone] = false; });
+      (Array.isArray(rows) ? rows : []).forEach((row) => {
+        if (row?.telefone) states[row.telefone] = row.bot_pausado === false;
+      });
+      return respond(res, 200, { states });
+    }
+
     if (req.method === 'GET' && action === 'messages') {
       stage = 'loading WhatsApp messages';
       const telefone = cleanPhone(req.query?.telefone);
