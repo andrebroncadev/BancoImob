@@ -411,27 +411,6 @@ async function handler(req, res) {
     /* Treino da IA do corretor dono do lead (Minha IA no BancoLead). */
     const training = await ownerIdentityAndTrainingPrompt(cfg, telefone);
 
-    /* O que já se sabe do lead no BancoLead (consulta original): o bot não
-     * pode perguntar datas/pessoas/orçamento que já vieram no cadastro. */
-    let knownLead = '';
-    try {
-      const bl = await leadByPhone(cfg, telefone);
-      if (bl?.id) {
-        const profiles = await dbRequest(cfg, 'lead_search_profiles?select=data_checkin,data_checkout,hospedes,orcamento_max,localizacoes,observacoes&lead_id=eq.' + bl.id + '&order=created_at.desc&limit=1').catch(() => null);
-        const p = Array.isArray(profiles) ? profiles[0] : null;
-        const parts = [
-          bl.name ? 'nome: ' + bl.name : '',
-          p?.data_checkin && p?.data_checkout ? 'datas: ' + p.data_checkin + ' a ' + p.data_checkout : '',
-          p?.hospedes ? 'hóspedes: ' + p.hospedes : '',
-          p?.orcamento_max ? 'orçamento: R$ ' + p.orcamento_max : '',
-          Array.isArray(p?.localizacoes) && p.localizacoes.length ? 'locais: ' + p.localizacoes.join(', ') : '',
-          p?.observacoes ? 'preferências: ' + String(p.observacoes).slice(0, 300) : '',
-          bl.notes ? 'observação do cadastro: ' + String(bl.notes).slice(0, 400) : ''
-        ].filter(Boolean);
-        if (parts.length) knownLead = 'DADOS JÁ CONHECIDOS DESTE LEAD (vieram da consulta/cadastro — trate como já declarado, NÃO pergunte de novo; use para o match e confirme só se o cliente mudar algo): ' + parts.join(' · ');
-      }
-    } catch { /* sem dados do BancoLead, segue só com o histórico */ }
-
     stage = 'asking Gemini';
     const prompt = [
       'Você atende clientes de locação por temporada no WhatsApp, em Juquehy e São Sebastião (Litoral Norte de São Paulo). Fale em português brasileiro, tom natural e cordial, como quem recebe um hóspede.',
@@ -445,7 +424,6 @@ async function handler(req, res) {
       'Formato: balões curtos separados por || (cada balão é uma mensagem de WhatsApp).',
       OVERLAP_NOTE,
       ...(training ? [training] : []),
-      ...(knownLead ? [knownLead] : []),
       'Responda SOMENTE com JSON neste formato exato: {"reply": "balão 1 || balão 2", "nome": "nome do lead ou null", "datas_desejadas": "datas ou null", "qtd_pessoas": número ou null, "orcamento_estimado": número ou null, "qualificado": false, "imovel_indicado": "título exato do imóvel do catálogo ou null", "aviso": "aviso curto para o corretor ou null", "pausar_bot": false}. "qualificado" é true SÓ quando houver datas, nº de pessoas e orçamento compatível com um imóvel disponível do catálogo; aí "imovel_indicado" é esse imóvel e "aviso" resume em uma frase (ex.: "Qualificado para Casa X: 10 a 15/01, 8 pessoas, orçamento R$ 12 mil."). Em "pausar_bot" ponha true só se o lead pedir para falar com uma pessoa, se ficar irritado ou se a conversa travar.',
       'Histórico recente (role user/model):',
       JSON.stringify(history),
