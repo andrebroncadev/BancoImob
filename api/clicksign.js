@@ -35,7 +35,7 @@ export default async function handler(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
@@ -50,7 +50,10 @@ export default async function handler(req, res) {
   const authEmail = String(body.authEmail || '').trim().toLowerCase();
   const authPassword = String(body.authPassword || '');
   const handoffToken = String(body.handoffToken || '');
-  if (!handoffToken && (!authEmail || !authPassword)) {
+  /* Entrando pelo Google no CG: accessToken do Supabase (corpo ou Bearer). */
+  const accessToken = String(body.accessToken || body.authAccessToken || '').trim()
+    || (String(req.headers.authorization || '').startsWith('Bearer ') ? String(req.headers.authorization).slice(7).trim() : '');
+  if (!handoffToken && !accessToken && (!authEmail || !authPassword)) {
     return res.status(401).json({ error: 'Confirme seu login do BancoImob para enviar para assinatura.' });
   }
   const supaBase = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
@@ -72,6 +75,21 @@ export default async function handler(req, res) {
     if (!rows.length) {
       return res.status(401).json({ error: 'A sessão vinda do BancoImob expirou. Volte ao BancoImob e abra o contrato de novo, ou entre com e-mail e senha.' });
     }
+  } else if (accessToken) {
+    const userRes = await fetch(supaBase + '/auth/v1/user', {
+      headers: { apikey: supaKey, Authorization: 'Bearer ' + accessToken }
+    }).catch(() => null);
+    if (!userRes || !userRes.ok) {
+      return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente para enviar para assinatura.' });
+    }
+    const user = await userRes.json().catch(() => ({}));
+    const access = await checkBancoImobAccess({
+      base: supaBase, publicKey: supaKey,
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '',
+      userToken: accessToken, user
+    });
+    if (access === null) return res.status(503).json({ error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+    if (!access) return res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
   } else {
     const authRes = await fetch(supaBase + '/auth/v1/token?grant_type=password', {
       method: 'POST',

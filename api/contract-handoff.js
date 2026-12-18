@@ -443,6 +443,17 @@ export default async function handler(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
       let allowed = Boolean(body.token && await getHandoff(cfg, String(body.token)));
+      /* Entrando pelo Google no CG: accessToken do Supabase (corpo ou
+       * Bearer) validado em /auth/v1/user + mesma trava de equipe. */
+      const accessToken = String(body.accessToken || body.authAccessToken || '').trim()
+        || (String(req.headers.authorization || '').startsWith('Bearer ') ? String(req.headers.authorization).slice(7).trim() : '');
+      if (!allowed && accessToken) {
+        const user = await verifyUser(cfg, 'Bearer ' + accessToken);
+        if (user?.id) {
+          const access = await checkBancoImobAccess({ base: cfg.base, publicKey: cfg.publicKey, serviceKey: cfg.secret, userToken: accessToken, user });
+          allowed = access === true;
+        }
+      }
       if (!allowed && req.method === 'POST' && email && password) {
         const authRes = await fetch(cfg.base + '/auth/v1/token?grant_type=password', {
           method: 'POST',

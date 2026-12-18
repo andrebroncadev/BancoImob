@@ -953,7 +953,7 @@ function setup(){app.innerHTML=`
  *   Ligar = trocar esta constante para true e publicar. Só isso.
  * - APPLE_LOGIN_ATIVO: Apple segue só visual, com aviso honesto
  *   (exigiria conta Apple Developer paga, fora do sempre-gratuito). */
-const GOOGLE_LOGIN_ATIVO=false;
+const GOOGLE_LOGIN_ATIVO=true;
 const APPLE_LOGIN_ATIVO=false;
 /* TRAVA DE ACESSO (decisão do Andre, 2026-12-18): entram só os 3
  * e-mails da equipe ou corretor criado pelo admin na tela Equipe
@@ -1058,7 +1058,7 @@ document.querySelectorAll('[data-oauth]').forEach(b=>b.onclick=async()=>{
  if(!requireOnline('entrar'))return;
  const provider=b.dataset.oauth;
  if(provider==='apple'&&!APPLE_LOGIN_ATIVO){const p=fb();p.textContent='Login com Apple ainda não está disponível — usa e-mail por enquanto.';p.className='bronca-feedback';return}
- if(provider==='google'&&!GOOGLE_LOGIN_ATIVO){const p=fb();p.textContent='Login com Google ainda não ativado — usa e-mail por enquanto.';p.className='bronca-feedback';return}
+ if(provider==='google'&&!GOOGLE_LOGIN_ATIVO){const p=fb();p.textContent='Login com Google indisponível agora — usa e-mail por enquanto.';p.className='bronca-feedback';return}
  /* OAuth via Supabase: volta para a raiz desta origem (produção ou
   * localhost), a sessão é detectada na URL (detectSessionInUrl) e a
   * trava pós-login roda em ensureBancoImobAccess antes do catálogo.
