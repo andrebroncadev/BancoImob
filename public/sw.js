@@ -1,4 +1,4 @@
-/* BancoImob — service worker (offline)
+/* BancoImob — service worker (offline + push)
  *
  * Regras:
  * - HTML/navegação: network-first (nunca prende em versão velha);
@@ -31,7 +31,7 @@ self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(names
-      .filter(name => name.startsWith('bi-') && !KNOWN_CACHES.includes(name))
+      .filter(name => name === 'bancoimob-v1' || (name.startsWith('bi-') && !KNOWN_CACHES.includes(name)))
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
@@ -145,12 +145,12 @@ self.addEventListener('fetch', event => {
   // Qualquer outra coisa: rede direto, sem cache.
 });
 
-/* Push (Web Push gratuito): aviso chega mesmo com o app fechado;
- * toque abre a tela certa (Acessos/avaliações). */
+/* Push (frente de notificações): handlers precisam continuar aqui. */
 self.addEventListener('push', event => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
-  event.waitUntil(self.registration.showNotification(data.title || 'BancoImob', {
+  const title = data.title || 'BancoImob';
+  event.waitUntil(self.registration.showNotification(title, {
     body: data.body || '',
     icon: '/icon-192.png',
     badge: '/icon-192.png',

@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
 import { installElastic, enhanceFields, installFocusReturn, biHaptic } from './elastic.js';
-import { registerServiceWorker, cacheCovers, clearCovers, saveSnapshot, loadSnapshot, clearSnapshot, enqueueAction, getQueuedAction, listQueue, removeQueuedAction, pendingCount, showOfflinePill, isOnline, isNetworkError } from './offline.js';
-import { pushState, enablePush, disablePush } from './push.js';
+import { registerServiceWorker as registerOfflineSW, cacheCovers, clearCovers, saveSnapshot, loadSnapshot, clearSnapshot, enqueueAction, getQueuedAction, listQueue, removeQueuedAction, pendingCount, showOfflinePill, isOnline, isNetworkError } from './offline.js';
+import { registerServiceWorker, pushState, enablePush, disablePush } from './push.js';
 
 const url = import.meta.env.VITE_SUPABASE_URL || '';
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
@@ -4384,7 +4384,7 @@ async function load(){
   }
  }
  uxProgressStop();
- if(state.user){await refreshAccountSwitchStatus();shell();refreshPendingReviewCounts();updatePendingCount();if(isOnline())syncQueue();const pushTarget=new URLSearchParams(location.search).get('push');if(pushTarget){history.replaceState(null,'',location.pathname);if(pushTarget==='acessos'){state.page='acessos';shell()}else if(pushTarget==='avaliacoes'){openPendingReviews()}}}
+ if(state.user){await refreshAccountSwitchStatus();shell();refreshPendingReviewCounts();registerServiceWorker();const pushTarget=new URLSearchParams(location.search).get('push');if(pushTarget){history.replaceState(null,'',location.pathname);if(pushTarget==='acessos'){state.page='acessos';shell()}else if(pushTarget==='avaliacoes'){openPendingReviews()}}updatePendingCount();if(isOnline())syncQueue();}
 }
 /* Skeleton de Imóveis na MESMA forma da tela real: mesmo cabeçalho,
  * busca, Lista/Grade, filtro de situação, painel de filtros fechado e
@@ -4484,7 +4484,7 @@ enhanceFields();
 installFocusReturn();
 installFocalModals();
 installDateInputs();
-registerServiceWorker();
+registerOfflineSW();
 window.addEventListener('offline',()=>{updatePendingCount();});
 window.addEventListener('online',async()=>{
  uploadTermosAceite();
