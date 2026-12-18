@@ -757,6 +757,14 @@ function analyticsActionsHtml() {
     '<button type="button" class="analytics-fab" id="analytics-menu-btn" aria-haspopup="true" aria-expanded="false" aria-label="Opções de acessos">•••</button>' +
     '</div>';
 }
+/* Vínculo com lead do BancoLead (vem em data.vinculos): casa pelo nome
+ * normalizado ou por qualquer aparelho da pessoa. */
+function analyticsLeadLinkFor(v) {
+  const links = analyticsState.data?.vinculos || [];
+  const ids = v.visitor_ids?.length ? v.visitor_ids : [v.visitor_id];
+  return links.find(l => (v.nome_normalizado && l.nome_normalizado === v.nome_normalizado)
+    || (l.visitor_ids || []).some(id => ids.includes(id))) || null;
+}
 function analyticsPersonCardHtml(v) {
   const teamIds = analyticsTeamIds();
   const selected = analyticsState.selected.includes(v.visitor_id);
@@ -765,6 +773,7 @@ function analyticsPersonCardHtml(v) {
       '<span class="analytics-check" aria-hidden="true">' + (selected ? '✓' : '') + '</span>' +
       '<span class="analytics-person-head"><b>' + safe(analyticsVisitorName(v)) + '</b>' +
       (teamIds.includes(v.visitor_id) ? '<span class="analytics-team-badge">equipe</span>' : '') +
+      (() => { const link = analyticsLeadLinkFor(v); return link ? '<span class="analytics-lead-badge">Lead · ' + safe(link.lead_nome) + '</span>' : ''; })() +
       '<small>último acesso ' + safe(analyticsWhen(v.ultimoAcesso)) + '</small></span>' +
       analyticsReportHtml(v) +
     '</button>' +
@@ -907,6 +916,7 @@ function openAnalyticsAssignSheet(visitorIds) {
   }).join('');
   const body = '<div class="analytics-sheet-list">' +
     (ids.length === 1 ? '<button type="button" class="analytics-sheet-item" data-visitor-rename><span class="analytics-sheet-item-text"><b>Alterar nome do visitante</b><small>Nome interno, visível somente no BancoImob</small></span></button>' : '') +
+    (ids.length === 1 ? '<button type="button" class="analytics-sheet-item" data-visitor-link-lead><span class="analytics-sheet-item-text"><b>Vincular a lead</b><small>Lead do BancoLead desta pessoa</small></span></button>' : '') +
     items +
     '<button type="button" class="analytics-sheet-item" data-assign-new><span class="analytics-sheet-item-text"><b>Novo grupo…</b></span></button>' +
     (anyAssigned ? '<button type="button" class="analytics-sheet-item analytics-danger" data-assign-remove><span class="analytics-sheet-item-text"><b>Remover do grupo</b></span></button>' : '') +
@@ -933,6 +943,8 @@ function openAnalyticsAssignSheet(visitorIds) {
       } catch (error) { say(error.message || 'Não foi possível alterar o nome.', true); }
     });
   };
+  const linkBtn = overlay.querySelector('[data-visitor-link-lead]');
+  if (linkBtn && ids.length === 1) linkBtn.onclick = () => { close(); openAnalyticsLeadLinkSheet(ids[0]); };
   overlay.querySelectorAll('[data-assign-group]').forEach(btn => btn.onclick = () => {
     const grupo = grupos.find(g => g.id === btn.dataset.assignGroup);
     analyticsExitSelecting();
@@ -957,6 +969,77 @@ function openAnalyticsAssignSheet(visitorIds) {
     close();
     say((ids.length === 1 ? names[0] : ids.length + ' pessoas') + ' fora da pasta.');
   };
+}
+
+/* Seletor de lead do BancoLead para vincular à pessoa de Acessos:
+ * busca por nome/telefone, nome parecido primeiro (servidor ordena),
+ * vincular/trocar/desvincular pelo mesmo lugar. */
+async function openAnalyticsLeadLinkSheet(visitorId) {
+  const visitantes = analyticsState.data?.visitantesDetalhe || [];
+  const visitor = visitantes.find(v => v.visitor_id === visitorId);
+  const nomePessoa = visitor ? analyticsVisitorName(visitor) : 'Visitante';
+  const atual = visitor ? analyticsLeadLinkFor(visitor) : null;
+  const body = '<div class="analytics-lead-link">' +
+    (atual ? '<p class="field-help">Vinculado a <b>' + safe(atual.lead_nome) + '</b>' + (atual.lead_telefone ? ' · ' + safe(atual.lead_telefone) : '') + '</p>' : '') +
+    '<label class="analytics-lead-search">Buscar lead<input type="search" data-lead-link-search placeholder="Nome ou telefone" autocomplete="off"></label>' +
+    '<div class="analytics-sheet-list" data-lead-link-list><p class="field-help">Carregando leads do BancoLead…</p></div>' +
+    (atual ? '<button type="button" class="analytics-sheet-item analytics-danger" data-lead-link-unlink><span class="analytics-sheet-item-text"><b>Desvincular</b></span></button>' : '') +
+    '</div>';
+  const { overlay, close } = openAnalyticsSheet('Vincular a lead', nomePessoa, body);
+  const listEl = overlay.querySelector('[data-lead-link-list]');
+  const searchEl = overlay.querySelector('[data-lead-link-search]');
+  let leads = [];
+  const renderList = () => {
+    const q = String(searchEl.value || '').trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    const shown = leads.filter(l => !q || String(l.nome || '').toLowerCase().includes(q)
+      || (digits && String(l.telefone || '').replace(/\D/g, '').includes(digits)));
+    listEl.innerHTML = shown.length ? shown.map(l =>
+      '<button type="button" class="analytics-sheet-item' + (atual && atual.lead_id === l.id ? ' is-current' : '') + '" data-lead-link-id="' + safe(l.id) + '">' +
+      '<span class="analytics-sheet-item-text"><b>' + safe(l.nome) + '</b><small>' + safe(l.telefone || 'sem telefone') +
+      (l.vinculado_nome && !(atual && atual.lead_id === l.id) ? ' · já vinculado a ' + safe(l.vinculado_nome) : '') + '</small></span>' +
+      (atual && atual.lead_id === l.id ? '<span class="analytics-sheet-check" aria-hidden="true">✓</span>' : '') + '</button>'
+    ).join('') : '<p class="field-help">Nenhum lead encontrado.</p>';
+    listEl.querySelectorAll('[data-lead-link-id]').forEach(btn => btn.onclick = () => saveLink(btn.dataset.leadLinkId, false));
+  };
+  const saveLink = async (leadId, unlink) => {
+    try {
+      const session = await db.auth.getSession();
+      const response = await fetch('/api/owner-profile?action=lead-link-set', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (session.data.session?.access_token || '') },
+        body: JSON.stringify({
+          leadId, unlink,
+          nomeNormalizado: visitor?.nome_normalizado || '',
+          nome: visitor?.nome || '',
+          visitorIds: visitor?.visitor_ids?.length ? visitor.visitor_ids : [visitorId],
+          acessos: visitor?.acessos || 0,
+          imoveis: visitor?.imoveis?.length || 0
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Não foi possível salvar o vínculo.');
+      close();
+      say(unlink ? nomePessoa + ' desvinculado do lead.' : nomePessoa + ' vinculado a ' + (result.lead?.nome || 'lead') + '.');
+      analyticsState.loaded = false;
+      await loadAnalytics(true);
+    } catch (error) { say(error.message || 'Não foi possível salvar o vínculo.', true); }
+  };
+  const unlinkBtn = overlay.querySelector('[data-lead-link-unlink]');
+  if (unlinkBtn && atual) unlinkBtn.onclick = () => saveLink(atual.lead_id, true);
+  searchEl.oninput = renderList;
+  try {
+    const session = await db.auth.getSession();
+    const response = await fetch('/api/owner-profile?action=lead-link-list&nome=' + encodeURIComponent(visitor?.nome || ''), {
+      headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os leads.');
+    leads = Array.isArray(result.leads) ? result.leads : [];
+    renderList();
+  } catch (error) {
+    listEl.innerHTML = '<p class="field-help">' + safe(error.message || 'Não foi possível carregar os leads do BancoLead.') + '</p>';
+  }
 }
 function openAnalyticsGroupNameSheet(title, initial, submitLabel, onSubmit) {
   const body = '<form class="form" id="analytics-group-name-form"><label>Nome da pasta' +
@@ -1064,6 +1147,8 @@ function analyticsVisitorDetailHtml(v) {
   const aparelhoCodigo = String(v.visitor_id || '').replace(/-/g, '').slice(-6).toUpperCase();
   const identity = [
     v.nome ? 'Nome informado na caixinha do anúncio' : 'Sem nome informado',
+    (v.aparelhos > 1 ? v.aparelhos + ' aparelhos' : ''),
+    (() => { const link = analyticsLeadLinkFor(v); return link ? 'lead do BancoLead: ' + link.lead_nome : ''; })(),
     'código #' + (v.codigo || '?'),
     aparelhoCodigo.length === 6 ? 'aparelho ' + aparelhoCodigo : '',
     isTeam ? 'aparelho da equipe' : '',
@@ -1107,7 +1192,7 @@ function analyticsVisitorDetailHtml(v) {
     '<h2 class="analytics-home-title">' + safe(analyticsVisitorName(v)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsReportHtml(v) +
-      '<div class="analytics-actions"><button type="button" class="btn secondary" data-analytics-assign-visitor="' + safe(v.visitor_id) + '">Atribuir a grupo</button><button type="button" class="btn secondary" data-analytics-toggle-team="' + safe(v.visitor_id) + '">' + (isTeam ? 'Desmarcar da equipe' : 'Marcar como equipe') + '</button></div>' +
+      '<div class="analytics-actions"><button type="button" class="btn secondary" data-analytics-link-lead="' + safe(v.visitor_id) + '">' + (analyticsLeadLinkFor(v) ? 'Trocar lead vinculado' : 'Vincular a lead') + '</button><button type="button" class="btn secondary" data-analytics-assign-visitor="' + safe(v.visitor_id) + '">Atribuir a grupo</button><button type="button" class="btn secondary" data-analytics-toggle-team="' + safe(v.visitor_id) + '">' + (isTeam ? 'Desmarcar da equipe' : 'Marcar como equipe') + '</button></div>' +
     '</section>' +
     homesHtml;
 }
@@ -2155,6 +2240,7 @@ const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(an
 const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
 const analyticsSelectAssign=document.querySelector('#analytics-select-assign');if(analyticsSelectAssign)analyticsSelectAssign.onclick=()=>openAnalyticsAssignSheet([...analyticsState.selected]);
 document.querySelectorAll('[data-analytics-person-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsAssignSheet([b.dataset.analyticsPersonMenu])});
+document.querySelectorAll('[data-analytics-link-lead]').forEach(b=>b.onclick=()=>openAnalyticsLeadLinkSheet(b.dataset.analyticsLinkLead));
 document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclick=()=>openAnalyticsAssignSheet([b.dataset.analyticsAssignVisitor]));
 document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});
 document.querySelectorAll('[data-analytics-group-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsGroupMenuSheet(b.dataset.analyticsGroupMenu)});

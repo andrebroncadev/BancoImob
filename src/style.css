@@ -1063,3 +1063,9 @@ html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffa
 .owner-card small{color:var(--theme-muted);font-size:.75rem}
 .owner-card.blank{border-style:dashed}
 .owner-card.blank .owner-avatar{font-size:34px;font-weight:300}
+
+/* Vínculo Acessos -> lead do BancoLead */
+.analytics-lead-badge{font-size:10px;font-weight:700;letter-spacing:.02em;color:var(--theme-navy,#17345b);border:1px solid var(--theme-navy,#17345b);border-radius:20px;padding:2px 8px;white-space:nowrap}
+.analytics-lead-link{display:grid;gap:10px}
+.analytics-lead-search{display:grid;gap:6px;font-size:13px;font-weight:600}
+.analytics-lead-search input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--theme-line,#e8e1d3);border-radius:10px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#1a1a1a);font:inherit}

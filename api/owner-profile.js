@@ -216,11 +216,27 @@ function recentVisitors(events, limit) {
 /* Detalhe por visitante (painel Acessos): hierarquia pessoas ->
  * imóveis visitados pela pessoa -> log só daquele imóvel. Os eventos
  * ficam dentro de cada imóvel para nunca misturar logs diferentes. */
+/* Mesmo nome com caixa diferente ("Maria"/"MARIA"/"maria") é a mesma
+ * pessoa, mesmo em aparelhos diferentes: agrupamento na leitura, sem
+ * apagar dado gravado. Só trim + lowercase (+ espaços internos). */
+function normalizeVisitorName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 function visitorDetails(events, limit = 100) {
   const byVisitor = new Map();
   const sortedAsc = [...events].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  /* Pré-passe: nome conhecido de cada aparelho (o nome pode vir só em
+   * parte dos eventos). Com nome, a pessoa é o nome normalizado; sem
+   * nome, continua sendo o aparelho. */
+  const nameByDevice = new Map();
   for (const e of sortedAsc) {
-    let v = byVisitor.get(e.visitor_id);
+    const nome = normalizeVisitorName(e.visitor_name);
+    if (nome && !nameByDevice.has(e.visitor_id)) nameByDevice.set(e.visitor_id, nome);
+  }
+  for (const e of sortedAsc) {
+    const nomeNorm = nameByDevice.get(e.visitor_id) || '';
+    const personKey = nomeNorm ? 'nome:' + nomeNorm : 'aparelho:' + e.visitor_id;
+    let v = byVisitor.get(personKey);
     if (!v) {
       v = {
         visitor_id: e.visitor_id, nome: null, identificado: false,
@@ -231,11 +247,13 @@ function visitorDetails(events, limit = 100) {
          * evento; junto do visitor_id, mostram que é outro aparelho. */
         tela: null, idioma: null,
         rolagem: 0, galeria: 0, slider: 0, reacao: null,
+        nome_normalizado: nomeNorm || null, _visitorIds: new Set(),
         _pageviews: 0, _tempoSessoes: new Map(),
         _sessions: new Set(), _homes: new Map(), _engagement: new Map()
       };
-      byVisitor.set(e.visitor_id, v);
+      byVisitor.set(personKey, v);
     }
+    v._visitorIds.add(e.visitor_id);
     v.ultimoAcesso = e.created_at;
     if (!v.nome && e.visitor_name) { v.nome = e.visitor_name; v.identificado = true; }
     /* Eventos em ordem crescente: vale a tela/idioma mais recentes
@@ -325,7 +343,9 @@ function visitorDetails(events, limit = 100) {
         tempoPorImovel.set(sessao.imovel_id, (tempoPorImovel.get(sessao.imovel_id) || 0) + sessao.duracao);
       }
       return {
-        visitor_id: v.visitor_id, codigo: v.codigo, nome: v.nome, identificado: v.identificado,
+        visitor_id: v.visitor_id, visitor_ids: [...v._visitorIds], aparelhos: v._visitorIds.size,
+        nome_normalizado: v.nome_normalizado,
+        codigo: index + 1, nome: v.nome, identificado: v.identificado,
         recorrente: v._sessions.size > 1, visitas: v._sessions.size,
         acessos: v._pageviews || v._sessions.size,
         rolagem: v.rolagem, galeria: v.galeria, slider: v.slider, reacao: v.reacao, tempoTotalSeg,
@@ -349,7 +369,7 @@ function visitorDetails(events, limit = 100) {
     });
 }
 
-async function handleAnalytics(cfg, res) {
+async function handleAnalytics(cfg, res, user) {
   try {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
@@ -429,10 +449,16 @@ async function handleAnalytics(cfg, res) {
       '7d': summarize(rows, periods['7d']),
       '30d': summarize(rows, periods['30d'])
     };
+    /* Vínculos pessoa de Acessos -> lead do BancoLead, guardados em
+     * lead_search_profiles.regras.acesso_vinculo (sem tabela nova).
+     * Corretor só vê vínculo dos leads dele; admin vê todos. Falha aqui
+     * não derruba os acessos. */
+    let vinculos = [];
+    try { vinculos = await leadAccessLinks(cfg, user); } catch { vinculos = []; }
     return respond(res, 200, {
       pendingMigration: false, pendingIntelligenceMigration,
       geral, imoveis, visitantesRecentes, visitantesDetalhe: visitorDetails(rows),
-      atualizadoEm: now.toISOString()
+      vinculos, atualizadoEm: now.toISOString()
     });
   } catch (error) {
     console.error('[BancoImob analytics]', error?.message || error);
@@ -601,6 +627,121 @@ async function handleAnalyticsGroupsSave(cfg, res, user, body) {
   }
 }
 
+/* Vínculo Acessos <-> lead do BancoLead: guardado no JSON regras do
+ * perfil do lead (mesmo lugar do aviso_qualificado), sem SQL novo.
+ * Dono: corretor só lista/vincula os leads dele; admin, todos. */
+const LEAD_LINK_ADMIN_EMAIL = 'andrebronca60@gmail.com';
+function isLeadLinkAdmin(user) {
+  return String(user?.email || '').trim().toLowerCase() === LEAD_LINK_ADMIN_EMAIL;
+}
+async function visibleLeads(cfg, user) {
+  let path = 'bancolead_leads?select=id,nome,telefone,created_by&order=nome.asc&limit=500';
+  if (!isLeadLinkAdmin(user)) path += '&created_by=eq.' + encodeURIComponent(user.id);
+  const rows = await dbRequest(cfg, path);
+  return Array.isArray(rows) ? rows : [];
+}
+async function leadProfiles(cfg, leadIds) {
+  if (!leadIds.length) return [];
+  const rows = await dbRequest(cfg, 'lead_search_profiles?select=id,lead_id,regras&lead_id=in.(' + leadIds.join(',') + ')&limit=1000');
+  return Array.isArray(rows) ? rows : [];
+}
+async function leadAccessLinks(cfg, user) {
+  const leads = await visibleLeads(cfg, user);
+  const byId = new Map(leads.map(l => [l.id, l]));
+  const profiles = await leadProfiles(cfg, leads.map(l => l.id));
+  const links = [];
+  for (const profile of profiles) {
+    const vinculo = profile?.regras && typeof profile.regras === 'object' ? profile.regras.acesso_vinculo : null;
+    if (!vinculo || typeof vinculo !== 'object') continue;
+    const lead = byId.get(profile.lead_id);
+    if (!lead) continue;
+    links.push({
+      lead_id: lead.id, lead_nome: lead.nome, lead_telefone: lead.telefone,
+      nome_normalizado: vinculo.nome_normalizado || null,
+      visitor_ids: Array.isArray(vinculo.visitor_ids) ? vinculo.visitor_ids : [],
+      acessos: Number(vinculo.acessos) || 0, imoveis: Number(vinculo.imoveis) || 0,
+      vinculado_em: vinculo.vinculado_em || null
+    });
+  }
+  return links;
+}
+async function handleLeadLinkList(cfg, res, user, query) {
+  try {
+    const leads = await visibleLeads(cfg, user);
+    const links = await leadAccessLinks(cfg, user);
+    const linkedByLead = new Map(links.map(l => [l.lead_id, l]));
+    const pessoaNome = normalizeVisitorName(query?.nome || '');
+    const ranked = leads.map(lead => {
+      const leadNome = normalizeVisitorName(lead.nome);
+      let score = 3;
+      if (pessoaNome && leadNome === pessoaNome) score = 0;
+      else if (pessoaNome && (leadNome.startsWith(pessoaNome) || pessoaNome.startsWith(leadNome))) score = 1;
+      else if (pessoaNome && (leadNome.includes(pessoaNome) || pessoaNome.includes(leadNome))) score = 2;
+      const link = linkedByLead.get(lead.id);
+      return {
+        id: lead.id, nome: lead.nome, telefone: lead.telefone, score,
+        vinculado_nome: link?.nome_normalizado || null
+      };
+    }).sort((a, b) => a.score - b.score || String(a.nome).localeCompare(String(b.nome)));
+    return respond(res, 200, { ok: true, leads: ranked.map(({ score, ...lead }) => lead) });
+  } catch (error) {
+    console.error('[BancoImob lead link list]', error?.message || error);
+    return respond(res, 500, { error: 'Não foi possível carregar os leads do BancoLead.' });
+  }
+}
+async function handleLeadLinkSet(cfg, res, user, body) {
+  try {
+    const leadId = String(body?.leadId || '').trim();
+    const nomeNormalizado = normalizeVisitorName(body?.nomeNormalizado || body?.nome || '');
+    const visitorIds = [...new Set((Array.isArray(body?.visitorIds) ? body.visitorIds : [])
+      .map(id => String(id || '').trim())
+      .filter(id => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 50);
+    const leads = await visibleLeads(cfg, user);
+    const lead = leads.find(l => l.id === leadId);
+    if (!lead) return respond(res, 404, { error: 'Lead não encontrado na sua conta do BancoLead.' });
+    const profiles = await leadProfiles(cfg, leads.map(l => l.id));
+    const unlink = body?.unlink === true;
+    if (!unlink && !nomeNormalizado && !visitorIds.length) {
+      return respond(res, 400, { error: 'Informe a pessoa de Acessos para vincular.' });
+    }
+    /* Uma pessoa, um lead: limpa o mesmo vínculo de outros leads
+     * visíveis antes de gravar neste. */
+    for (const profile of profiles) {
+      const regras = profile?.regras && typeof profile.regras === 'object' ? profile.regras : {};
+      const atual = regras.acesso_vinculo;
+      if (!atual || typeof atual !== 'object') continue;
+      const mesmo = (nomeNormalizado && atual.nome_normalizado === nomeNormalizado)
+        || (visitorIds.length && Array.isArray(atual.visitor_ids) && atual.visitor_ids.some(id => visitorIds.includes(id)));
+      if (!mesmo && profile.lead_id !== leadId) continue;
+      if (profile.lead_id === leadId && !unlink) continue;
+      const novas = { ...regras };
+      delete novas.acesso_vinculo;
+      await dbRequest(cfg, 'lead_search_profiles?id=eq.' + encodeURIComponent(profile.id), 'PATCH', { regras: novas }, 'return=minimal');
+    }
+    if (unlink) return respond(res, 200, { ok: true, vinculado: false });
+    const vinculo = {
+      nome_normalizado: nomeNormalizado || null,
+      visitor_ids: visitorIds,
+      acessos: Math.max(0, Number(body?.acessos) || 0),
+      imoveis: Math.max(0, Number(body?.imoveis) || 0),
+      vinculado_em: new Date().toISOString()
+    };
+    const profile = profiles.find(pr => pr.lead_id === leadId);
+    if (profile) {
+      const regras = profile.regras && typeof profile.regras === 'object' ? profile.regras : {};
+      await dbRequest(cfg, 'lead_search_profiles?id=eq.' + encodeURIComponent(profile.id), 'PATCH',
+        { regras: { ...regras, acesso_vinculo: vinculo } }, 'return=minimal');
+    } else {
+      await dbRequest(cfg, 'lead_search_profiles', 'POST',
+        { lead_id: leadId, modalidade: 'temporada', regras: { acesso_vinculo: vinculo } }, 'return=minimal');
+    }
+    return respond(res, 200, { ok: true, vinculado: true, lead: { id: lead.id, nome: lead.nome, telefone: lead.telefone }, vinculo });
+  } catch (error) {
+    console.error('[BancoImob lead link set]', error?.message || error);
+    return respond(res, 500, { error: 'Não foi possível salvar o vínculo com o lead.' });
+  }
+}
+
 async function handler(req, res) {
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -639,7 +780,19 @@ async function handler(req, res) {
 
     if (req.method === 'GET' && action === 'analytics') {
       stage = 'loading announcement analytics';
-      return handleAnalytics(cfg, res);
+      return handleAnalytics(cfg, res, user);
+    }
+
+    if (req.method === 'GET' && action === 'lead-link-list') {
+      stage = 'listing BancoLead leads for access link';
+      return handleLeadLinkList(cfg, res, user, req.query || {});
+    }
+
+    if (req.method === 'POST' && action === 'lead-link-set') {
+      stage = 'saving access to lead link';
+      let body = req.body;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      return handleLeadLinkSet(cfg, res, user, body || {});
     }
 
     if (req.method === 'GET' && action === 'analytics-badge') {
