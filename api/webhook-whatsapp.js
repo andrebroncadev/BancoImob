@@ -712,11 +712,14 @@ async function handler(req, res) {
       if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ligar/desligar o bot de todas as conversas.' });
       if (typeof req.body?.active !== 'boolean') return respond(res, 400, { error: 'Informe active como true ou false.' });
       stage = 'updating global bot state';
-      const updated = await dbRequest(cfg, 'whatsapp_leads', 'POST',
+      await dbRequest(cfg, 'whatsapp_leads', 'POST',
         { telefone: '__bot_global__', nome: '__global__', bot_pausado: !req.body.active, updated_at: new Date().toISOString() },
         'resolution=merge-duplicates,return=representation');
-      const row = Array.isArray(updated) ? updated[0] : updated;
-      return respond(res, 200, { active: !!row && row.bot_pausado === false });
+      // Relê a linha gravada: a resposta é o estado real do banco.
+      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      if (!row) return respond(res, 500, { error: 'Não consegui confirmar a gravação da trava global do bot.' });
+      return respond(res, 200, { active: row.bot_pausado === false, updated_at: row.updated_at || null });
     }
 
     if (req.method === 'POST' && action === 'set') {
