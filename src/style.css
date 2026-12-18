@@ -1549,6 +1549,16 @@ html[data-theme="dark"] .modal-head .logout-btn{color:#ff8a80}
 .tag-review-skip{flex:0 0 84px!important}
 .tag-review-chips{margin-top:16px}
 .tag-review-chips .room-chip-edit{min-height:52px;font-size:15px;font-weight:700}
+.tag-review-groups{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.tag-review-groups::-webkit-scrollbar{display:none}
+.tag-review-group-chip{flex:none;border:1px solid var(--theme-line);background:var(--theme-surface);color:var(--theme-text);border-radius:30px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;font:inherit;white-space:nowrap}
+.tag-review-group-chip span{opacity:.65;font-variant-numeric:tabular-nums}
+.tag-review-group-chip.is-current{background:var(--theme-gold,#a98d4f);border-color:var(--theme-gold,#a98d4f);color:#fff}
+.tag-review-group-chip.is-current span{opacity:.9}
+.tag-review-group-chip.is-done{opacity:.45;cursor:default}
+.tag-review-group-banner{margin:2px 0 12px;padding:10px 14px;border-radius:12px;background:var(--theme-surface-2,#f3ecdc);color:var(--theme-text);font-size:15px;text-align:center;animation:tag-review-group-in .35s var(--ux-out,ease-out)}
+@keyframes tag-review-group-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.tag-review-group-banner{animation:none}}
 @media(prefers-reduced-motion:reduce){.tag-review-card{transition:none}}
 
 /* ===== Lista de imóveis compacta (notebook) — 2026-12-18 =====

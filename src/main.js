@@ -1936,16 +1936,18 @@ async function tagAllUntaggedPhotos(){
  }catch(error){say(error?.message||'Não foi possível etiquetar as fotos agora.',true);}
 }
 
-/* REVISAR ETIQUETAS (swipe): fila das etiquetadas pela IA ainda não
- * confirmadas. Direita/Sim confirma (vira manual, nunca sobrescrita);
- * esquerda/Não abre chips pra classificar na mão ou pedir pra IA de
- * novo. Sair no meio guarda o ponto: confirmada sai da fila. */
+/* REVISAR ETIQUETAS (swipe): fila agrupada por cômodo em ordem
+ * alfabética (sem etiqueta por último), das etiquetadas pela IA ainda
+ * não confirmadas e das sem cômodo. Direita/Sim confirma (vira
+ * manual, nunca sobrescrita); esquerda/Não abre chips pra classificar
+ * na mão ou pedir pra IA de novo. Sair no meio guarda a posição por
+ * grupo: confirmada sai da fila. */
 const ROOM_CONFIRMED_KEY='bi:room-confirmed';
 function roomConfirmedIds(){try{return new Set(JSON.parse(localStorage.getItem(ROOM_CONFIRMED_KEY)||'[]'))}catch{return new Set()}}
 function markRoomConfirmed(id){const set=roomConfirmedIds();set.add(id);try{localStorage.setItem(ROOM_CONFIRMED_KEY,JSON.stringify([...set].slice(-3000)))}catch{}}
 function reviewTagQueue(){
  const confirmed=roomConfirmedIds();
- return state.photos.filter(f=>f.ambiente&&f.ambiente_fonte!=='manual'&&!confirmed.has(f.id)&&!mediaIsVideo(f)&&/^[0-9a-f-]{36}$/i.test(String(f.id||'')));
+ return state.photos.filter(f=>f.ambiente_fonte!=='manual'&&!confirmed.has(f.id)&&!mediaIsVideo(f)&&/^[0-9a-f-]{36}$/i.test(String(f.id||'')));
 }
 async function saveRoomManual(photo,slug){
  photo.ambiente=slug;photo.ambiente_fonte='manual';markRoomConfirmed(photo.id);
@@ -1953,32 +1955,123 @@ async function saveRoomManual(photo,slug){
  if(error&&/ambiente_fonte|column|schema cache/i.test(error.message||''))({error}=await db.from('mare_fotos_imovel').update({ambiente:slug}).eq('id',photo.id));
  if(error)say('Não salvou no servidor: '+error.message,true);
 }
+/* Fila agrupada por cômodo em ordem alfabética do nome exibido
+ * (todas as de piscina juntas, depois quarto...), sem etiqueta por
+ * último. Chips no topo pulam direto pra um cômodo; a posição é
+ * salva por grupo (localStorage) pra sair e voltar onde parou. */
+const TAG_REVIEW_POS_KEY='bi:tag-review-pos';
+function tagReviewPos(){try{return JSON.parse(localStorage.getItem(TAG_REVIEW_POS_KEY)||'{}')}catch{return{}}}
+function saveTagReviewPos(pos){try{localStorage.setItem(TAG_REVIEW_POS_KEY,JSON.stringify(pos))}catch{}}
 function openTagReview(){
  const queue=reviewTagQueue();
- if(!queue.length){say('Nenhuma etiqueta da IA esperando revisão ✓');return}
- const total=queue.length;let index=0,confirmedCount=0,closed=false;
+ if(!queue.length){say('Nenhuma etiqueta esperando revisão ✓');return}
+ const NO_TAG='__sem-etiqueta';
+ const labelOf=slug=>slug===NO_TAG?'Sem etiqueta':(roomLabel(slug)||slug);
+ const homeName=f=>{const h=state.homes.find(x=>x.id===f.imovel_id);return h?.apelido_privado||h?.titulo||''};
+ const groups=new Map();
+ for(const photo of queue){
+  const slug=photo.ambiente||NO_TAG;
+  if(!groups.has(slug))groups.set(slug,[]);
+  groups.get(slug).push(photo);
+ }
+ for(const list of groups.values())list.sort((a,b)=>homeName(a).localeCompare(homeName(b),'pt-BR')||Number(a.ordem??999999)-Number(b.ordem??999999));
+ const slugs=[...groups.keys()].sort((a,b)=>{
+  if(a===NO_TAG)return 1;if(b===NO_TAG)return -1;
+  return labelOf(a).localeCompare(labelOf(b),'pt-BR');
+ });
+ const total=queue.length;
+ const resolved=new Set(); /* confirmadas/corrigidas nesta sessão */
+ const skipped=new Set(); /* puladas nesta sessão: voltam numa próxima abertura */
+ let confirmedCount=0,closed=false,announceGroup=true;
+ const saved=tagReviewPos();
+ const pointers={}; /* slug -> índice na lista do grupo */
+ for(const slug of slugs){
+  const list=groups.get(slug);
+  const at=saved.byGroup?.[slug]?list.findIndex(f=>f.id===saved.byGroup[slug]):-1;
+  pointers[slug]=at>=0?at:0;
+ }
+ let currentSlug=(saved.slug&&groups.has(saved.slug))?saved.slug:slugs[0];
  const layer=document.createElement('div');layer.className='room-backdrop tag-review-backdrop';
  document.body.append(layer);document.body.style.overflow='hidden';
- const close=()=>{if(closed)return;closed=true;document.body.style.overflow='';layer.remove();if(state.page==='imoveis')shell();if(confirmedCount)say(confirmedCount+' etiqueta(s) confirmada(s) ✓');};
- const next=()=>{index++;if(index>=queue.length){close();say('Revisão completa: '+total+' foto(s) ✓');return}render();};
+ const pendingIn=slug=>groups.get(slug).filter(f=>!resolved.has(f.id)).length;
+ const pendingTotal=()=>slugs.reduce((sum,slug)=>sum+pendingIn(slug),0);
+ const persist=()=>{
+  const byGroup={};
+  for(const slug of slugs){const photo=groups.get(slug)[pointers[slug]];if(photo&&!resolved.has(photo.id))byGroup[slug]=photo.id;}
+  saveTagReviewPos({slug:currentSlug,byGroup});
+ };
+ const close=()=>{if(closed)return;closed=true;persist();document.body.style.overflow='';layer.remove();if(state.page==='imoveis')shell();if(confirmedCount)say(confirmedCount+' etiqueta(s) confirmada(s) ✓');};
+ /* Próxima foto pendente do grupo a partir do ponteiro (dá a volta
+  * pras puladas); -1 se o grupo acabou. */
+ const findNext=(slug,from)=>{
+  const list=groups.get(slug);
+  for(let step=0;step<list.length;step++){
+   const i=(from+step)%list.length;
+   if(!resolved.has(list[i].id)&&!skipped.has(list[i].id))return i;
+  }
+  return -1;
+ };
+ const advance=()=>{
+  const nextIndex=findNext(currentSlug,pointers[currentSlug]+1);
+  if(nextIndex>=0){pointers[currentSlug]=nextIndex;persist();render();return}
+  /* Grupo acabou (ou só restam puladas): próximo grupo com pendente
+   * não pulada nesta sessão. */
+  const start=slugs.indexOf(currentSlug);
+  for(let step=1;step<=slugs.length;step++){
+   const slug=slugs[(start+step)%slugs.length];
+   if(slug===currentSlug)continue;
+   const i=findNext(slug,pointers[slug]);
+   if(i>=0){currentSlug=slug;announceGroup=true;pointers[slug]=i;persist();render();return}
+  }
+  if(pendingTotal()===0){close();say('Revisão completa: '+total+' foto(s) ✓');return}
+  /* Só restam puladas: fecha guardando a posição por grupo. */
+  close();say('Ficaram '+pendingTotal()+' foto(s) pulada(s) pra depois.');
+ };
+ const skip=photo=>{skipped.add(photo.id);advance();};
+ const groupChips=()=>'<div class="tag-review-groups" role="tablist" aria-label="Cômodos">'+slugs.map(slug=>{
+   const pending=pendingIn(slug);
+   return '<button type="button" role="tab" aria-selected="'+(slug===currentSlug)+'" class="tag-review-group-chip'+(slug===currentSlug?' is-current':'')+(pending?'':' is-done')+'" data-tr-group="'+safe(slug)+'"'+(pending?'':' disabled')+'>'+safe(labelOf(slug))+' <span>'+(pending||'✓')+'</span></button>';
+  }).join('')+'</div>';
+ const head=(title)=>{
+  const list=groups.get(currentSlug);
+  const position=Math.min(pointers[currentSlug]+1,list.length);
+  return '<div class="room-head"><div><b>'+safe(title)+'</b><small>'+safe(labelOf(currentSlug))+' · '+position+' de '+list.length+' · faltam '+pendingTotal()+' de '+total+' no total</small></div><button type="button" data-tr-close aria-label="Fechar">×</button></div>'
+   +groupChips()
+   +'<div class="room-progress"><span>Arraste: direita é esse cômodo, esquerda não é</span><span class="room-progress-bar"><i style="width:'+Math.round((total-pendingTotal())/total*100)+'%"></i></span></div>'
+   +(announceGroup?'<div class="tag-review-group-banner" aria-live="polite">Agora: <b>'+safe(labelOf(currentSlug))+'</b> · '+pendingIn(currentSlug)+' foto(s)</div>':'');
+ };
+ const wireHead=()=>{
+  layer.querySelector('[data-tr-close]').onclick=close;
+  layer.querySelectorAll('[data-tr-group]').forEach(b=>b.onclick=()=>{
+   const slug=b.dataset.trGroup;
+   if(slug===currentSlug||!pendingIn(slug))return;
+   currentSlug=slug;announceGroup=true;
+   const i=findNext(slug,pointers[slug]);if(i>=0)pointers[slug]=i;
+   persist();render();
+  });
+  const active=layer.querySelector('.tag-review-group-chip.is-current');
+  if(active)active.scrollIntoView({block:'nearest',inline:'center'});
+ };
  const render=()=>{
   if(closed)return;
-  const photo=queue[index];
+  const photo=groups.get(currentSlug)[pointers[currentSlug]];
+  if(!photo||resolved.has(photo.id)){advance();return}
+  if(!photo.ambiente){renderClassify(photo);return}
   const home=state.homes.find(h=>h.id===photo.imovel_id);
   layer.innerHTML='<section class="tag-review" role="dialog" aria-modal="true" aria-label="Revisar etiquetas">'
-   +'<div class="room-head"><div><b>Revisar etiquetas</b><small>'+(index+1)+' de '+total+'</small></div><button type="button" data-tr-close aria-label="Fechar">×</button></div>'
-   +'<div class="room-progress"><span>Arraste: direita é esse cômodo, esquerda não é</span><span class="room-progress-bar"><i style="width:'+Math.round(index/total*100)+'%"></i></span></div>'
+   +head('Revisar etiquetas')
    +'<div class="tag-review-card" data-tr-card><img src="'+safe(photo.url)+'" alt="Foto do imóvel" draggable="false">'
-   +'<span class="tag-review-room">'+safe(roomLabel(photo.ambiente).toUpperCase())+'</span>'
+   +'<span class="tag-review-room">'+safe((roomLabel(photo.ambiente)||photo.ambiente).toUpperCase())+'</span>'
    +'<span class="tag-review-home">'+safe(home?.apelido_privado||home?.titulo||'')+'</span>'
    +'<span class="tag-review-stamp is-yes">SIM ✓</span><span class="tag-review-stamp is-no">NÃO ✕</span></div>'
    +'<div class="tag-review-actions"><button type="button" class="btn tag-review-no" data-tr-no>✕ Não é</button>'
    +'<button type="button" class="btn tag-review-skip" data-tr-skip>Pular</button>'
    +'<button type="button" class="btn tag-review-yes" data-tr-yes>✓ É isso</button></div></section>';
-  layer.querySelector('[data-tr-close]').onclick=close;
-  layer.querySelector('[data-tr-skip]').onclick=next;
-  layer.querySelector('[data-tr-yes]').onclick=()=>decide(true);
-  layer.querySelector('[data-tr-no]').onclick=()=>decide(false);
+  announceGroup=false;
+  wireHead();
+  layer.querySelector('[data-tr-skip]').onclick=()=>skip(photo);
+  layer.querySelector('[data-tr-yes]').onclick=()=>decide(photo,true);
+  layer.querySelector('[data-tr-no]').onclick=()=>decide(photo,false);
   const card=layer.querySelector('[data-tr-card]');
   let startX=null,dx=0;
   card.addEventListener('pointerdown',e=>{startX=e.clientX;dx=0;card.setPointerCapture(e.pointerId);card.classList.add('dragging')});
@@ -1990,8 +2083,8 @@ function openTagReview(){
   });
   const release=()=>{
    if(startX===null)return;startX=null;card.classList.remove('dragging');
-   if(dx>90){fly(1);decide(true);}
-   else if(dx<-90){fly(-1);decide(false);}
+   if(dx>90){fly(1);decide(photo,true);}
+   else if(dx<-90){fly(-1);decide(photo,false);}
    else{card.style.transform='';card.querySelectorAll('.tag-review-stamp').forEach(el=>el.style.opacity=0);}
    dx=0;
   };
@@ -1999,21 +2092,24 @@ function openTagReview(){
   card.addEventListener('pointerup',release);
   card.addEventListener('pointercancel',release);
  };
- const decide=async yes=>{
-  const photo=queue[index];
-  if(yes){confirmedCount++;saveRoomManual(photo,photo.ambiente);setTimeout(next,140);return}
-  /* Não é: chips pra classificar na mão, IA de novo, ou pular. */
-  const chips=[['suite','Suíte'],['quarto','Quarto'],['sala','Sala'],['cozinha','Cozinha'],['banheiro','Banheiro'],['piscina','Piscina'],['fachada','Fachada'],['varanda','Varanda'],['churrasqueira','Churrasqueira'],['area-externa','Área externa'],['outros','Outros']];
+ const renderClassify=photo=>{
+  /* Sem etiqueta (ou "não é"): chips pra classificar na mão, IA de
+   * novo, ou pular. */
+  const chips=[...ROOM_OPTIONS].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'));
   const home=state.homes.find(h=>h.id===photo.imovel_id);
   layer.innerHTML='<section class="tag-review" role="dialog" aria-modal="true" aria-label="Qual é o cômodo">'
-   +'<div class="room-head"><div><b>Então é o quê?</b><small>'+(index+1)+' de '+total+' · '+safe(home?.apelido_privado||home?.titulo||'')+'</small></div><button type="button" data-tr-close aria-label="Fechar">×</button></div>'
-   +'<div class="tag-review-card is-small"><img src="'+safe(photo.url)+'" alt="Foto do imóvel" draggable="false"></div>'
+   +head(photo.ambiente?'Então é o quê?':'Qual é o cômodo?')
+   +'<div class="tag-review-card is-small"><img src="'+safe(photo.url)+'" alt="Foto do imóvel" draggable="false">'
+   +'<span class="tag-review-home">'+safe(home?.apelido_privado||home?.titulo||'')+'</span></div>'
    +'<div class="room-chips-edit tag-review-chips">'+chips.map(([slug,label])=>'<button type="button" class="room-chip-edit" data-tr-chip="'+slug+'">'+label+'</button>').join('')+'</div>'
    +'<div class="tag-review-actions"><button type="button" class="btn secondary" data-tr-retry>✦ IA, tenta de novo</button>'
    +'<button type="button" class="btn secondary" data-tr-skip>Pular</button></div></section>';
-  layer.querySelector('[data-tr-close]').onclick=close;
-  layer.querySelector('[data-tr-skip]').onclick=next;
-  layer.querySelectorAll('[data-tr-chip]').forEach(b=>b.onclick=()=>{confirmedCount++;saveRoomManual(photo,b.dataset.trChip);next();});
+  announceGroup=false;
+  wireHead();
+  layer.querySelector('[data-tr-skip]').onclick=()=>skip(photo);
+  layer.querySelectorAll('[data-tr-chip]').forEach(b=>b.onclick=()=>{
+   resolved.add(photo.id);confirmedCount++;saveRoomManual(photo,b.dataset.trChip);advance();
+  });
   layer.querySelector('[data-tr-retry]').onclick=async e=>{
    const btn=e.currentTarget;uxSetBusy(btn,true,'IA olhando…');
    try{
@@ -2026,6 +2122,11 @@ function openTagReview(){
    }catch{say('A IA não conseguiu dessa vez — escolhe no chip ou pula.',true);uxSetBusy(btn,false);btn.textContent='✦ IA, tenta de novo';}
   };
  };
+ const decide=(photo,yes)=>{
+  if(yes){resolved.add(photo.id);confirmedCount++;saveRoomManual(photo,photo.ambiente);setTimeout(advance,140);return}
+  renderClassify(photo);
+ };
+ persist();
  render();
 }
 
