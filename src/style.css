@@ -1725,3 +1725,42 @@ html[data-theme="dark"] .skel-home-card,html[data-theme="dark"] .skel-owner-card
 .profile-menu-back{color:var(--theme-muted,#6b7280)!important;font-size:12px!important;font-weight:800!important;letter-spacing:.06em;text-transform:uppercase;min-height:40px!important;padding:8px 12px!important}
 .profile-menu-back span{font-size:18px;line-height:1}
 @media (prefers-reduced-motion:reduce){.profile-menu-panel{animation:none}}
+
+/* Fitts celular (Andre 18/12): área de clique grande, sem índice lateral.
+ * "Ir para…" ≥56px, letras ≥56px, busca ≥52px fonte 16px (sem zoom),
+ * nenhum alvo importante abaixo de 48px. */
+.go-to-btn{flex:none;min-height:56px;min-width:104px;padding:0 20px;border:1px solid var(--theme-line,#e4e4e0);border-radius:14px;background:var(--theme-surface,#fff);color:var(--theme-text,#22303f);font:800 16px system-ui,sans-serif;cursor:pointer}
+.go-to-btn:active{transform:scale(.97)}
+.goto-backdrop{position:fixed;inset:0;z-index:120;background:rgba(24,20,16,.48);display:flex;align-items:flex-end;justify-content:center}
+.goto-sheet{width:min(560px,100%);max-height:82dvh;overflow:auto;background:var(--theme-surface,#fff);color:var(--theme-text,#22303f);border-radius:22px 22px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(20,16,10,.3);animation:goto-up .24s cubic-bezier(.22,1,.36,1)}
+@keyframes goto-up{from{transform:translateY(36px);opacity:.4}}
+.goto-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.goto-head b{font:800 20px Manrope,system-ui,sans-serif}
+.goto-close{width:52px;height:52px;border:1px solid var(--theme-line,#e4e4e0);border-radius:50%;background:var(--theme-surface-2,#f1ebdd);color:inherit;font-size:24px;line-height:1;cursor:pointer}
+.goto-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:10px}
+.goto-letter{min-height:64px;border:1px solid var(--theme-line,#e4e4e0);border-radius:16px;background:var(--theme-surface-2,#f7f2e6);color:inherit;cursor:pointer;display:grid;place-items:center;padding:6px 0}
+.goto-letter span{font:800 24px Manrope,system-ui,sans-serif;line-height:1}
+.goto-letter small{font-size:11px;font-weight:700;opacity:.6}
+.goto-letter:active{background:var(--theme-gold,#a98d4f);color:#fff}
+.goto-flash{outline:3px solid var(--theme-gold,#a98d4f);outline-offset:2px}
+@media (max-width:760px){
+ .toolbar{flex-wrap:wrap}
+ .search-box{flex:1 1 100%}
+ .search-box input{min-height:56px;font-size:16px}
+ .search-go{width:48px;height:48px;right:4px}
+ .search-box .search-clear{width:48px;height:48px;right:56px}
+ .search-box input{padding-right:108px}
+ .go-to-btn{flex:1;min-height:56px}
+ .view-switch{flex:1}
+ .view-switch button{min-height:56px}
+ .status-filter{gap:6px}
+ .status-filter button{min-height:48px;padding:10px 14px}
+ .btn-menu{min-width:52px;min-height:52px}
+ .card-actions button{min-height:48px;padding:10px 14px}
+ .menu button{min-height:52px}
+ .modal-head>button{width:52px;height:52px}
+ .tag-review-group-chip{min-height:48px;padding:12px 16px}
+ .distance-chips button{min-height:48px;padding:10px 16px}
+ .rental-filter-panel summary{min-height:56px}
+}
+@media (prefers-reduced-motion:reduce){.goto-sheet{animation:none}}
