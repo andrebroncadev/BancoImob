@@ -10,8 +10,43 @@ const app = document.querySelector('#app');
 const themeKey='bronca-unified-theme';
 /* TEMA: sem botão flutuante (ele ficava por cima da barra inferior). O
  * controle vive no menu de perfil, aberto pelo avatar na navegação. */
-function applyTheme(theme){const root=document.documentElement;root.dataset.theme=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='dark'?'#222326':'#ffffff';const label=document.querySelector('#profile-theme');if(label)label.textContent=theme==='dark'?'☀ Modo claro':'☾ Modo escuro';}
-function toggleTheme(){const next=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}}
+function applyTheme(theme){const root=document.documentElement;root.dataset.theme=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=theme==='dark'?'☀ Modo claro':'☾ Modo escuro'});}
+/* Troca de tema como buraquinho negro/luz: a escuridão (ou a claridade)
+ * nasce do botão lua/sol e toma a tela em círculo. View Transitions
+ * quando disponível; sem ela, um círculo da cor do tema novo expande e
+ * dissolve. Interrompível: tocar de novo corta a animação atual.
+ * prefers-reduced-motion: troca simples, sem efeito. */
+let themeRevealAnim=null,themeRevealTransition=null;
+function toggleTheme(originEl){
+ const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
+ const commit=()=>{applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}};
+ const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const rect=originEl&&originEl.getBoundingClientRect?originEl.getBoundingClientRect():null;
+ if(reduced||!rect){commit();return}
+ const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+ const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+ if(themeRevealTransition&&themeRevealTransition.skipTransition)try{themeRevealTransition.skipTransition()}catch(e){}
+ if(themeRevealAnim)try{themeRevealAnim.cancel()}catch(e){}
+ if(document.startViewTransition){
+  const transition=document.startViewTransition(commit);
+  themeRevealTransition=transition;
+  transition.ready.then(()=>{
+   themeRevealAnim=document.documentElement.animate(
+    {clipPath:['circle(0px at '+x+'px '+y+'px)','circle('+radius+'px at '+x+'px '+y+'px)']},
+    {duration:620,easing:'cubic-bezier(.22,1,.36,1)',pseudoElement:'::view-transition-new(root)'});
+  }).catch(()=>{});
+  transition.finished.finally(()=>{if(themeRevealTransition===transition)themeRevealTransition=null});
+  return;
+ }
+ const veil=document.createElement('div');veil.className='theme-veil';
+ veil.style.background=next==='dark'?'#222326':'#f7f5ef';
+ document.body.append(veil);
+ themeRevealAnim=veil.animate(
+  {clipPath:['circle(0px at '+x+'px '+y+'px)','circle('+radius+'px at '+x+'px '+y+'px)']},
+  {duration:520,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'});
+ themeRevealAnim.onfinish=()=>{commit();const fade=veil.animate({opacity:[1,0]},{duration:180,easing:'ease-out',fill:'forwards'});fade.onfinish=()=>veil.remove()};
+ themeRevealAnim.oncancel=()=>{veil.remove();commit()};
+}
 (function initTheme(){let saved='light';try{saved=localStorage.getItem(themeKey)||'light'}catch(e){}applyTheme(saved)})();
 
 const state = { user: null, accountSwitch: null, brokerProfile: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], pendingReviewCounts: {}, filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
@@ -90,11 +125,11 @@ function mediaMarkup(media,index=0){
  return '<img src="'+safe(src)+'" alt="Mídia '+(index+1)+'" loading="lazy" decoding="async">';
 }
 const toastEl=()=>{let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.setAttribute('aria-live','polite');document.body.append(t)}t.classList.remove('ux-toast-out');return t};
-const say = (s,bad=false) => { const t=toastEl();t.textContent=s;t.classList.toggle('bad',bad);clearTimeout(say.t);say.t=setTimeout(()=>uxClose(t),6500); };
+const say = (s,bad=false) => { const t=toastEl();t.textContent=s;t.classList.toggle('bad',bad);t.onclick=()=>{clearTimeout(say.t);uxClose(t)};clearTimeout(say.t);say.t=setTimeout(()=>uxClose(t),bad?3600:2200); };
 /* Desfazer só onde o inverso é real (arquivar/desarquivar/dispensar):
  * o botão chama a operação contrária no banco; excluir não tem
  * desfazer e continua sem fingir que tem. */
-const sayUndo=(s,onUndo)=>{const t=toastEl();t.classList.remove('bad');t.textContent='';const span=document.createElement('span');span.textContent=s;const btn=document.createElement('button');btn.type='button';btn.className='toast-undo';btn.textContent='Desfazer';btn.onclick=async()=>{clearTimeout(say.t);uxClose(t);biHaptic(10);await onUndo()};t.append(span,btn);clearTimeout(say.t);say.t=setTimeout(()=>uxClose(t),9000);biHaptic(10);};
+const sayUndo=(s,onUndo)=>{const t=toastEl();t.classList.remove('bad');t.textContent='';const span=document.createElement('span');span.textContent=s;const btn=document.createElement('button');btn.type='button';btn.className='toast-undo';btn.textContent='Desfazer';btn.onclick=async()=>{clearTimeout(say.t);uxClose(t);biHaptic(10);await onUndo()};t.append(span,btn);clearTimeout(say.t);say.t=setTimeout(()=>uxClose(t),6000);biHaptic(10);};
 /* Leva UX: pulso de confirmação, ícone que desfoca antes de trocar,
  * origem do modal a partir do cartão tocado e scrim dos menus. */
 const uxPulse=el=>{if(!el)return;el.classList.remove('ux-confirm');void el.offsetWidth;el.classList.add('ux-confirm');setTimeout(()=>el.classList.remove('ux-confirm'),260)};
@@ -647,8 +682,8 @@ function profileMenuHtml(){
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
  /* Menu Perfil: Ferramentas por ÚLTIMO, lá embaixo perto da ilha e do
-  * polegar (pedido do Andre) — é o grupo mais usado. Conta (com Sair
-  * isolado) e Outros sistemas ficam acima. */
+  * polegar (pedido do Andre) — é o grupo mais usado. Conta e Outros sistemas ficam acima;
+  * Logout mora no canto superior do Info. */
  const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
  const pendingTotal=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
  return accountAction
@@ -656,7 +691,6 @@ function profileMenuHtml(){
   +'<button type="button" id="profile-settings">♙ Meu perfil</button>'
   +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
   +'<button type="button" id="profile-about">ⓘ Info</button>'
-  +'<hr class="tools-sep"><button type="button" id="profile-logout" class="danger-text">Sair ↗</button>'
   +'<div class="tools-group" role="presentation">Outros sistemas</div>'
   +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
   +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
@@ -730,7 +764,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -783,8 +817,10 @@ function aboutPanelHtml(){
 /* Sobre (resumo) só no perfil de usuário: abre o mesmo painel num modal. */
 function openAboutModal(){
  const overlay=document.createElement('div');overlay.className='backdrop';
- overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle"><div class="modal-head"><div><small class="kicker">SOBRE O BANCOIMOB</small><h2 id="aboutModalTitle">Resumo</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><div class="about-modal-body">'+aboutPanelHtml()+'</div></section>';
+ overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle"><div class="modal-head"><div><small class="kicker">SOBRE O BANCOIMOB</small><h2 id="aboutModalTitle">Resumo</h2></div><div class="modal-head-actions"><button type="button" class="logout-btn theme-btn" id="about-theme">'+(document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro')+'</button><button type="button" class="logout-btn" data-logout>Logout ↗</button><button type="button" data-close aria-label="Fechar">×</button></div></div><div class="about-modal-body">'+aboutPanelHtml()+'</div></section>';
  document.body.append(overlay);
+ const aboutTheme=overlay.querySelector('#about-theme');if(aboutTheme)aboutTheme.onclick=()=>toggleTheme(aboutTheme);
+ overlay.querySelector('[data-logout]').onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};
  overlay.querySelector('[data-close]').onclick=()=>uxClose(overlay);
  overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};
 }

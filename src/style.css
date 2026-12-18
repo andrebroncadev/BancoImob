@@ -1499,3 +1499,20 @@ input[type="file"]:focus{border-color:var(--theme-gold,#b49350);box-shadow:0 0 0
 /* Fila geral de avaliações (Ferramentas): nome do imóvel e aviso de edição */
 .pending-review-home{font-weight:800;margin-bottom:6px}
 .pending-review-edited{font-size:12.5px;line-height:1.45;opacity:.85;border:1px dashed var(--theme-line,var(--line));border-radius:10px;padding:8px 10px;margin-bottom:10px}
+
+/* Toast curto no topo (celular): não cobre ilha/botão inferior; toque dispensa */
+.toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto;right:12px;left:12px;margin-inline:auto;width:fit-content;max-width:min(92vw,480px);cursor:pointer}
+.toast{transform-origin:top center}
+@media(min-width:701px){.toast{left:auto;right:20px;margin-inline:0}}
+/* Logout no canto superior do Info */
+.modal-head-actions{display:flex;align-items:center;gap:8px}
+.modal-head .logout-btn{min-height:44px;padding:8px 14px;border:1px solid var(--theme-line,#e4e4e0);border-radius:10px;background:transparent;color:var(--theme-red,#b52332);font:inherit;font-weight:800;cursor:pointer}
+html[data-theme="dark"] .modal-head .logout-btn{color:#ff8a80}
+@keyframes ux-toast-in{from{opacity:0;transform:translateY(-8px) scale(.98);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
+
+/* Revelação circular do tema (buraquinho negro/luz saindo do botão) */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-old(root){z-index:1}
+::view-transition-new(root){z-index:2}
+.theme-veil{position:fixed;inset:0;z-index:200;pointer-events:none}
+.modal-head .theme-btn{color:var(--theme-text,#28292d)}
