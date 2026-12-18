@@ -1830,6 +1830,13 @@ html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
 .home-alpha-bubble.show{opacity:1;transform:translateY(-50%) scale(1)}
 .home-card.alpha-preselected{outline:2px solid var(--theme-gold,#c9a227);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.home-alpha-rail,.home-alpha-dot,.home-alpha-bubble{transition:none}}
+/* Celular: tamanho e posição do índice lateral de antes (o A-Z antigo,
+   pré-96a8859), mantendo o formato de bolinhas — 38px de largura,
+   colado à direita, do meio da tela até 150px acima da base.
+   Notebook intocado. */
+@media(max-width:600px){
+ .home-alpha-rail{right:max(1px,env(safe-area-inset-right));top:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:none;width:38px;height:auto;padding:7px 2px;justify-content:center}
+}
 /* Submenu flyout do Perfil no notebook (hover + área segura no JS). */
 @media(hover:hover) and (pointer:fine) and (min-width:900px){
  .profile-menu{overflow:visible}
