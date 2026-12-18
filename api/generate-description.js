@@ -18,32 +18,63 @@ const ROOM_PROMPT = [
   'Responda só a palavra da lista.'
 ].join('\n');
 
-function thumbUrl(url) {
+function thumbUrl(url, width) {
   const u = String(url || '');
   if (u.includes('/storage/v1/object/public/')) {
-    return u.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + (u.includes('?') ? '&' : '?') + 'width=640&quality=70';
+    return u.replace('/storage/v1/object/public/', '/storage/v1/render/image/public/') + (u.includes('?') ? '&' : '?') + 'width=' + width + '&quality=75';
   }
   return u;
 }
 
 async function fetchImage(url) {
-  for (const candidate of [thumbUrl(url), url]) {
+  /* Transformação do Storage primeiro (1024, depois 640): original de
+   * celular passa fácil de 5MB e era descartado sem tentar menor —
+   * parte grande dos "não deu pra reconhecer". */
+  const candidates = [thumbUrl(url, 1024), thumbUrl(url, 640), url];
+  for (const candidate of [...new Set(candidates)]) {
     try {
-      const r = await fetch(candidate, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'BancoImob/1.0' } });
+      const r = await fetch(candidate, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'BancoImob/1.0' } });
       if (!r.ok) continue;
-      const type = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) continue;
+      let type = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (type === 'image/jpg') type = 'image/jpeg';
+      if (!/^image\/(jpeg|png|webp|gif|heic|heif)$/.test(type)) continue;
       const buf = Buffer.from(await r.arrayBuffer());
-      if (!buf.length || buf.length > 5 * 1024 * 1024) continue;
-      return { mimeType: type === 'image/avif' ? 'image/jpeg' : type, data: buf.toString('base64') };
+      if (!buf.length || buf.length > 7 * 1024 * 1024) continue;
+      return { mimeType: type, data: buf.toString('base64') };
     } catch { /* tenta a próxima */ }
   }
   return null;
 }
 
+const ROOM_SYNONYMS = {
+  'piscina-privativa': 'piscina', 'piscina-aquecida': 'piscina', 'deck': 'area-externa',
+  'quintal': 'area-externa', 'jardim': 'area-externa', 'area-externa': 'area-externa',
+  'externa': 'area-externa', 'exterior': 'fachada', 'frente': 'fachada',
+  'estar': 'sala', 'jantar': 'sala', 'living': 'sala', 'copa': 'cozinha',
+  'dormitorio': 'quarto', 'lavabo': 'banheiro', 'sacada': 'varanda',
+  'terraco': 'varanda', 'gourmet': 'churrasqueira', 'vaga': 'garagem',
+  'vagas': 'garagem', 'mar': 'vista', 'paisagem': 'vista', 'outro': 'outros',
+  'outra': 'outros', 'suite': 'suite', 'suites': 'suite', 'quartos': 'quarto'
+};
+function parseRoomSlug(text) {
+  const raw = String(text || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const words = raw.split(/[^a-z-]+/).filter(Boolean);
+  for (const w of words) {
+    if (ROOM_SLUGS.includes(w)) return w;
+    if (ROOM_SYNONYMS[w]) return ROOM_SYNONYMS[w];
+  }
+  const joined = words.join('-');
+  if (ROOM_SLUGS.includes(joined)) return joined;
+  if (ROOM_SYNONYMS[joined]) return ROOM_SYNONYMS[joined];
+  return ROOM_SLUGS.find(s => raw.includes(s)) || '';
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 async function classifyOne(photo, geminiKey) {
   const image = await fetchImage(photo.url);
-  if (!image) return { id: photo.id, ok: false, error: 'Não consegui baixar a foto.' };
+  if (!image) return { id: photo.id, ok: false, retryable: true, error: 'Não consegui baixar a foto.' };
   const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
   const call = async modelName => {
@@ -52,26 +83,38 @@ async function classifyOne(photo, geminiKey) {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: ROOM_PROMPT }, { inlineData: image }] }],
-        generationConfig: { maxOutputTokens: 16, temperature: 0 }
+        /* maxOutputTokens 16 cortava a resposta: modelo com thinking
+         * gasta o orçamento pensando e devolve texto vazio
+         * (MAX_TOKENS) — foi o grosso dos 57% sem reconhecimento.
+         * thinkingBudget 0 + folga resolve. */
+        generationConfig: { maxOutputTokens: 256, temperature: 0, thinkingConfig: { thinkingBudget: 0 } }
       }),
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(30000)
     });
     const result = await response.json().catch(() => ({}));
     return { response, result };
   };
-  let attempt = await call(model);
-  if (!attempt.response.ok && [404, 429, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel !== model) {
-    attempt = await call(fallbackModel);
+  /* Até 3 tentativas: principal, fallback, e de novo com espera em
+   * 429/5xx (cota gratuita estoura fácil em fila de 1000 fotos). */
+  const models = [model, fallbackModel, fallbackModel].filter((m, i, a) => m && a.indexOf(m) === i || i === 2);
+  let last = null;
+  for (let i = 0; i < models.length; i++) {
+    if (i) await sleep(i === 1 ? 800 : 3500);
+    let attempt;
+    try { attempt = await call(models[i]); }
+    catch (error) { last = { status: 0, msg: error?.message || 'timeout' }; continue; }
+    if (attempt.response.ok) {
+      const text = (attempt.result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join(' ');
+      const slug = parseRoomSlug(text);
+      if (slug) return { id: photo.id, ok: true, ambiente: slug };
+      last = { status: 200, msg: 'resposta vazia/fora da lista: ' + text.slice(0, 60) };
+      continue;
+    }
+    last = { status: attempt.response.status, msg: attempt.result?.error?.message || ('HTTP ' + attempt.response.status) };
+    if (![404, 429, 500, 502, 503, 504].includes(attempt.response.status)) break;
   }
-  if (!attempt.response.ok) {
-    const msg = attempt.result?.error?.message || ('HTTP ' + attempt.response.status);
-    return { id: photo.id, ok: false, error: 'Gemini recusou (' + attempt.response.status + '): ' + msg };
-  }
-  const raw = (attempt.result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join(' ').trim().toLowerCase()
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z-]/g, '');
-  const slug = ROOM_SLUGS.includes(raw) ? raw : (ROOM_SLUGS.find(s => raw.includes(s)) || '');
-  if (!slug) return { id: photo.id, ok: false, error: 'A IA não reconheceu o cômodo.' };
-  return { id: photo.id, ok: true, ambiente: slug };
+  console.error('[BancoImob classify-photos] foto', photo.id, 'falhou:', last?.status, last?.msg);
+  return { id: photo.id, ok: false, retryable: true, error: 'Gemini não classificou (' + (last?.status || 'rede') + '): ' + (last?.msg || '') };
 }
 
 async function handleClassifyPhotos(req, res, { supabaseUrl, supabaseKey, geminiKey }) {
@@ -84,10 +127,12 @@ async function handleClassifyPhotos(req, res, { supabaseUrl, supabaseKey, gemini
   const user = await authResponse.json().catch(() => ({}));
   const isAdmin = String(user.email || '').toLowerCase() === ADMIN_EMAIL;
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const force = body.force === true;
   const ids = [...new Set((Array.isArray(body.photoIds) ? body.photoIds : []).map(x => String(x || '').trim()).filter(x => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 6);
   if (!ids.length) return res.status(400).json({ error: 'Nenhuma foto informada.' });
   const svc = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey };
-  const listResponse = await fetch(supabaseUrl + '/rest/v1/mare_fotos_imovel?select=id,imovel_id,user_id,url,legenda,ambiente&id=in.(' + ids.join(',') + ')', { headers: svc });
+  let listResponse = await fetch(supabaseUrl + '/rest/v1/mare_fotos_imovel?select=id,imovel_id,user_id,url,legenda,ambiente,ambiente_fonte&id=in.(' + ids.join(',') + ')', { headers: svc });
+  if (!listResponse.ok) listResponse = await fetch(supabaseUrl + '/rest/v1/mare_fotos_imovel?select=id,imovel_id,user_id,url,legenda,ambiente&id=in.(' + ids.join(',') + ')', { headers: svc });
   if (!listResponse.ok) return res.status(502).json({ error: 'Não consegui ler as fotos no banco.' });
   const photos = await listResponse.json().catch(() => []);
   const results = [];
@@ -96,7 +141,7 @@ async function handleClassifyPhotos(req, res, { supabaseUrl, supabaseKey, gemini
     const photo = photos.find(p => p.id === id);
     if (!photo) { results.push({ id, ok: false, error: 'Foto não encontrada.' }); continue; }
     if (!isAdmin && photo.user_id !== user.id) { results.push({ id, ok: false, error: 'Foto de outro corretor.' }); continue; }
-    if (photo.ambiente) { results.push({ id, ok: true, ambiente: photo.ambiente, skipped: true }); continue; }
+    if (photo.ambiente && !(force && ids.length === 1 && photo.ambiente_fonte !== 'manual')) { results.push({ id, ok: true, ambiente: photo.ambiente, skipped: true }); continue; }
     if (/^video(?::|$)/i.test(String(photo.legenda || '')) || /\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(String(photo.url || ''))) {
       results.push({ id, ok: false, skipped: true, error: 'Vídeo não é etiquetado.' }); continue;
     }
@@ -112,7 +157,7 @@ async function handleClassifyPhotos(req, res, { supabaseUrl, supabaseKey, gemini
         /* Grava só se continua sem etiqueta: manual feita no meio do
          * caminho vence a automática. ambiente_fonte é opcional
          * (migration); sem a coluna, grava só o ambiente. */
-        const patch = async payload => fetch(supabaseUrl + '/rest/v1/mare_fotos_imovel?id=eq.' + photo.id + '&ambiente=is.null', {
+        const patch = async payload => fetch(supabaseUrl + '/rest/v1/mare_fotos_imovel?id=eq.' + photo.id + (force ? '&ambiente_fonte=neq.manual' : '&ambiente=is.null'), {
           method: 'PATCH',
           headers: { ...svc, 'Content-Type': 'application/json', Prefer: 'return=representation' },
           body: JSON.stringify(payload)
@@ -127,7 +172,7 @@ async function handleClassifyPhotos(req, res, { supabaseUrl, supabaseKey, gemini
       }
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all([worker(), worker()]);
   return res.status(200).json({ results });
 }
 

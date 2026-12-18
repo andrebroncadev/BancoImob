@@ -1529,3 +1529,24 @@ html[data-theme="dark"] .modal-head .logout-btn{color:#ff8a80}
 .analytics-activity-row span:first-child{width:130px;flex:none}
 .analytics-activity-bar{flex:1;height:8px;border-radius:8px;background:var(--theme-line,#e8e1d3);overflow:hidden}
 .analytics-activity-bar i{display:block;height:100%;background:var(--theme-gold,#b49350);border-radius:8px}
+
+/* Revisar etiquetas (swipe) */
+.tag-review-backdrop{align-items:stretch}
+.tag-review{width:min(100%,640px);margin:auto;max-height:96vh;overflow:auto;background:var(--theme-surface,#fff);color:var(--theme-text);border-radius:18px;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.tag-review-card{position:relative;border-radius:16px;overflow:hidden;touch-action:pan-y;cursor:grab;transition:transform .32s cubic-bezier(.2,1.4,.4,1);user-select:none;-webkit-user-select:none;background:#101826}
+.tag-review-card.dragging{transition:none;cursor:grabbing}
+.tag-review-card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;pointer-events:none}
+.tag-review-card.is-small img{aspect-ratio:16/9}
+.tag-review-room{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);font-size:clamp(30px,9vw,46px);font-weight:900;letter-spacing:.06em;color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.75),0 1px 3px rgba(0,0,0,.9);pointer-events:none;white-space:nowrap}
+.tag-review-home{position:absolute;left:14px;top:12px;background:rgba(10,20,34,.66);color:#f4ecd8;border-radius:30px;padding:5px 12px;font-size:12px;font-weight:700;pointer-events:none;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag-review-stamp{position:absolute;top:16px;font-size:26px;font-weight:900;padding:4px 14px;border:3px solid;border-radius:10px;opacity:0;pointer-events:none;background:rgba(0,0,0,.25)}
+.tag-review-stamp.is-yes{right:16px;color:#4ade80;border-color:#4ade80;transform:rotate(10deg)}
+.tag-review-stamp.is-no{left:16px;color:#f87171;border-color:#f87171;transform:rotate(-10deg)}
+.tag-review-actions{display:flex;gap:10px;margin-top:16px}
+.tag-review-actions .btn{flex:1;min-height:56px;font-size:16px;font-weight:800;border-radius:14px}
+.tag-review-yes{background:#15803d;color:#fff;border:0}
+.tag-review-no{background:#b91c1c;color:#fff;border:0}
+.tag-review-skip{flex:0 0 84px!important}
+.tag-review-chips{margin-top:16px}
+.tag-review-chips .room-chip-edit{min-height:52px;font-size:15px;font-weight:700}
+@media(prefers-reduced-motion:reduce){.tag-review-card{transition:none}}

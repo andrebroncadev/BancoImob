@@ -355,11 +355,11 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
         const group = rest.map((item, i) => ({ item, index: i + 1 })).filter(x => x.item.ambiente === slug);
         if (!group.length) return '';
         return '<h3 class="gallery-room-title">' + label + ' <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3>' +
-          '<div class="strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>';
+          '<div class="mosaic strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>';
       }).join('') + (() => {
         const group = rest.map((item, i) => ({ item, index: i + 1 })).filter(x => !x.item.ambiente);
         return group.length
-          ? '<h3 class="gallery-room-title">Outras fotos <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3><div class="strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>'
+          ? '<h3 class="gallery-room-title">Outras fotos <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3><div class="mosaic strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>'
           : '';
       })()
     : '';
@@ -380,8 +380,9 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const amenitiesHtml = amenities.length
     ? '<section class="section" data-track-section="comodidades"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map((item, i) => {
         const room = amenityRoom[String(item).toLowerCase()];
-        return room && roomsPresent.some(r => r.slug === room)
-          ? '<button type="button" class="tag-btn assemble" style="--i:' + i + '" data-amenity-room="' + room + '" data-amenity="' + escapeHtml(item) + '">' + escapeHtml(item) + ' · ver foto</button>'
+        const hasPhoto = room && roomsPresent.some(r => r.slug === room);
+        return room
+          ? '<button type="button" class="tag-btn assemble" style="--i:' + i + '" data-amenity-room="' + room + '" data-amenity="' + escapeHtml(item) + '">' + escapeHtml(item) + (hasPhoto ? ' · ver foto' : '') + '</button>'
           : '<span class="assemble" style="--i:' + i + '">' + escapeHtml(item) + '</span>';
       }).join('') + '</div></section>'
     : '';
@@ -573,7 +574,7 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
 .fact{font-size:12px;font-weight:600;padding:9px 13px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}
 .gallery-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
-.room-tag{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.66);color:#e8d6aa;border:1px solid #ffffff2e;border-radius:30px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;backdrop-filter:blur(4px)}.room-tag-hero{left:14px;bottom:14px}.gallery-room-title{margin:18px 2px 10px;font-size:16px;color:var(--navy)}.gallery-room-title small{opacity:.65;font-weight:600;font-size:12px}.room-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.amenity-toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);z-index:90;background:rgba(10,20,34,.92);color:#f4ecd8;border:1px solid #ffffff2e;border-radius:30px;padding:11px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.28s;max-width:88vw;text-align:center}.amenity-toast.show{opacity:1;transform:translate(-50%,0)}.room-tag{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.66);color:#e8d6aa;border:1px solid #ffffff2e;border-radius:30px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;backdrop-filter:blur(4px)}.room-tag-hero{left:14px;bottom:14px}.gallery-room-title{margin:18px 2px 10px;font-size:16px;color:var(--navy)}.gallery-room-title small{opacity:.65;font-weight:600;font-size:12px}.room-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .room-chips::-webkit-scrollbar{display:none}
 .room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
 .room-chip:hover{border-color:var(--gold)}
@@ -827,7 +828,7 @@ gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListen
 gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 var go=document.getElementById('gallery-open');if(go)go.addEventListener('click',function(){gridOpen('');});
 document.querySelectorAll('[data-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.room;gridOpen(room==='__all'?'':room);});});
-document.querySelectorAll('[data-amenity-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.amenityRoom;var filtered=LB.filter(function(item){return item.ambiente===room;});if(!filtered.length)return;view=filtered;show(0);});});
+document.querySelectorAll('[data-amenity-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.amenityRoom;var filtered=LB.filter(function(item){return item.ambiente===room;});if(filtered.length){view=filtered;show(0);return;}var t=document.getElementById('amenity-toast');if(!t){t=document.createElement('div');t.id='amenity-toast';t.className='amenity-toast';document.body.appendChild(t);}t.textContent='Ainda não tem foto de '+(ROOM_LABELS[room]||room).toLowerCase()+' neste anúncio.';t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},2400);});});
 var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('click',function(){gridClose(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
 })();
