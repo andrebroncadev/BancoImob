@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#ffffff"><meta name="description" content="BancoImob — gestão de imóveis de temporada."><title>BancoImob — Gestão de temporada</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"></head><body><div id="app">Carregando BancoImob…</div><script type="module" src="/src/main.js"></script>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#ffffff"><meta name="description" content="BancoImob — gestão de imóveis de temporada."><title>BancoImob — Gestão de temporada</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"></head><body><div id="app" aria-busy="true" aria-label="Carregando BancoImob"><style>.boot-sk{max-width:1120px;margin:auto;padding:26px 18px;display:grid;gap:12px}.boot-sk i{display:block;border-radius:14px;background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd 60%);background-size:200% 100%;animation:boot-shimmer 1.15s linear infinite}.boot-sk .b1{height:54px}.boot-sk .b2{height:168px}.boot-sk .b3{height:168px}@keyframes boot-shimmer{from{background-position:120% 0}to{background-position:-80% 0}}@media(prefers-reduced-motion:reduce){.boot-sk i{animation:none}}@media(prefers-reduced-motion:reduce){#unifiedSettingsBackdrop,#unifiedSettingsDrawer,#unifiedSettingsPage .usp-switch span:before{transition:none}}
+</style><div class="boot-sk"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div></div><script type="module" src="/src/main.js"></script>
 <script type="module" src="/src/listing-ad-launcher.js"></script><style id="unified-settings-style">
 #themeToggle,.theme-toggle{display:none!important}
 .unified-burger{display:inline-grid;gap:4px;flex:0 0 20px;width:20px;margin-right:9px;vertical-align:middle}
 .unified-burger i{display:block;height:2px;width:19px;border-radius:2px;background:currentColor}
 .settings-brand-trigger{cursor:pointer!important}
-#unifiedSettingsBackdrop{position:fixed;inset:0;z-index:10020;background:#0008;opacity:0;visibility:hidden;transition:opacity .2s}
+#unifiedSettingsBackdrop{position:fixed;inset:0;z-index:10020;background:#0008;opacity:0;visibility:hidden;transition:opacity .18s cubic-bezier(.22,1,.36,1)}
 #unifiedSettingsBackdrop.open{opacity:1;visibility:visible}
-#unifiedSettingsDrawer{position:fixed;z-index:10021;inset:0 auto 0 0;width:min(330px,88vw);padding:18px;background:var(--surface,#fffefa);color:var(--text,#28292d);border-right:1px solid var(--line,#d8d6d0);box-shadow:8px 0 35px #0002;transform:translateX(-102%);transition:transform .22s;display:flex;flex-direction:column;gap:7px;overflow:auto;font:16px/1.45 system-ui,sans-serif}
+#unifiedSettingsDrawer{position:fixed;z-index:10021;inset:0 auto 0 0;width:min(330px,88vw);padding:18px;background:var(--surface,#fffefa);color:var(--text,#28292d);border-right:1px solid var(--line,#d8d6d0);box-shadow:8px 0 35px #0002;transform:translateX(-102%);transition:transform .22s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;gap:7px;overflow:auto;font:16px/1.45 system-ui,sans-serif}
 #unifiedSettingsDrawer.open{transform:translateX(0)}
 #unifiedSettingsDrawer .usd-head{display:flex;align-items:center;justify-content:space-between;padding:6px 0 15px;border-bottom:1px solid var(--line,#d8d6d0);margin-bottom:7px}
 #unifiedSettingsDrawer .usd-title{font-weight:800;font-size:1.04rem}
@@ -31,7 +32,7 @@
 #unifiedSettingsPage .usp-switch{width:46px;height:27px;position:relative;flex:0 0 46px}
 #unifiedSettingsPage .usp-switch input{position:absolute;opacity:0;width:1px;height:1px}
 #unifiedSettingsPage .usp-switch span{position:absolute;inset:0;border-radius:30px;background:var(--surface2,var(--surface-2,#e9e8e5));border:1px solid var(--line,#d8d6d0)}
-#unifiedSettingsPage .usp-switch span:before{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;border-radius:50%;background:var(--muted,#6f7075);transition:transform .18s}
+#unifiedSettingsPage .usp-switch span:before{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;border-radius:50%;background:var(--muted,#6f7075);transition:transform .18s cubic-bezier(.22,1,.36,1)}
 #unifiedSettingsPage .usp-switch input:checked+span{background:var(--navy,#17324f)}
 #unifiedSettingsPage .usp-switch input:checked+span:before{transform:translateX(19px);background:#fff}
 @media(max-width:480px){#unifiedSettingsPage .usp-item{align-items:flex-start}#unifiedSettingsPage .usp-action{padding:9px 10px;font-size:.9rem}}

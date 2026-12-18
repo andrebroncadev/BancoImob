@@ -310,7 +310,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   })();
   const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
     ? '<section class="broker-contact"><div class="broker-contact-card">' +
-      (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
+      (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '" loading="lazy" decoding="async">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
       '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
       (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
       instagramLinkHtml(broker.instagram_handle, broker.instagram_url, 'display:inline-flex;align-items:center;gap:6px;margin-top:4px;color:inherit;text-decoration:none;font-size:14px;font-weight:700') +
@@ -471,7 +471,7 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .broker-contact{display:flex;justify-content:flex-start;align-items:center;margin:16px 0 8px}.broker-contact-card{display:flex;align-items:center;justify-content:flex-start;gap:12px;text-align:left}.broker-contact-card img,.broker-contact-placeholder{width:48px;height:48px;flex:0 0 48px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e9e4d8;color:#17345b;font-weight:800}.broker-contact-card>div{display:flex;flex-direction:column;gap:4px}.broker-contact-card small{font-size:12px;color:var(--muted)}.broker-contact-details{min-width:0}.broker-document-link{display:inline-block;width:fit-content;margin-top:2px;color:var(--gold,#a27b37);font-size:12px;font-weight:750;text-decoration:underline;text-underline-offset:3px}.broker-contact{margin:22px 0 10px}.broker-contact-card{min-height:56px}
 html{scroll-behavior:smooth}
 .broker-contact-card{flex:1}
-.broker-creci-chevron{margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:0;color:var(--gold,#a27b37);text-decoration:none;font-size:11px;font-weight:800;letter-spacing:.08em;padding:6px 10px;border-radius:14px;animation:creciBounce 1.8s ease-in-out infinite}
+.broker-creci-chevron{margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:0;color:var(--gold,#a27b37);text-decoration:none;font-size:11px;font-weight:800;letter-spacing:.08em;padding:6px 10px;border-radius:14px;animation:creciBounce 1.8s cubic-bezier(.45,0,.55,1) 2}
 .broker-creci-chevron svg{width:26px;height:26px}
 @keyframes creciBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
 .creci-section{scroll-margin-top:16px}
@@ -499,7 +499,7 @@ html{scroll-behavior:smooth}
 #lightbox-close-bottom{background:rgba(255,255,255,.16);border-color:#ffffff66}
 .lb-hint{position:absolute;left:50%;bottom:162px;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:10px;background:rgba(10,20,34,.78);color:#fff;border:1px solid #ffffff33;border-radius:30px;padding:9px 16px;font-size:13px;font-weight:600;pointer-events:none;white-space:nowrap}
 .lb-hint[hidden]{display:none}
-.lb-hint svg{animation:lb-swipe 1.6s ease-in-out infinite}
+.lb-hint svg{animation:lb-swipe 1.6s cubic-bezier(.45,0,.55,1) 3}
 @keyframes lb-swipe{0%,100%{transform:translateX(-5px)}50%{transform:translateX(5px)}}
 .lightbox-close{position:absolute;z-index:10;top:14px;right:14px;width:50px;height:50px;border-radius:50%;border:1px solid #ffffff55;background:rgba(10,20,34,.78);color:#fff;font-size:24px;cursor:pointer;line-height:1;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .hero-play{position:absolute;z-index:3;left:50%;top:42%;transform:translate(-50%,-50%);display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:rgba(23,52,91,.88);color:#fff;font-size:26px;padding-left:5px;box-shadow:0 8px 28px rgba(8,19,34,.45);pointer-events:none}
@@ -550,11 +550,11 @@ html{scroll-behavior:smooth}
 .photo-count .pc-bar{background:#263242}
 }
 a,button{cursor:pointer;-webkit-tap-highlight-color:transparent}
-a{transition:opacity .15s ease}
+a{transition:opacity .15s cubic-bezier(.22,1,.36,1)}
 a:hover{opacity:.82;text-decoration:underline;text-underline-offset:3px}
-button{transition:transform .12s ease,opacity .15s ease,box-shadow .15s ease}
+button{transition:transform .14s cubic-bezier(.22,1,.36,1),opacity .15s cubic-bezier(.22,1,.36,1),box-shadow .15s cubic-bezier(.22,1,.36,1)}
 button:hover{opacity:.92}
-button:active,a:active{transform:scale(.98)}
+button:active,a:active{transform:scale(.97)}
 a:focus-visible,button:focus-visible{outline:2px solid #2f6fb2;outline-offset:2px;border-radius:8px}
 
 /* ===== Layered shadows + anúncio se montando (2026-12-18) =====
@@ -570,12 +570,14 @@ body{overflow-x:hidden}
 .reactions,.photo-count,.gallery-btn,.room-chip,.tags span,.tags .tag-btn,.mosaic figure,.strip figure{box-shadow:var(--shadow-layered-sm)}
 .reserve-btn{box-shadow:var(--shadow-layered-btn)}
 .broker-contact-card img,.broker-contact-placeholder{box-shadow:var(--shadow-layered-sm)}
-@keyframes assemble-in{from{opacity:0;transform:translateX(64px)}60%{opacity:1}to{opacity:1;transform:none}}
-.assemble{animation:assemble-in .55s cubic-bezier(.22,1.2,.36,1) backwards;animation-delay:calc(120ms + var(--i,0)*55ms)}
-@keyframes talk-rise{from{opacity:0;transform:translateY(88px) scale(.78)}60%{opacity:1}to{opacity:1;transform:none}}
-.reserve-btn{animation:talk-rise .6s cubic-bezier(.22,1.3,.36,1) .35s backwards;transform-origin:left bottom}
+@keyframes assemble-in{from{opacity:0;transform:translateY(8px);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
+.assemble{animation:assemble-in .45s cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(80ms + var(--i,0)*45ms)}
+@keyframes talk-rise{from{opacity:0;transform:translateY(12px) scale(.97);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
+.reserve-btn{animation:talk-rise .38s cubic-bezier(.22,1,.36,1) .2s backwards;transform-origin:left bottom}
 @media (prefers-color-scheme:dark){:root{--shadow-layered:0 1px 2px rgba(0,0,0,.35),0 4px 10px rgba(0,0,0,.32),0 12px 28px rgba(0,0,0,.36),0 28px 56px rgba(0,0,0,.40);--shadow-layered-sm:0 1px 2px rgba(0,0,0,.32),0 3px 8px rgba(0,0,0,.30),0 10px 24px rgba(0,0,0,.34);--shadow-layered-btn:0 1px 2px rgba(0,0,0,.40),0 4px 12px rgba(0,0,0,.38),0 14px 32px rgba(0,0,0,.44)}}
-@media (prefers-reduced-motion:reduce){.assemble,.reserve-btn{animation:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd 60%);background-size:200% 100%}
+.description,.creci-card,.review-card,.mosaic figure,.strip figure{content-visibility:auto;contain-intrinsic-size:auto 220px}
 </style>
 </head>
 <body>
@@ -601,7 +603,7 @@ ${reserveHtml}
 </div>
 <div class="lightbox" id="lightbox" role="dialog" aria-label="Fotos do imóvel" aria-hidden="true">
 <button class="lightbox-close" id="lightbox-close" aria-label="Fechar">×</button>
-<div class="lb-stage"><img id="lightbox-img" src="" alt="">
+<div class="lb-stage"><img id="lightbox-img" src="" alt="" decoding="async">
 <video id="lightbox-video" controls playsinline preload="none" hidden></video>
 <iframe id="lightbox-frame" title="Vídeo do imóvel" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen hidden></iframe></div>
 <div class="lb-hint" id="lightbox-hint" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11.5V6a1.8 1.8 0 0 1 3.6 0v4.5"/><path d="M12.6 10.5V5.2a1.8 1.8 0 0 1 3.6 0V12"/><path d="M16.2 11V7a1.8 1.8 0 0 1 3.6 0v6.5c0 4-2.6 7-6.8 7S6 17.8 5 14.6L3.6 10.4A1.8 1.8 0 0 1 6.9 9L9 12"/></svg><span>Deslize o dedo ou toque em Próxima</span></div>
@@ -903,7 +905,7 @@ function creciPageHtml(profile) {
     ? '<section class="card" id="documento"><h2>Documento profissional de ' + escapeHtml(nome) + '</h2>' +
       (isPdf
         ? '<iframe class="doc" src="' + escapeHtml(documentUrl) + '#toolbar=0&navpanes=0" title="Documento profissional CRECI"></iframe>'
-        : '<img class="doc-img" src="' + escapeHtml(documentUrl) + '" alt="Documento profissional CRECI">') +
+        : '<img class="doc-img" src="' + escapeHtml(documentUrl) + '" alt="Documento profissional CRECI" loading="lazy" decoding="async">') +
       '<a class="btn secondary" href="' + escapeHtml(documentUrl) + '" target="_blank" rel="noopener noreferrer">Abrir documento em tela cheia ↗</a></section>'
     : '';
   return `<!doctype html>
@@ -943,7 +945,7 @@ footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 <p class="lead">Você sabe com quem está negociando. O CRECI comprova isso.</p>
 
 <section class="card broker">
-${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
+${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) + '" loading="lazy" decoding="async">' : '<span class="ph">' + escapeHtml(nome.trim().charAt(0).toUpperCase() || 'C') + '</span>'}
 <div><b>${escapeHtml(nome)}</b><span>Corretor de imóveis</span>${creci ? '<br><span class="badge">CRECI ' + escapeHtml(creci) + '</span>' : ''}${documentUrl ? '<br><a href="#documento" style="display:inline-flex;align-items:center;gap:4px;margin-top:10px;background:#ffffff;color:#17345b;text-decoration:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid #bcd2ea">Ver documento <span style="font-size:14px;line-height:1">&#8964;</span></a>' : ''}${instagramLinkHtml(profile?.instagram_handle, profile?.instagram_url, 'display:inline-flex;align-items:center;gap:6px;margin-top:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:700') ? '<br>' + instagramLinkHtml(profile?.instagram_handle, profile?.instagram_url, 'display:inline-flex;align-items:center;gap:6px;margin-top:10px;color:inherit;text-decoration:none;font-size:14px;font-weight:700') : ''}</div>
 
 </section>

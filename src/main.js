@@ -86,19 +86,41 @@ async function uploadVideoPoster(source,homeId){
 function mediaMarkup(media,index=0){
  const src=String(media?.kind||'').startsWith('new')?media.preview:media?.url||'';
  if(mediaIsVideo(media)){const embed=videoEmbedUrl(src);if(embed&&!/\.(mp4|webm|mov)(?:$|\?)/i.test(embed))return '<iframe class="media-video-frame" src="'+safe(embed)+'" title="Vídeo do imóvel '+(index+1)+'" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>';const poster=mediaPosterUrl(media);return '<video class="media-video-frame" src="'+safe(src)+'"'+(poster?' poster="'+safe(poster)+'"':'')+' controls playsinline preload="metadata"></video>'}
- return '<img src="'+safe(src)+'" alt="Mídia '+(index+1)+'">';
+ return '<img src="'+safe(src)+'" alt="Mídia '+(index+1)+'" loading="lazy" decoding="async">';
 }
-const say = (s,bad=false) => { let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';document.body.append(t)}t.textContent=s;t.classList.toggle('bad',bad);t.classList.remove('ux-pulse');void t.offsetWidth;t.classList.add('ux-pulse');clearTimeout(say.t);say.t=setTimeout(()=>t.remove(),6500); };
+const say = (s,bad=false) => { let t=document.querySelector('.toast');if(!t){t=document.createElement('div');t.className='toast';t.setAttribute('role','status');document.body.append(t)}t.classList.remove('ux-toast-out');t.textContent=s;t.classList.toggle('bad',bad);clearTimeout(say.t);say.t=setTimeout(()=>uxClose(t),6500); };
 /* Leva UX: pulso de confirmação, ícone que desfoca antes de trocar,
  * origem do modal a partir do cartão tocado e scrim dos menus. */
-const uxPulse=el=>{if(!el)return;el.classList.remove('ux-pulse');void el.offsetWidth;el.classList.add('ux-pulse');setTimeout(()=>el.classList.remove('ux-pulse'),450)};
-const uxIconSwap=(el,tempText)=>{if(!el||el.dataset.uxBusy)return;el.dataset.uxBusy='1';const original=el.textContent;el.classList.add('ux-icon-swap','ux-blur');setTimeout(()=>{el.textContent=tempText;el.classList.remove('ux-blur');uxPulse(el);setTimeout(()=>{el.classList.add('ux-blur');setTimeout(()=>{el.textContent=original;el.classList.remove('ux-blur');delete el.dataset.uxBusy},170)},1600)},170)};
+const uxPulse=el=>{if(!el)return;el.classList.remove('ux-confirm');void el.offsetWidth;el.classList.add('ux-confirm');setTimeout(()=>el.classList.remove('ux-confirm'),260)};
+const uxIconSwap=(el,tempText)=>{if(!el||el.dataset.uxBusy)return;el.dataset.uxBusy='1';const original=el.textContent;el.classList.add('ux-icon-swap','ux-blur');setTimeout(()=>{el.textContent=tempText;el.classList.remove('ux-blur');setTimeout(()=>{el.classList.add('ux-blur');setTimeout(()=>{el.textContent=original;el.classList.remove('ux-blur');delete el.dataset.uxBusy},140)},1600)},140)};
 /* Squash and stretch dos toggles: ao trocar de lado/opção o controle
  * estica na direção da troca, amassa um pouco e assenta com spring.
  * WAAPI: tocar de novo no meio cancela a animação anterior e recomeça
  * do estado atual, sem salto. Reduced-motion: nada anima. */
 const uxReducedMotion=()=>!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
-const uxSquash=(el,dir=0,base='')=>{if(!el||uxReducedMotion()||!el.animate)return;if(el._uxSquashAnim)el._uxSquashAnim.cancel();const prevOrigin=el.style.transformOrigin;el.style.transformOrigin=dir>0?'left center':dir<0?'right center':'center';el._uxSquashAnim=el.animate([{transform:base+'scale(1,1)'},{transform:base+'scale(1.16,.84)',offset:.38},{transform:base+'scale(.96,1.05)',offset:.72},{transform:base+'scale(1,1)'}],{duration:340,easing:'cubic-bezier(.22,1.36,.36,1)'});el._uxSquashAnim.onfinish=()=>{el.style.transformOrigin=prevOrigin;el._uxSquashAnim=null}};
+/* ===== Motion (Emil primário, Jakub secundário) =====
+ * Saída sutil e interrompível de overlay/toast/cartão: WAAPI 160ms,
+ * opacity+translateY(4px)+blur(2px), sem bounce; reduced-motion ou
+ * segundo toque fecha na hora. Quem chama passa done p/ limpeza
+ * (revogar URL etc.) — roda depois da saída, uma vez só. */
+const uxClose=(el,done)=>{if(!el||el.dataset.uxClosing)return;el.dataset.uxClosing='1';const finish=()=>{el.remove();if(done)done()};if(uxReducedMotion()||!el.animate||!el.isConnected){finish();return}el.classList.add('ux-closing');el.style.pointerEvents='none';const anim=el.animate([{opacity:1,transform:'translateY(0) scale(1)',filter:'blur(0)'},{opacity:0,transform:'translateY(4px) scale(.99)',filter:'blur(2px)'}],{duration:160,easing:'cubic-bezier(.5,0,.75,0)',fill:'forwards'});anim.onfinish=finish;setTimeout(()=>{if(el.isConnected)finish()},220)};
+/* Botão async padronizado: trava duplo clique, spinner + aria-busy,
+ * restaura o rótulo original. Sem inventar percentual. */
+const uxSetBusy=(btn,busy,label)=>{if(!btn)return;if(busy){if(btn.dataset.uxBusyBtn)return;btn.dataset.uxBusyBtn='1';btn._uxOrigHtml=btn.innerHTML;btn.disabled=true;btn.setAttribute('aria-busy','true');btn.innerHTML='<span class="ux-spinner" aria-hidden="true"></span>'+(label||btn.textContent.trim())}else{delete btn.dataset.uxBusyBtn;uxSetBusy(btn,false);btn.removeAttribute('aria-busy');if(btn._uxOrigHtml!=null){btn.innerHTML=btn._uxOrigHtml;btn._uxOrigHtml=null}}};
+/* Barra de progresso do topo: indeterminada e honesta — só aparece
+ * enquanto há fetch de verdade (load, Acessos, perfil, proprietários). */
+let uxProgressCount=0;
+const uxProgressStart=()=>{uxProgressCount++;let bar=document.querySelector('.ux-nav-progress');if(!bar){bar=document.createElement('div');bar.className='ux-nav-progress';bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Carregando');bar.innerHTML='<i></i>';document.body.append(bar)}bar.classList.add('is-on')};
+const uxProgressStop=()=>{uxProgressCount=Math.max(0,uxProgressCount-1);if(!uxProgressCount){const bar=document.querySelector('.ux-nav-progress');if(bar)bar.classList.remove('is-on')}};
+/* Progresso de upload: barra indeterminada com etapa real
+ * (foto/documento/salvando) — o Supabase não expõe % aqui, então
+ * nada de percentual inventado. */
+const uxUploadProgress=(host,label)=>{if(!host)return null;let el=host.querySelector(':scope > .ux-upload-progress');if(!el){el=document.createElement('div');el.className='ux-upload-progress';el.setAttribute('role','progressbar');el.setAttribute('aria-label',label||'Enviando arquivo');el.innerHTML='<span></span><i><b></b></i>';host.append(el)}el.querySelector('span').textContent=label||'Enviando…';return el};
+const uxUploadDone=host=>{const el=host&&host.querySelector(':scope > .ux-upload-progress');if(el)uxClose(el)};
+/* Skeleton com a forma da tela (sem pulo de layout), aria-busy. */
+const skeletonHtml=(label,kind='row',count=3)=>'<div class="skeleton-list skeleton-'+kind+'-list" aria-busy="true" aria-label="'+label+'">'+Array.from({length:count},()=>'<div class="skeleton skeleton-'+kind+'"></div>').join('')+'</div>';
+
+const uxSquash=(el,dir=0,base='')=>{if(!el||uxReducedMotion()||!el.animate)return;if(el._uxSquashAnim)el._uxSquashAnim.cancel();const prevOrigin=el.style.transformOrigin;el.style.transformOrigin=dir>0?'left center':dir<0?'right center':'center';el._uxSquashAnim=el.animate([{transform:base+'scale(1,1)'},{transform:base+'scale(1.06,.96)',offset:.4},{transform:base+'scale(.99,1.015)',offset:.75},{transform:base+'scale(1,1)'}],{duration:220,easing:'cubic-bezier(.22,1,.36,1)'});el._uxSquashAnim.onfinish=()=>{el.style.transformOrigin=prevOrigin;el._uxSquashAnim=null}};
 const UX_TOGGLE_GROUPS=['.tabs','.view-switch','.status-filter','.analytics-periods','.distance-chips>div'];
 document.addEventListener('click',e=>{
  const btn=e.target.closest&&e.target.closest('button');if(!btn||btn.disabled)return;
@@ -119,6 +141,7 @@ document.addEventListener('click',e=>{
    const list=[...g2.querySelectorAll('button')];
    const target=list.find(b=>b.getAttribute('aria-pressed')==='true'||b.classList.contains('active')||b.classList.contains('selected')||b.classList.contains('chip-active'))||list[idx];
    uxSquash(target,dir);
+   if(groupSel==='.tabs'||groupSel==='.view-switch'){const c=document.querySelector('#content');if(c){c.classList.remove('ux-tab-enter');void c.offsetWidth;c.classList.add('ux-tab-enter')}}
  });
 });
 document.addEventListener('change',e=>{
@@ -148,7 +171,7 @@ function uxCloseCardMenus(except){document.querySelectorAll('.menu.open,.menu.me
  if(orphan||uxReducedMotion()||!menu.animate){uxMenuCleanup(menu);return}
  menu.classList.remove('open');menu.classList.add('menu-closing');menu.style.pointerEvents='none';
  if(menu._uxAnchor)menu._uxAnchor.setAttribute('aria-expanded','false');
- const anim=menu.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.55)'}],{duration:170,easing:'cubic-bezier(.5,0,.75,0)',fill:'forwards'});
+ const anim=menu.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.96)'}],{duration:150,easing:'cubic-bezier(.5,0,.75,0)',fill:'forwards'});
  menu._uxCloseTimer=setTimeout(()=>{anim.cancel();uxMenuCleanup(menu)},190);
 })}
 function uxOpenCardMenu(menu,anchor,point){
@@ -175,9 +198,9 @@ function uxOpenCardMenu(menu,anchor,point){
  const origin=point?{x:point.x,y:point.y}:anchor?(()=>{const a=anchor.getBoundingClientRect();return{x:a.left+a.width/2,y:a.top+a.height/2}})():{x:left+w,y:top};
  const ox=Math.max(-48,Math.min(w+48,origin.x-left)),oy=Math.max(-48,Math.min(h+48,origin.y-top));
  menu.style.transformOrigin=ox+'px '+oy+'px';
- if(!uxReducedMotion()&&menu.animate)menu.animate([{opacity:0,transform:'scale(.55)'},{opacity:1,transform:'scale(1)'}],{duration:250,easing:'cubic-bezier(.22,1.36,.36,1)'});
+ if(!uxReducedMotion()&&menu.animate)menu.animate([{opacity:0,transform:'translateY(4px) scale(.92)',filter:'blur(2px)'},{opacity:1,transform:'translateY(0) scale(1)',filter:'blur(0)'}],{duration:190,easing:'cubic-bezier(.22,1,.36,1)'});
 }
-const uxSyncScrim=()=>{document.querySelectorAll('.menu.menu-portal.open').forEach(m=>{if(m._uxPlaceholder&&!m._uxPlaceholder.isConnected)uxCloseCardMenus()});const open=document.querySelector('.menu.open')||document.querySelector('.analytics-fab-wrap.open')||(()=>{const pm=document.querySelector('#profileMenu');return pm&&!pm.hidden?pm:null})();let scrim=document.querySelector('.menu-scrim');if(open&&!scrim){scrim=document.createElement('button');scrim.type='button';scrim.className='menu-scrim';scrim.setAttribute('aria-label','Fechar menu');document.body.append(scrim)}else if(!open&&scrim)scrim.remove()};
+const uxSyncScrim=()=>{document.querySelectorAll('.menu.menu-portal.open').forEach(m=>{if(m._uxPlaceholder&&!m._uxPlaceholder.isConnected)uxCloseCardMenus()});const open=document.querySelector('.menu.open')||document.querySelector('.analytics-fab-wrap.open')||(()=>{const pm=document.querySelector('#profileMenu');return pm&&!pm.hidden?pm:null})();let scrim=document.querySelector('.menu-scrim');if(open&&!scrim){scrim=document.createElement('button');scrim.type='button';scrim.className='menu-scrim';scrim.setAttribute('aria-label','Fechar menu');document.body.append(scrim)}else if(!open&&scrim)uxClose(scrim)};
 new MutationObserver(()=>uxSyncScrim()).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden']});
 /* SALVAMENTO OTIMISTA + BACKGROUND (cadastrar/editar): o modal fecha na
  * hora e o trabalho pesado (upload de fotos e videos) continua por tras,
@@ -194,8 +217,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const withRetry=async(fn,tries=3)=>{let last;for(let i=0;i<tries;i++){try{return await fn()}catch(e){last=e;if(i<tries-1)await sleep(900*(i+1))}}throw last};
 const dbOk=async promise=>{const r=await promise;if(r.error)throw r.error;return r};
 const syncLineText=s=>s.failed?('Algumas fotos não foram enviadas. Edite o imóvel para tentar de novo.'):(s.total?('Sincronizando fotos… '+s.done+' de '+s.total):'Sincronizando…');
-const syncLineHtml=p=>{const s=bgSync[p.id]||(p._syncing?{total:0,done:0,failed:0}:null);return s?'<div class="sync-line" data-sync-home="'+safe(p.id)+'">'+safe(syncLineText(s))+'</div>':''};
-const paintSyncLine=homeId=>{const s=bgSync[homeId];const el=document.querySelector('[data-sync-home="'+CSS.escape(String(homeId))+'"]');if(!el)return;if(!s){el.remove();return}el.textContent=syncLineText(s)};
+const syncLineHtml=p=>{const s=bgSync[p.id]||(p._syncing?{total:0,done:0,failed:0}:null);if(!s)return '';const pct=s.total?Math.round(s.done/s.total*100):0;return '<div class="sync-line" data-sync-home="'+safe(p.id)+'" role="progressbar" aria-label="Sincronizando fotos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><span>'+safe(syncLineText(s))+'</span><i class="sync-bar"><b style="transform:scaleX('+(s.total?s.done/s.total:0)+')"></b></i></div>'};
+const paintSyncLine=homeId=>{const s=bgSync[homeId];const el=document.querySelector('[data-sync-home="'+CSS.escape(String(homeId))+'"]');if(!el)return;if(!s){uxClose(el);return}const pct=s.total?Math.round(s.done/s.total*100):0;el.setAttribute('aria-valuenow',String(pct));const label=el.querySelector('span');if(label)label.textContent=syncLineText(s);const fill=el.querySelector('.sync-bar b');if(fill)fill.style.transform='scaleX('+(s.total?s.done/s.total:0)+')'};
 
 function setup(){app.innerHTML=`
 <main class="setup"><div class="logo"><i>≈</i><b>BancoImob</b></div><section class="setup-card"><small class="kicker">PRIMEIRO ACESSO</small><h1>Seu trabalho com temporada, em um só lugar.</h1><p>O BancoImob está em teste usando tabelas próprias com prefixo mare_ no projeto Supabase atual. As tabelas do Central Imóveis ficam separadas, mas o serviço de login é compartilhado durante o teste.</p><div class="checklist"><div>✓ <span><b>Tabelas separadas</b><small>Usa tabelas mare_ sem modificar as tabelas existentes.</small></span></div><div>✓ <span><b>Login privado</b><small>Acesso com e-mail e senha, com sessão persistente neste dispositivo.</small></span></div><div>✓ <span><b>Banco protegido</b><small>Dados compartilhados entre contas autenticadas durante a fase de teste.</small></span></div></div><aside><b>Próximo passo</b><p>Configure <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> no Render para testar a versão. Só publicaremos no Vercel depois da sua aprovação. As instruções estão no README do GitHub.</p></aside><a class="btn primary full" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Abrir Supabase ↗</a><small class="fine">Nenhum dado de imóvel é salvo neste modo de configuração.</small></section><footer>BancoImob · Gestão de temporada, sem complicação.</footer></main>`}
@@ -222,7 +245,7 @@ const LEGAL_TERMOS=`<h2>Termos de uso</h2><p>O BancoImob é uma ferramenta inter
 function showLegal(html){
  const m=document.createElement('div');m.className='bronca-legal-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
  m.innerHTML='<div class="bronca-legal-panel">'+html+'<button type="button" class="bronca-legal-close">Fechar</button></div>';
- m.onclick=e=>{if(e.target===m||e.target.closest('.bronca-legal-close'))m.remove()};
+ m.onclick=e=>{if(e.target===m||e.target.closest('.bronca-legal-close'))uxClose(m)};
  document.body.append(m);
 }
 function login(feedback=''){
@@ -259,28 +282,28 @@ document.querySelector('#forgot-password').onclick=async()=>{
 const email=document.querySelector('#login [name="email"]').value.trim();
 const p=fb();
 if(!email){p.textContent='Digite seu e-mail acima primeiro.';p.className='bronca-feedback error';return}
-const b=document.querySelector('#forgot-password');b.disabled=true;
+const b=document.querySelector('#forgot-password');uxSetBusy(b,true,'Enviando…');
 const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin});
-p.textContent=error?error.message:'Se houver uma conta para esse e-mail, você receberá instruções para redefinir a senha.';p.className='bronca-feedback '+(error?'error':'success');b.disabled=false;
+p.textContent=error?error.message:'Se houver uma conta para esse e-mail, você receberá instruções para redefinir a senha.';p.className='bronca-feedback '+(error?'error':'success');uxSetBusy(b,false);
 };
 document.querySelector('#login').onsubmit=async e=>{
 e.preventDefault();const form=e.target,b=form.querySelector('button[type="submit"]'),data=new FormData(form),email=String(data.get('email')).trim(),password=String(data.get('password'));
-b.disabled=true;b.innerHTML='Entrando…';
+uxSetBusy(b,true,'Entrando…');
 const {error}=await db.auth.signInWithPassword({email,password});
 const p=fb();
-if(error){p.textContent='Não foi possível entrar. Confira o e-mail e a senha.';p.className='bronca-feedback error';b.disabled=false;b.innerHTML='Entrar <span aria-hidden="true">→</span>'}
+if(error){p.textContent='Não foi possível entrar. Confira o e-mail e a senha.';p.className='bronca-feedback error';uxSetBusy(b,false);b.innerHTML='Entrar <span aria-hidden="true">→</span>'}
 };
 }
 function changePassword(){
 app.innerHTML=`<main class="setup"><div class="logo"><i>≈</i><b>BancoImob</b></div><section class="setup-card"><small class="kicker">SEGURANÇA DA CONTA</small><h1>Defina uma nova senha.</h1><p>Escolha uma senha com pelo menos 6 caracteres.</p><form id="new-password" class="form"><label>Nova senha</label><input type="password" name="password" minlength="6" autocomplete="new-password" required><label>Confirme a nova senha</label><input type="password" name="confirm" minlength="6" autocomplete="new-password" required><button class="btn primary full">Salvar nova senha →</button><p id="feedback" aria-live="polite"></p></form></section><footer>BancoImob · Sua operação de temporada, mais simples.</footer></main>`;
-document.querySelector('#new-password').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),password=String(f.get('password')),confirm=String(f.get('confirm')),b=e.target.querySelector('button'),p=document.querySelector('#feedback');if(password!==confirm){p.textContent='As senhas não são iguais.';p.className='error';return}b.disabled=true;b.textContent='Salvando…';const {error}=await db.auth.updateUser({password});if(error){p.textContent=error.message;p.className='error';b.disabled=false;b.textContent='Salvar nova senha →';return}state.user=(await db.auth.getUser()).data.user;await load();};
+document.querySelector('#new-password').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),password=String(f.get('password')),confirm=String(f.get('confirm')),b=e.target.querySelector('button'),p=document.querySelector('#feedback');if(password!==confirm){p.textContent='As senhas não são iguais.';p.className='error';return}uxSetBusy(b,true,'Salvando…');const {error}=await db.auth.updateUser({password});if(error){p.textContent=error.message;p.className='error';uxSetBusy(b,false);b.textContent='Salvar nova senha →';return}state.user=(await db.auth.getUser()).data.user;await load();};
 }
 const nav=()=>[['imoveis','Imóveis','⌂'],['precos-datas','Preços e datas','R$'],['revisar','Revisão rápida','♡'],['importar','Importar anúncio','⇧'],...(isAdmin()?[['equipe','Equipe','♙']]:[])];
 /* APP SHELL: navegação, sessão ativa e ações globais. */
 /* NAVEGAÇÃO MOBILE-FIRST: sem header no topo. A barra inferior é a
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
-function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="">':safe(initials(state.user))}
+function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="lazy" decoding="async">':safe(initials(state.user))}
 function refreshProfileNavAvatar(){const el=document.querySelector('.user-mini');if(el)el.innerHTML=brokerNavAvatarHtml()}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','revisar'].includes(id));
@@ -309,7 +332,7 @@ function positionNavIndicator(animate=true){const navEl=document.querySelector('
   {transform:'translateX('+from.left+'px) scale(1,1)',width:from.width+'px'},
   {transform:'translateX('+midLeft+'px) scale('+(1+stretch)+','+(1-stretch*.45)+')',width:((from.width+target.width)/2)+'px',offset:.45},
   {transform:'translateX('+target.left+'px) scale(1,1)',width:target.width+'px'}
- ],{duration:Math.round(360+Math.min(240,Math.abs(dist)*.5)),easing:'cubic-bezier(.22,1.36,.36,1)',fill:'forwards'});
+ ],{duration:Math.round(220+Math.min(80,Math.abs(dist)*.2)),easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'});
  anim.onfinish=()=>{ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';anim.cancel()};
 }
 window.addEventListener('resize',()=>positionNavIndicator(false));
@@ -344,7 +367,7 @@ function uxSwipeTabs(mainEl){
   const c=document.querySelector('#content');if(c){c.style.transition='none';c.style.transform='translateX('+shown+'px)'}
  },{passive:true});
  const end=()=>{if(!active)return;active=false;const c=document.querySelector('#content');
-  if(c){c.style.transition='transform .32s cubic-bezier(.22,1.36,.36,1)';c.style.transform='';
+  if(c){c.style.transition='transform .26s cubic-bezier(.22,1,.36,1)';c.style.transform='';
    setTimeout(()=>{if(c.isConnected){c.style.transition=''}},340)}
   if(!drag)return;drag=false;
   if(Math.abs(dx)<72)return;
@@ -385,7 +408,7 @@ async function refreshAccountSwitchStatus(){
 async function enterTeamAccount(user,button){
  if(!isAdmin()||!user)return;
  if(!confirm('Entrar na conta de '+(user.profile?.display_name||user.name||user.email)+' ('+user.email+')? Você volta à conta admin pelo menu Perfil.'))return;
- if(button){button.disabled=true;button.textContent='Abrindo…'}
+ if(button){uxSetBusy(button,true,'Abrindo…')}
  try{
   const session=await db.auth.getSession(),token=session.data.session?.access_token;
   const response=await fetch('/api/team-users?action=impersonate-start',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(token||'')},body:JSON.stringify({targetUserId:user.id})});
@@ -396,7 +419,7 @@ async function enterTeamAccount(user,button){
   try{sessionStorage.setItem(ACCOUNT_SWITCH_FLAG,user.id)}catch{}
   state.page='imoveis';
   say('Conta acessada: '+(result.targetEmail||user.email)+'.');
- }catch(error){say(error.message||'Não foi possível entrar na conta.',true);if(button){button.disabled=false;button.textContent='Entrar na conta'}}
+ }catch(error){say(error.message||'Não foi possível entrar na conta.',true);if(button){uxSetBusy(button,false);button.textContent='Entrar na conta'}}
 }
 async function returnToAdmin(){
  if(!state.accountSwitch?.active)return;
@@ -417,12 +440,12 @@ async function deleteTeamAccount(user,button){
  const typed=prompt('Excluir a conta de '+(user.profile?.display_name||user.name||user.email)+' para sempre?\n\nOs imóveis dela serão transferidos para você (admin) antes da exclusão. O perfil público do corretor será apagado.\n\nPara confirmar, digite o e-mail da conta:');
  if(typed===null)return;
  if(typed.trim().toLowerCase()!==String(user.email||'').toLowerCase()){say('E-mail não confere. Exclusão cancelada.',true);return}
- if(button){button.disabled=true;button.textContent='Excluindo…'}
+ if(button){uxSetBusy(button,true,'Excluindo…')}
  try{
   const result=await teamApi('PATCH',{action:'delete',userId:user.id,confirmEmail:typed.trim()});
   say('Conta excluída. '+(result.transferredHomes?result.transferredHomes+' imóvel(is) transferido(s) para o admin.':'Nenhum imóvel para transferir.'));
   loadTeam();
- }catch(error){say(error.message,true);if(button){button.disabled=false;button.textContent='Excluir conta'}}
+ }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
 function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
@@ -474,8 +497,8 @@ function openAboutModal(){
  const overlay=document.createElement('div');overlay.className='backdrop';
  overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle"><div class="modal-head"><div><small class="kicker">SOBRE O BANCOIMOB</small><h2 id="aboutModalTitle">Resumo</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><div class="about-modal-body">'+aboutPanelHtml()+'</div></section>';
  document.body.append(overlay);
- overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
- overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};
+ overlay.querySelector('[data-close]').onclick=()=>uxClose(overlay);
+ overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};
 }
 /* ACESSOS AOS ANÚNCIOS (analytics, só admin): a pessoa abre o link,
  * faz o check-in do nome na caixinha e navega. Ao abrir o BI, um selo
@@ -552,7 +575,7 @@ async function loadAnalyticsBadge() {
 async function loadAnalytics(force = false) {
   if (analyticsState.loading) { if (force) analyticsState.refreshQueued = true; return; }
   if (analyticsState.loaded && !force) return;
-  analyticsState.loading = true; analyticsState.error = '';
+  analyticsState.loading = true; analyticsState.error = ''; uxProgressStart();
   try {
     const session = await db.auth.getSession();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -572,7 +595,7 @@ async function loadAnalytics(force = false) {
   } catch (error) {
     analyticsState.error = error.message || 'Não foi possível carregar os acessos.';
   } finally {
-    analyticsState.loading = false;
+    analyticsState.loading = false; uxProgressStop();
     if (state.page === 'acessos') page();
     if (analyticsState.refreshQueued) { analyticsState.refreshQueued = false; loadAnalytics(true); }
   }
@@ -1100,7 +1123,7 @@ function openAnalyticsSheet(title, subtitle, bodyHtml) {
     (subtitle ? '<p class="field-help">' + safe(subtitle) + '</p>' : '') +
     '</div><button type="button" data-sheet-close aria-label="Fechar">×</button></div>' + bodyHtml + '</section>';
   document.body.append(overlay);
-  const close = () => overlay.remove();
+  const close = () => uxClose(overlay);
   overlay.querySelector('[data-sheet-close]').onclick = close;
   overlay.onclick = e => { if (e.target === overlay) close(); };
   return { overlay, close };
@@ -1194,7 +1217,7 @@ async function openAnalyticsLeadLinkSheet(visitorId) {
   const body = '<div class="analytics-lead-link">' +
     (atual ? '<p class="field-help">Vinculado a <b>' + safe(atual.lead_nome) + '</b>' + (atual.lead_telefone ? ' · ' + safe(atual.lead_telefone) : '') + '</p>' : '') +
     '<label class="analytics-lead-search">Buscar lead<input type="search" data-lead-link-search placeholder="Nome ou telefone" autocomplete="off"></label>' +
-    '<div class="analytics-sheet-list" data-lead-link-list><p class="field-help">Carregando leads do BancoLead…</p></div>' +
+    '<div class="analytics-sheet-list" data-lead-link-list>'+skeletonHtml('Carregando leads do BancoLead','row',3)+'</div>' +
     (atual ? '<button type="button" class="analytics-sheet-item analytics-danger" data-lead-link-unlink><span class="analytics-sheet-item-text"><b>Desvincular</b></span></button>' : '') +
     '</div>';
   const { overlay, close } = openAnalyticsSheet('Vincular a lead', nomePessoa, body);
@@ -1492,8 +1515,8 @@ function openRoomOrganizer(homeId,startPhotoId=null,onClose=null){
     const tagged=photos.filter(f=>f.ambiente).length;
     const poster=mediaIsVideo(photo)?mediaPosterUrl(photo):'';
     const media=mediaIsVideo(photo)
-      ? (poster?'<img src="'+safe(poster)+'" alt="Vídeo do imóvel">':'<div class="room-video-placeholder">Vídeo do imóvel</div>')
-      : '<img src="'+safe(photo.url)+'" alt="Foto do imóvel">';
+      ? (poster?'<img src="'+safe(poster)+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<div class="room-video-placeholder">Vídeo do imóvel</div>')
+      : '<img src="'+safe(photo.url)+'" alt="Foto do imóvel" loading="lazy" decoding="async">';
     layer.innerHTML='<section class="room-dialog" role="dialog" aria-modal="true" aria-label="Organizar fotos por cômodo">'+
       '<div class="room-head"><div><b>Organizar por cômodo</b><small>'+safe(home?.apelido_privado||home?.titulo||'')+'</small></div><button type="button" data-room-close aria-label="Fechar">×</button></div>'+
       '<div class="room-progress"><span>Foto '+(index+1)+' de '+photos.length+' · '+tagged+' marcada(s)</span><span class="room-progress-bar"><i style="width:'+Math.round(tagged/photos.length*100)+'%"></i></span></div>'+
@@ -1551,7 +1574,7 @@ function openRoomOrganizer(homeId,startPhotoId=null,onClose=null){
     if(closed)return;
     if(failed.size&&!confirm('Há marcação que não salvou no servidor. Fechar mesmo assim? A marcação continua na tela, mas pode não aparecer no anúncio.'))return;
     closed=true;
-    layer.remove();
+    uxClose(layer);
     if(onClose)onClose();
   };
   layer.onclick=e=>{if(e.target===layer)close()};
@@ -1722,9 +1745,10 @@ function homeInitial(home){return homeSortName(home).normalize('NFD').replace(/\
 function sortHomesAlphabetically(homes){return [...homes].sort((a,b)=>homeSortName(a).localeCompare(homeSortName(b),'pt-BR',{sensitivity:'base',ignorePunctuation:true})||String(a.id).localeCompare(String(b.id)))}
 /* Foto de capa do imovel (miniatura em Precos e datas). */
 function homeCoverUrl(home){const media=state.photos.filter(f=>f.imovel_id===home.id);const cover=media.find(f=>f.capa&&!mediaIsVideo(f))||media.find(f=>!mediaIsVideo(f));if(cover)return cover.url;const video=media.find(f=>mediaIsVideo(f)&&mediaPosterUrl(f));return video?mediaPosterUrl(video):null}
-function calHomeThumbHtml(home){const url=homeCoverUrl(home);return url?'<span class="cal-home-thumb"><img src="'+safe(url)+'" alt="" loading="lazy"></span>':'<span class="cal-home-thumb is-empty" aria-hidden="true"></span>'}
+function calHomeThumbHtml(home){const url=homeCoverUrl(home);return url?'<span class="cal-home-thumb"><img src="'+safe(url)+'" alt="" loading="lazy" decoding="async"></span>':'<span class="cal-home-thumb is-empty" aria-hidden="true"></span>'}
 function alphabetRailHtml(homes,scope){const available=new Set(homes.map(homeInitial));return '<nav class="cal-alpha-rail is-collapsed" data-alpha-rail="'+scope+'" aria-label="Índice alfabético"><button type="button" class="cal-alpha-toggle" data-alpha-toggle="'+scope+'" aria-expanded="false" aria-label="Mostrar índice alfabético">A–Z</button><div class="cal-alpha-letters">'+ALPHABET.map(letter=>'<button type="button" data-alpha-letter="'+letter+'" data-alpha-scope="'+scope+'" class="'+(available.has(letter)?'':'is-empty')+'" aria-label="Letra '+letter+(available.has(letter)?'':' (sem imóveis)')+'">'+letter+'</button>').join('')+'</div></nav><div class="cal-alpha-preview" data-alpha-preview="'+scope+'" aria-hidden="true"></div>'}
 function pricesAndDatesPage(){
+ if(state.loading&&!state.homes.length)return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios.</p></div></div><section class="panel cal-panel">'+skeletonHtml('Carregando preços e datas','cal',1)+'</section>';
  const canManage=isAdmin();
  const homes=sortHomesAlphabetically(state.homes.filter(h=>h.ativo!==false));
  if(!cal.month){const n=new Date();cal.month=new Date(n.getFullYear(),n.getMonth(),1)}
@@ -1762,7 +1786,7 @@ function openCalHomePicker(){
  const overlay=document.createElement('div');overlay.className='backdrop';
  overlay.innerHTML='<section class="modal cal-home-picker" role="dialog" aria-modal="true" aria-labelledby="calHomePickerTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calHomePickerTitle">Selecionar imóvel</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="picker" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="picker">'+(homes.length?homes.map(h=>'<button type="button" id="cal-home-picker-'+safe(h.id)+'" data-cal-home-pick="'+h.id+'" class="'+(h.id===cal.homeId?'chip-active':'')+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join(''):'<p class="field-help">Nenhum imóvel ativo.</p>')+'</div>'+(homes.length?alphabetRailHtml(homes,'picker'):'')+'</section>';
  document.body.append(overlay);
- const close=()=>overlay.remove();
+ const close=()=>uxClose(overlay);
  overlay.querySelector('[data-close]').onclick=close;
  overlay.onclick=e=>{if(e.target===overlay)close()};
  overlay.querySelectorAll('[data-cal-home-pick]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePick;cal.selStart=null;cal.selEnd=null;close();page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});
@@ -1777,7 +1801,7 @@ function askCalPriceMode(){
  const overlay=document.createElement('div');overlay.className='backdrop';
  const holidayPack=calHolidayForRange(range.start,range.end);overlay.innerHTML='<section class="modal cal-price-choice" role="dialog" aria-modal="true" aria-labelledby="calPriceChoiceTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calPriceChoiceTitle">Salvar preço do período</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p>'+(holidayPack?'<b>'+safe(holidayPack.name)+'</b> · ':'')+'<b>'+date(range.start)+' → '+date(range.end)+'</b> · '+nights+' diária'+(nights===1?'':'s')+' · Valor informado: <b>'+brlFormat(value)+'</b></p><div class="cal-price-choices"><button type="button" class="btn primary" data-mode="pacote">Pacote — '+brlFormat(value)+' no total ('+brlFormat(perNight)+' por noite)</button><button type="button" class="btn secondary" data-mode="diaria">Diária — '+brlFormat(value)+' por noite ('+brlFormat(totalDaily)+' no total)</button><button type="button" class="btn secondary" data-mode="cancelar">Cancelar</button></div><p class="field-help">Pacote é o valor fechado do período inteiro e fica marcado no calendário. Diária é o valor de cada noite, sem conta nenhuma.</p></section>';
  document.body.append(overlay);
- const close=()=>overlay.remove();
+ const close=()=>uxClose(overlay);
  overlay.querySelector('[data-close]').onclick=close;
  overlay.onclick=e=>{if(e.target===overlay)close()};
  overlay.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{const m=b.dataset.mode;close();if(m!=='cancelar')saveCalPrice(m)});
@@ -1788,9 +1812,9 @@ async function saveCalPrice(mode){
  const input=document.querySelector('#cal-price-input'),value=input?brlNumber(input.value):NaN;
  if(!Number.isFinite(value)||value<=0){say('Informe um valor válido para o período.',true);return}
  const isPackage=mode==='pacote';
- const btn=document.querySelector('[data-cal-save-price]');if(btn){btn.disabled=true;btn.textContent='Salvando…'}
+ const btn=document.querySelector('[data-cal-save-price]');if(btn){uxSetBusy(btn,true,'Salvando…')}
  const del=await db.from('mare_precos_imovel').delete().eq('imovel_id',cal.homeId).in('tipo',['diaria','pacote']).not('data_inicio','is',null).lt('data_inicio',range.end).gt('data_fim',range.start);
- if(del.error){say('Não foi possível atualizar o preço: '+del.error.message,true);if(btn){btn.disabled=false;btn.textContent='Salvar preço do período'}return}
+ if(del.error){say('Não foi possível atualizar o preço: '+del.error.message,true);if(btn){uxSetBusy(btn,false);btn.textContent='Salvar preço do período'}return}
  let rows=[];
  if(isPackage){
   // O pacote e UMA linha so (tipo='pacote', valor total): e um bloco de
@@ -1801,7 +1825,7 @@ async function saveCalPrice(mode){
   rows=[{imovel_id:cal.homeId,user_id:state.user.id,tipo:'diaria',nome_periodo:'Tarifa do período',data_inicio:range.start,data_fim:range.end,valor:value,noites_minimas:1,observacao:'Definida no calendário de preços e datas como valor por diária.'}];
  }
  const ins=await db.from('mare_precos_imovel').insert(rows).select();
- if(btn){btn.disabled=false;btn.textContent='Salvar preço do período'}
+ if(btn){uxSetBusy(btn,false);btn.textContent='Salvar preço do período'}
  if(ins.error){say('Não foi possível salvar o preço: '+ins.error.message,true);return}
  await stampPricesDatesUpdated(cal.homeId);cal.selStart=null;cal.selEnd=null;await load();say(isPackage?'Pacote de '+nights+' diárias salvo: '+brlFormat(value)+' no total.':'Preço por diária atualizado para o período.');
 }
@@ -1834,7 +1858,7 @@ function openBrokerPhotoCropper(file,onConfirm,onCancel=()=>{}){
   offsetX=clamp(offsetX,-limitX,limitX);offsetY=clamp(offsetY,-limitY,limitY);
   ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,(canvas.width-w)/2+offsetX,(canvas.height-h)/2+offsetY,w,h);
  };
- const close=cancelled=>{if(closed)return;closed=true;URL.revokeObjectURL(objectUrl);backdrop.remove();if(cancelled)onCancel()};
+ const close=cancelled=>{if(closed)return;closed=true;URL.revokeObjectURL(objectUrl);uxClose(backdrop,()=>{if(cancelled)onCancel()})};
  img.onload=draw;img.onerror=()=>{say('Não foi possível abrir esta imagem.',true);close(true)};img.src=objectUrl;
  zoomInput.oninput=()=>{zoom=Number(zoomInput.value)||1;draw()};
  canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,ox:offsetX,oy:offsetY};canvas.setPointerCapture(e.pointerId)};
@@ -1845,15 +1869,15 @@ function openBrokerPhotoCropper(file,onConfirm,onCancel=()=>{}){
 }
 
 function brokerProfilePage(){
- if(state.brokerProfileLoading)return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Carregando seu perfil…</p></div></div>';
+ if(state.brokerProfileLoading)return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Estes dados aparecem no rodapé profissional dos anúncios.</p></div></div><section class="panel broker-profile-panel" aria-busy="true" aria-label="Carregando seu perfil"><div class="skeleton-profile"><div class="skeleton skeleton-avatar"></div><div class="skeleton skeleton-line skeleton-line-wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-field"></div><div class="skeleton skeleton-field"></div><div class="skeleton skeleton-field"></div></div></section>';
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{};
  const avatarSrc=state._brokerPhotoPreviewURL||p.photo_url;
- const avatar=avatarSrc?'<img class="broker-profile-preview" src="'+safe(avatarSrc)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+ const avatar=avatarSrc?'<img class="broker-profile-preview" src="'+safe(avatarSrc)+'" alt="Foto do perfil" loading="lazy" decoding="async">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  const docUrl=safeHttpUrl(p.creci_document_url);
  const pendingDoc=state._brokerDocFile||null;
  const docPreviewUrl=pendingDoc?state._brokerDocPreviewURL:docUrl;
  const docIsPdf=pendingDoc?/pdf/i.test(pendingDoc.type)||/\.pdf$/i.test(pendingDoc.name):/\.pdf($|\?)/i.test(docUrl||'');
- const docPreview=docPreviewUrl?'<div class="broker-doc-preview" data-broker-doc-preview>'+(docIsPdf?'<iframe src="'+safe(docPreviewUrl)+'#toolbar=0&navpanes=0" title="Prévia do documento CRECI"></iframe>':'<img src="'+safe(docPreviewUrl)+'" alt="Prévia do documento CRECI">')+'<small>'+(pendingDoc?safe(pendingDoc.name)+' · '+(pendingDoc.size/1048576).toFixed(2).replace('.',',')+' MB — toque em Salvar perfil para enviar':'Documento cadastrado ✓')+'</small></div>':'<div class="broker-doc-preview broker-doc-preview-empty" data-broker-doc-preview><span>📄</span><small>Nenhum documento ainda — toque em Enviar documento (PDF)</small></div>';
+ const docPreview=docPreviewUrl?'<div class="broker-doc-preview" data-broker-doc-preview>'+(docIsPdf?'<iframe src="'+safe(docPreviewUrl)+'#toolbar=0&navpanes=0" title="Prévia do documento CRECI"></iframe>':'<img src="'+safe(docPreviewUrl)+'" alt="Prévia do documento CRECI" loading="lazy" decoding="async">')+'<small>'+(pendingDoc?safe(pendingDoc.name)+' · '+(pendingDoc.size/1048576).toFixed(2).replace('.',',')+' MB — toque em Salvar perfil para enviar':'Documento cadastrado ✓')+'</small></div>':'<div class="broker-doc-preview broker-doc-preview-empty" data-broker-doc-preview><span>📄</span><small>Nenhum documento ainda — toque em Enviar documento (PDF)</small></div>';
  const docStatus=docUrl&&!pendingDoc?'<a class="broker-document-current" href="'+safe(docUrl)+'" target="_blank" rel="noopener noreferrer">Abrir documento cadastrado ↗</a>':'';
  return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1><p>Estes dados aparecem no rodapé profissional dos anúncios. O botão de reserva continua flutuante.</p></div></div>'+
  '<section class="panel broker-profile-panel"><form id="broker-profile-form" class="form">'+
@@ -1887,7 +1911,7 @@ async function syncAndreProfile(){
  }catch{return null}
 }
 async function openBrokerProfile(){
-  state.page='perfil';state.brokerProfileLoading=true;page();
+  state.page='perfil';state.brokerProfileLoading=true;page();uxProgressStart();
   try{
    let {data,error}=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active').eq('user_id',state.user.id).maybeSingle();
    if(error&&/instagram/i.test(error.message||'')){const retry=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').eq('user_id',state.user.id).maybeSingle();data=retry.data;error=retry.error}
@@ -1905,7 +1929,7 @@ async function openBrokerProfile(){
    say(/mare_broker_profiles|schema cache|does not exist/i.test(error.message||'')?'O perfil individual ainda precisa da migration no Supabase.':'Não foi possível carregar seu perfil: '+error.message,true);
    state.brokerProfile=state.brokerProfile||brokerProfileDefaults();
   }
-  state.brokerProfileLoading=false;page();
+  state.brokerProfileLoading=false;uxProgressStop();page();
 }
 
 function page(){uxCloseCardMenus();const c=document.querySelector('#content');if(!c)return;const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:0;const draft=state.filterDraft;
@@ -1932,7 +1956,7 @@ if(state.page==='importar')c.innerHTML=`<div class="heading"><div><small class="
 if(state.page==='proprietarios')c.innerHTML=ownersPage();
 if(state.page==='revisar')c.innerHTML=reviewPage();
 if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">GESTÃO DE ACESSOS</small><h1>Equipe BancoImob</h1><p>O administrador gerencia perfis, senhas e acesso de cada corretor. Desativar não apaga nada; excluir transfere os imóveis para o admin antes de apagar a conta.</p></div></div><section class="panel team-panel"><h2>Adicionar corretor</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Adicionar à equipe</button><p class="field-help">O corretor pode editar somente o próprio perfil em Perfil → Meu perfil.</p></form></section><section class="panel team-panel"><h2>Pessoas da equipe</h2><p class="field-help">Edite dados públicos, redefina senhas, entre na conta, desative/reative ou exclua (os imóveis vão para o admin).</p><div id="team-list"><div class="skeleton-list" aria-busy="true" aria-label="Carregando equipe"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></div></section>';
-wire();if(keepScroll)window.scrollTo(0,scrollY);else window.scrollTo(0,0);state._lastPage=state.page;}
+wire();if(keepScroll)window.scrollTo(0,scrollY);else window.scrollTo(0,0);if(!keepScroll&&state._lastPage){c.classList.remove('ux-page-enter');void c.offsetWidth;c.classList.add('ux-page-enter')}state._lastPage=state.page;}
 /* Campos principais que faltam num imóvel (critério da Revisão rápida).
  * Suítes = 0 + já revisado (há registro em mare_review_dismissals) =
  * sem suítes, OK — não é dado faltando. Nunca revisado é sinalizado. */
@@ -1953,6 +1977,7 @@ function reviewDismissedCurrent(p,dismissed){
  return u<=d;
 }
 function reviewPage(){
+ if(state.loading&&!state.homes.length)return '<div class="heading review-heading"><div><small class="kicker">REVISÃO RÁPIDA</small><h1>Revise seus imóveis</h1></div></div>'+skeletonHtml('Carregando revisão rápida','review',1);
  const dismissed=new Map(state.reviewDismissals.map(x=>[x.imovel_id,x.dismissed_updated_at]));
  /* Só imóvel INCOMPLETO entra na fila: imóvel 100% cadastrado não
   * aparece (antes a fila era todo imóvel ativo nunca dispensado, e
@@ -1962,7 +1987,7 @@ function reviewPage(){
  const p=queue[0],photos=state.photos.filter(x=>x.imovel_id===p.id&&!mediaIsVideo(x)).sort((a,b)=>Number(Boolean(b.capa))-Number(Boolean(a.capa))||Number(a.ordem||0)-Number(b.ordem||0)),videos=state.photos.filter(x=>x.imovel_id===p.id&&mediaIsVideo(x));
  const d=p.detalhes||{},amenities=Array.isArray(p.comodidades)?p.comodidades:[];
  const missing=reviewMissing(p,dismissed);
- const gallery=photos.length?'<div class="review-gallery-track">'+photos.map((x,i)=>'<img src="'+safe(x.url)+'" alt="Foto '+(i+1)+'" loading="'+(i<3?'eager':'lazy')+'">').join('')+'</div>':videos.length?'<div class="review-gallery-track">'+videos.map(v=>{const poster=mediaPosterUrl(v);return poster?'<span class="review-video-thumb"><img src="'+safe(poster)+'" alt="Capa do vídeo do imóvel" loading="lazy"><span class="video-play">▶</span></span>':'<div class="review-no-photo">▶ Vídeo do imóvel</div>'}).join('')+'</div>':'<div class="review-no-photo">Sem fotos cadastradas</div>';
+ const gallery=photos.length?'<div class="review-gallery-track">'+photos.map((x,i)=>'<img src="'+safe(x.url)+'" alt="Foto '+(i+1)+'" loading="'+(i===0?'eager':'lazy')+'" decoding="async">').join('')+'</div>':videos.length?'<div class="review-gallery-track">'+videos.map(v=>{const poster=mediaPosterUrl(v);return poster?'<span class="review-video-thumb"><img src="'+safe(poster)+'" alt="Capa do vídeo do imóvel" loading="lazy" decoding="async"><span class="video-play">▶</span></span>':'<div class="review-no-photo">▶ Vídeo do imóvel</div>'}).join('')+'</div>':'<div class="review-no-photo">Sem fotos cadastradas</div>';
  const pencilSvg='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',trashSvg='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>';
  return '<div class="heading review-heading"><div><small class="kicker">REVISÃO RÁPIDA · '+queue.length+' NA FILA</small><h1>Revise seus imóveis</h1><p>'+(isAdmin()?'Deslize para a esquerda para editar. Deslize para a direita para dispensar.':'Deslize para os lados para dispensar.')+'</p></div><span class="review-counter">'+queue.length+' restantes</span></div><div class="review-swipe-wrap"><div class="review-swipe-bg review-swipe-bg-dismiss" aria-hidden="true">'+trashSvg+'<span>Dispensar</span></div>'+(isAdmin()?'<div class="review-swipe-bg review-swipe-bg-edit" aria-hidden="true">'+pencilSvg+'<span>Editar</span></div>':'<div class="review-swipe-bg review-swipe-bg-dismiss-right" aria-hidden="true">'+trashSvg+'<span>Dispensar</span></div>')+'<article class="review-card" data-review-swipe="'+p.id+'"><div class="review-gallery-wrap">'+gallery+'<span class="review-photo-count">'+photos.length+' fotos'+(videos.length?' · '+videos.length+(videos.length===1?' vídeo':' vídeos'):'')+'</span></div><div class="review-card-content"><div class="review-title-row"><div><small class="kicker">'+safe(p.bairro||'Bairro não informado')+'</small><h2>'+safe(p.titulo||'Imóvel sem título')+'</h2><p class="review-private">'+safe(p.apelido_privado||'Sem apelido privado')+'</p></div><span class="review-capacity">♙ '+(p.capacidade||'—')+' hóspedes</span></div><div class="review-facts"><span>'+ (p.dormitorios??'—')+' dormitórios</span><span>'+ (p.suites??'—')+' suítes</span><span>'+ (d.banheiros||'—')+' banheiros</span><span>'+ (d.vagas||'—')+' vagas</span><span>'+ (d.area_m2?d.area_m2+' m²':'Área não informada')+'</span><span>'+(p.distancia_praia===0?'Pé na areia':p.distancia_praia!=null?p.distancia_praia+' m do mar':'Distância não informada')+'</span></div><div class="review-owner"><b>Proprietário:</b> '+safe(p.proprietario||'Não informado')+'</div><div class="review-amenities">'+amenities.map(x=>'<span>'+safe(x)+'</span>').join('')+'</div>'+(p.descricao?'<p class="review-description">'+safe(p.descricao)+'</p>':'')+'<div class="review-missing"><b>Informações que faltam</b><div>'+(missing.length?missing.map(x=>'<span>'+safe(x)+'</span>').join(''):'<span class="complete">Cadastro preenchido nos campos principais</span>')+'</div></div><div class="review-actions"><button class="btn secondary" data-review-dismiss="'+p.id+'">↶ Dispensar</button>'+(isAdmin()?'<button class="btn primary" data-review-edit="'+p.id+'">Revisar / editar</button>':'')+'</div><small class="review-hint">Dispensar não exclui o imóvel. Ele só volta à fila se continuar incompleto e o cadastro for atualizado.</small></div></article></div>';
 }
@@ -1989,13 +2014,13 @@ async function uploadAdminTeamFile(userId,file,kind){
 function openTeamEditModal(user){
  if(!isAdmin()||!user||user.role==='Administrador')return;
  const p=user.profile||{},name=p.display_name||user.name||'';
- const photoHtml=p.photo_url?'<img class="team-edit-avatar" src="'+safe(p.photo_url)+'" alt="">':'<span class="team-edit-avatar team-edit-avatar-empty">'+safe(String(name||'?').trim().charAt(0).toUpperCase())+'</span>';
+ const photoHtml=p.photo_url?'<img class="team-edit-avatar" src="'+safe(p.photo_url)+'" alt="" loading="lazy" decoding="async">':'<span class="team-edit-avatar team-edit-avatar-empty">'+safe(String(name||'?').trim().charAt(0).toUpperCase())+'</span>';
  const overlay=document.createElement('div');overlay.className='backdrop';overlay.id='team-edit-modal';
  overlay.innerHTML='<section class="modal team-edit-modal" role="dialog" aria-modal="true" aria-labelledby="team-edit-title"><header class="modal-head"><div><small class="kicker">GESTÃO DA EQUIPE</small><h2 id="team-edit-title">Editar corretor</h2><p>'+safe(user.email)+'</p></div><button type="button" class="icon-btn" data-team-modal-close data-close aria-label="Fechar">×</button></header><form id="team-edit-form" class="form"><div class="team-edit-photo" data-team-photo-preview>'+photoHtml+'</div><label>Foto do corretor<input name="photo" id="team-edit-photo" type="file" accept="image/jpeg,image/png,image/webp"><small class="field-help">JPG, PNG ou WebP, até 5 MB. O recorte será confirmado antes de enviar.</small></label><label>Nome público<input name="name" maxlength="100" value="'+safe(name)+'" required></label><label>WhatsApp<input name="whatsapp" type="tel" inputmode="tel" maxlength="24" value="'+safe(p.whatsapp||'')+'"></label><label>CRECI<input name="creci" maxlength="30" value="'+safe(p.creci||'')+'"></label><label>Documento profissional CRECI<input name="document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp"><small class="field-help">'+(p.creci_document_url?'<a href="'+safe(safeHttpUrl(p.creci_document_url))+'" target="_blank" rel="noopener noreferrer">Abrir documento atual ↗</a> · ':'')+'PDF, JPG, PNG ou WebP, até 5 MB.</small></label><label>Nova senha (opcional)<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" placeholder="Deixe em branco para manter a atual"><small class="field-help">Mínimo de 10 caracteres.</small></label><label class="team-active-toggle"><input name="active" type="checkbox" '+(user.active!==false?'checked':'')+'> Conta ativa — permite entrar no BancoImob</label><div class="team-edit-actions"><button type="button" class="btn secondary" data-team-modal-close data-close>Cancelar</button><button type="submit" class="btn primary">Salvar alterações</button></div><p class="field-help" id="team-edit-feedback">Desativar a conta não exclui o perfil, os imóveis nem o histórico de acessos.</p></form></section>';
  document.body.append(overlay);
  let croppedPhoto=null,previewUrl='';
  const form=overlay.querySelector('#team-edit-form'),photoInput=overlay.querySelector('#team-edit-photo'),docInput=form.elements.document,preview=overlay.querySelector('[data-team-photo-preview]');
- const close=()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);overlay.remove()};
+ const close=()=>{uxClose(overlay,()=>{if(previewUrl)URL.revokeObjectURL(previewUrl)})};
  overlay.querySelectorAll('[data-team-modal-close]').forEach(button=>button.onclick=close);
  overlay.onclick=e=>{if(e.target===overlay)close()};
  photoInput.onchange=()=>{
@@ -2003,7 +2028,7 @@ function openTeamEditModal(user){
   if(!/^image\/(jpeg|png|webp)$/i.test(file.type)||file.size>5*1024*1024){say('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.',true);photoInput.value='';return}
   openBrokerPhotoCropper(file,cropped=>{
    croppedPhoto=cropped;if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=URL.createObjectURL(cropped);
-   preview.innerHTML='<img class="team-edit-avatar" src="'+safe(previewUrl)+'" alt="Prévia da foto">';
+   preview.innerHTML='<img class="team-edit-avatar" src="'+safe(previewUrl)+'" alt="Prévia da foto" loading="lazy" decoding="async">';
   },()=>{croppedPhoto=null;photoInput.value=''});
  };
  docInput.onchange=()=>{const file=docInput.files?.[0];if(file&&(!/^(application\/pdf|image\/(jpeg|png|webp))$/i.test(file.type)||file.size>5*1024*1024)){say('O documento deve ser PDF, JPG, PNG ou WebP de até 5 MB.',true);docInput.value=''}};
@@ -2013,7 +2038,7 @@ function openTeamEditModal(user){
   if(!display_name){say('Informe o nome público.',true);return}
   if(whatsapp&&(whatsapp.length<10||whatsapp.length>15)){say('Informe um WhatsApp válido com DDD.',true);return}
   if(password&&password.length<10){say('A nova senha precisa ter pelo menos 10 caracteres.',true);return}
-  button.disabled=true;button.textContent='Salvando…';feedback.textContent='Atualizando dados e arquivos…';
+  uxSetBusy(button,true,'Salvando…');feedback.textContent='Atualizando dados e arquivos…';uxUploadProgress(e.target,'Enviando arquivos do corretor…');
   try{
    let photo_url=p.photo_url||null,creci_document_url=p.creci_document_url||null;
    if(croppedPhoto)photo_url=await uploadAdminTeamFile(user.id,croppedPhoto,'photo');
@@ -2021,7 +2046,7 @@ function openTeamEditModal(user){
    await teamApi('PATCH',{action:'update',userId:user.id,name:display_name,whatsapp,creci,photo_url,creci_document_url,password,active:data.get('active')==='on'});
    say('Dados do corretor atualizados.');close();loadTeam();
   }catch(error){feedback.textContent=error.message;say(error.message,true)}
-  finally{if(button.isConnected){button.disabled=false;button.textContent='Salvar alterações'}}
+  finally{uxUploadDone(form);if(button.isConnected){uxSetBusy(button,false)}}
  };
 }
 function loadTeam(){
@@ -2034,7 +2059,7 @@ function loadTeam(){
    const filtered=users.filter(u=>[u.name,u.email,u.role,u.profile?.display_name,u.profile?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query));
    const list=host.querySelector('#team-results');
    if(list)list.innerHTML=filtered.map(u=>{
-    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" class="team-user-photo">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
+    const p=u.profile||{},name=p.display_name||u.name||u.email,photo=p.photo_url?'<img src="'+safe(p.photo_url)+'" alt="" class="team-user-photo" loading="lazy" decoding="async">':'<span class="team-user-initials">'+safe(initialsFor(name))+'</span>';
     const ready=Boolean(p.display_name&&p.whatsapp&&p.photo_url),profileLine=ready?'Perfil configurado':'Perfil pendente · '+(!p.whatsapp?'WhatsApp ':'')+(!p.photo_url?'foto ':'')+(!p.display_name?'nome':'');
     const status=u.active===false?'Desativado':'Ativo';
     const actions=u.role==='Administrador'?'':'<div class="team-user-actions"><button type="button" class="btn secondary" data-team-edit="'+safe(u.id)+'">Gerenciar</button>'+(u.active===false?'':'<button type="button" class="btn secondary" data-team-enter="'+safe(u.id)+'">Entrar na conta</button>')+'<button type="button" class="btn '+(u.active===false?'primary':'secondary')+'" data-team-toggle="'+safe(u.id)+'">'+(u.active===false?'Reativar':'Desativar')+'</button><button type="button" class="btn danger-outline" data-team-delete="'+safe(u.id)+'">Excluir conta</button></div>';
@@ -2055,7 +2080,7 @@ function loadTeam(){
 }
 async function runDeleteHome(id,button){
  const p=state.homes.find(home=>home.id===id);if(!p)return;
- if(button){button.disabled=true;button.textContent='Excluindo…';}
+ if(button){uxSetBusy(button,true,'Excluindo…');}
  const photoRows=state.photos.filter(photo=>photo.imovel_id===id);
  const storagePaths=photoRows.map(photo=>{try{const u=new URL(photo.url);const prefix='/storage/v1/object/public/mare-imoveis/';if(!u.pathname.includes(prefix))return '';return decodeURIComponent(u.pathname.split(prefix)[1]||'')}catch{return ''}}).filter(Boolean);
  const tasks=[
@@ -2064,7 +2089,7 @@ async function runDeleteHome(id,button){
 
   ['imóvel',()=>db.from('mare_imoveis').delete().eq('id',id)]
  ];
- for(const [label,run] of tasks){const result=await run();if(result.error){say('Não foi possível concluir a exclusão ('+label+'): '+result.error.message,true);if(button){button.disabled=false;button.textContent='Excluir'}return}}
+ for(const [label,run] of tasks){const result=await run();if(result.error){say('Não foi possível concluir a exclusão ('+label+'): '+result.error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir'}return}}
  if(storagePaths.length){const storage=await db.storage.from('mare-imoveis').remove(storagePaths);if(storage.error)say('Imóvel excluído, mas algumas fotos antigas podem permanecer no armazenamento.',true)}
   say('Imóvel excluído.');await load();
 }
@@ -2075,16 +2100,16 @@ async function deleteHome(id,button){
 }
 async function archiveHome(id,button){
  const p=state.homes.find(home=>home.id===id);if(!p)return;
- if(button){button.disabled=true;button.textContent='Arquivando…'}
+ if(button){uxSetBusy(button,true,'Arquivando…')}
  const result=await db.from('mare_imoveis').update({ativo:false}).eq('id',id);
- if(result.error){say('Não foi possível arquivar: '+result.error.message,true);if(button){button.disabled=false;button.textContent='Arquivar imóvel'}return}
+ if(result.error){say('Não foi possível arquivar: '+result.error.message,true);if(button){uxSetBusy(button,false);button.textContent='Arquivar imóvel'}return}
  say('Imóvel arquivado — dá para desarquivar depois.');state.page='imoveis';state.sensitiveHomeId=null;await load();
 }
 async function unarchiveHome(id,button){
  const p=state.homes.find(home=>home.id===id);if(!p)return;
- if(button){button.disabled=true;button.textContent='Desarquivando…'}
+ if(button){uxSetBusy(button,true,'Desarquivando…')}
  const result=await db.from('mare_imoveis').update({ativo:true}).eq('id',id);
- if(result.error){say('Não foi possível desarquivar: '+result.error.message,true);if(button){button.disabled=false;button.textContent='Desarquivar'}return}
+ if(result.error){say('Não foi possível desarquivar: '+result.error.message,true);if(button){uxSetBusy(button,false);button.textContent='Desarquivar'}return}
  say('Imóvel desarquivado.');await load();
 }
 /* ÁREA SENSÍVEL: aberta a partir de Excluir no menu •••. Nada é apagado aqui
@@ -2094,7 +2119,7 @@ function sensitivePage(){
  if(!p)return '<div class="heading"><div><h1>Arquivar ou excluir</h1><p>Escolha um imóvel na lista para abrir esta área.</p></div></div><button class="btn secondary" data-back-imoveis>← Voltar para Imóveis</button>';
  const media=state.photos.find(f=>f.imovel_id===p.id&&f.capa&&!mediaIsVideo(f))||state.photos.find(f=>f.imovel_id===p.id&&!mediaIsVideo(f));
  const coverUrl=media?media.url:homeCoverUrl(p);
- const cover=coverUrl?'<img src="'+safe(coverUrl)+'" alt="Foto de '+safe(p.titulo)+'">':'<span class="no-photo-label">Fotos em breve</span>';
+ const cover=coverUrl?'<img src="'+safe(coverUrl)+'" alt="Foto de '+safe(p.titulo)+'" loading="lazy" decoding="async">':'<span class="no-photo-label">Fotos em breve</span>';
  const st=homeStatus(p);
  return '<div class="heading"><div><h1>Arquivar ou excluir este imóvel?</h1><p>Nada foi excluído ainda. Arquivar é reversível; excluir não.</p></div></div>'
  +'<p class="breadcrumb"><button class="text-btn" type="button" data-back-imoveis>Imóveis</button> / Arquivar ou excluir</p>'
@@ -2145,8 +2170,8 @@ function cards(list){
   const crop=media&&!mediaIsVideo(media)?readPhotoCrop(media.url):{zoom:1,x:50,y:50};
   const homeVideo=state.photos.find(f=>f.imovel_id===p.id&&mediaIsVideo(f));
   const videoBadge=homeVideo&&galleryPhotos.length?'<span class="card-video-badge">▶ Vídeo</span>':'';
-  const videoCover=homeVideo?(mediaPosterUrl(homeVideo)?'<span class="video-cover has-poster"><img src="'+safe(mediaPosterUrl(homeVideo))+'" alt="Capa do vídeo de '+safe(p.titulo)+'" loading="lazy"><span class="video-play">▶</span></span>':'<span class="video-cover"><span>▶</span><b>Vídeo do imóvel</b><small>Abrir anúncio</small></span>'):'';
-  const cover=galleryPhotos.length>1?'<div class="cover-gallery">'+galleryPhotos.map((g,i)=>'<img src="'+safe(g.url)+'" alt="Foto '+(i+1)+' de '+safe(p.titulo)+'" loading="lazy">').join('')+'</div><span class="gallery-count">'+galleryPhotos.length+' fotos</span>'+videoBadge:media&&!mediaIsVideo(media)?'<img src="'+safe(media.url)+'" alt="Foto de '+safe(p.titulo)+'" style="width:100%;height:100%;object-fit:cover;object-position:'+crop.x+'% '+crop.y+'%;transform:scale('+crop.zoom+')">'+videoBadge:videoCover||'<span class="no-photo-label">Fotos em breve</span>';
+  const videoCover=homeVideo?(mediaPosterUrl(homeVideo)?'<span class="video-cover has-poster"><img src="'+safe(mediaPosterUrl(homeVideo))+'" alt="Capa do vídeo de '+safe(p.titulo)+'" loading="lazy" decoding="async"><span class="video-play">▶</span></span>':'<span class="video-cover"><span>▶</span><b>Vídeo do imóvel</b><small>Abrir anúncio</small></span>'):'';
+  const cover=galleryPhotos.length>1?'<div class="cover-gallery">'+galleryPhotos.map((g,i)=>'<img src="'+safe(g.url)+'" alt="Foto '+(i+1)+' de '+safe(p.titulo)+'" loading="lazy" decoding="async">').join('')+'</div><span class="gallery-count">'+galleryPhotos.length+' fotos</span>'+videoBadge:media&&!mediaIsVideo(media)?'<img src="'+safe(media.url)+'" alt="Foto de '+safe(p.titulo)+'" style="width:100%;height:100%;object-fit:cover;object-position:'+crop.x+'% '+crop.y+'%;transform:scale('+crop.zoom+')" loading="lazy" decoding="async">'+videoBadge:videoCover||'<span class="no-photo-label">Fotos em breve</span>';
   const location=safe(p.bairro||'Localização não informada');
   const titleLine=String(p.titulo||'Imóvel')+(p.bairro&&!String(p.titulo||'').toLowerCase().includes(String(p.bairro).toLowerCase())?' — '+location:'');
   const distance=p.distancia_praia===0?'Pé na areia':p.distancia_praia!=null?p.distancia_praia+' m do mar':'Distância não informada';
@@ -2181,7 +2206,7 @@ function askContractDates(imovelId,button){
  const nights=()=>{const a=inEl.value,b=outEl.value;if(!a||!b)return 0;return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000)};
  const sync=()=>{outEl.min=inEl.value||'';const n=nights();status.textContent=!inEl.value||!outEl.value?'':n>0?n+(n===1?' diária':' diárias'):'Check-out precisa ser depois do check-in.';status.className='contract-dates-status '+(n>0?'ok':'bad')};
  inEl.onchange=sync;outEl.onchange=sync;sync();
- const close=()=>overlay.remove();
+ const close=()=>uxClose(overlay);
  overlay.querySelector('[data-cd-close]').onclick=close;
  overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
  overlay.querySelector('[data-cd-skip]').onclick=()=>{close();startContractHandoff(imovelId,button,null)};
@@ -2196,7 +2221,7 @@ function askContractDates(imovelId,button){
 async function startContractHandoff(imovelId,button,dates){
  const popup=window.open('about:blank','_blank');
  if(!popup){say('Permita abrir uma nova janela para gerar o contrato.',true);return}
- if(button){button.disabled=true;button.textContent='Preparando…'}
+ if(button){uxSetBusy(button,true,'Preparando…')}
  try{
   const session=await db.auth.getSession();
   const accessToken=session.data.session?.access_token;
@@ -2207,7 +2232,7 @@ async function startContractHandoff(imovelId,button,dates){
   popup.opener=null;
   popup.location.href='https://contrato-generator-bronca.vercel.app/locacao-temporada.html?handoff='+encodeURIComponent(result.token);
  }catch(error){popup.close();say(error.message||'Falha ao abrir o gerador de contratos.',true)}
- finally{if(button){button.disabled=false;button.textContent='Gerar contrato'}}
+ finally{if(button){uxSetBusy(button,false);button.textContent='Gerar contrato'}}
 }
 
 /* CLIQUE DIREITO (mouse): fora de campos de texto, abre menu próprio.
@@ -2217,7 +2242,7 @@ async function startContractHandoff(imovelId,button,dates){
  * menu nativo continua (colar etc.). */
 (function setupContextMenu(){
  let generalMenu=null;
- const closeGeneral=()=>{if(generalMenu){generalMenu.remove();generalMenu=null}};
+ const closeGeneral=()=>{if(generalMenu){const gm=generalMenu;generalMenu=null;uxClose(gm)}};
  const closeCardMenus=()=>uxCloseCardMenus();
  const place=(el,x,y)=>{el.style.visibility='hidden';document.body.append(el);const r=el.getBoundingClientRect();el.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';el.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+'px';el.style.visibility=''};
  const goPage=id=>{state.page=id;if(id==='acessos')analyticsState.refreshOnEnter=true;if(id==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()};
@@ -2304,23 +2329,23 @@ function openPendingReviews(imovelId){
  const overlay=document.createElement('div');overlay.className='backdrop';
  overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">AVALIAÇÕES PENDENTES</small><h2>'+safe(home.apelido_privado||home.titulo)+'</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p class="field-help">Avaliação aprovada aparece no anúncio com estrelas. Recusada não aparece.</p><div class="pending-reviews-body"><div class="skeleton-list" aria-busy="true" aria-label="Carregando avaliações"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></div></section>';
  document.body.append(overlay);
- overlay.querySelector('[data-close]').onclick=()=>overlay.remove();
- overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};
+ overlay.querySelector('[data-close]').onclick=()=>uxClose(overlay);
+ overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};
  const body=overlay.querySelector('.pending-reviews-body');
  const stars=nota=>{const n=Math.max(0,Math.min(5,Math.round(Number(nota)/2)));return '★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(n)};
  const render=rows=>{
   if(!rows.length){body.innerHTML='<p class="field-help">Nenhuma avaliação pendente neste imóvel. 🎉</p>';return}
   body.innerHTML=rows.map(r=>'<article class="pending-review" data-review-card="'+safe(r.id)+'"><div class="pending-review-head"><span class="pending-review-stars" aria-hidden="true">'+stars(r.nota)+'</span><b>'+Number(r.nota)+' de 10</b><small>'+safe(r.nome||'Hóspede')+' · '+safe(new Date(r.created_at).toLocaleDateString('pt-BR'))+'</small></div>'+(r.comentario?'<p>'+safe(r.comentario)+'</p>':'<p class="field-help">Sem comentário, só a nota.</p>')+'<div class="pending-review-actions"><button type="button" class="btn primary" data-review-approve="'+safe(r.id)+'">Aprovar</button><button type="button" class="btn secondary" data-review-recuse="'+safe(r.id)+'">Recusar</button></div></article>').join('');
   const moderate=async(id,decision,button)=>{
-   button.disabled=true;button.textContent=decision==='aprovado'?'Aprovando…':'Recusando…';
+   uxSetBusy(button,true,decision==='aprovado'?'Aprovando…':'Recusando…');
    try{
     await reviewsApi('/api/owner-profile?action=review-moderate',{method:'POST',body:JSON.stringify({id,decision})});
-    const card=overlay.querySelector('[data-review-card="'+CSS.escape(id)+'"]');if(card)card.remove();
+    const card=overlay.querySelector('[data-review-card="'+CSS.escape(id)+'"]');if(card)uxClose(card);
     if(state.pendingReviewCounts[imovelId]>0)state.pendingReviewCounts[imovelId]--;
     if(!body.querySelector('[data-review-card]'))render([]);
     if(state.page==='imoveis')page();
     say(decision==='aprovado'?'Avaliação aprovada — já aparece no anúncio.':'Avaliação recusada — não aparece no anúncio.');
-   }catch(e){button.disabled=false;button.textContent=decision==='aprovado'?'Aprovar':'Recusar';say(e.message,true)}
+   }catch(e){uxSetBusy(button,false);button.textContent=decision==='aprovado'?'Aprovar':'Recusar';say(e.message,true)}
   };
   body.querySelectorAll('[data-review-approve]').forEach(b=>b.onclick=()=>moderate(b.dataset.reviewApprove,'aprovado',b));
   body.querySelectorAll('[data-review-recuse]').forEach(b=>b.onclick=()=>moderate(b.dataset.reviewRecuse,'recusado',b));
@@ -2338,14 +2363,14 @@ function openPriceManager(imovelId){
  const current=state.prices.find(x=>x.imovel_id===imovelId&&x.tipo==='diaria'&&!x.data_inicio&&!x.data_fim&&normalizeSearchText(x.nome_periodo)==='diaria base');
  const overlay=document.createElement('div');overlay.className='backdrop';
  overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">PREÇOS DO IMÓVEL</small><h2>'+safe(home.titulo)+'</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p class="field-help">Altere apenas a diária-base para datas comuns.</p><form id="base-price-form" class="form"><label>Diária-base<input name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" value="'+(current?brlFormat(current.valor):'')+'" required></label><button type="submit" class="btn primary">Salvar diária</button></form></section>';
- document.body.append(overlay);overlay.querySelector('[data-close]').onclick=()=>overlay.remove();overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};
+ document.body.append(overlay);overlay.querySelector('[data-close]').onclick=()=>uxClose(overlay);overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};
  const input=overlay.querySelector('[name="valor"]');input.onfocus=()=>{const n=brlNumber(input.value);input.value=input.value?String(n).replace('.',','):''};input.onblur=()=>{if(input.value.trim())input.value=brlFormat(brlNumber(input.value))};
  overlay.querySelector('#base-price-form').onsubmit=async e=>{e.preventDefault();const value=brlNumber(input.value);if(!Number.isFinite(value)||value<=0){say('Informe uma diária válida.',true);return}
   const row={imovel_id:imovelId,user_id:state.user.id,tipo:'diaria',nome_periodo:'Diária base',data_inicio:null,data_fim:null,valor:value,noites_minimas:1,observacao:'Estimativa inicial; valor revisável manualmente.'};
-  const button=e.currentTarget.querySelector('button[type="submit"]');button.disabled=true;button.textContent='Salvando…';
+  const button=e.currentTarget.querySelector('button[type="submit"]');uxSetBusy(button,true,'Salvando…');
   const result=current?await db.from('mare_precos_imovel').update(row).eq('id',current.id).select().single():await db.from('mare_precos_imovel').insert(row).select().single();
-  button.disabled=false;button.textContent='Salvar diária';if(result.error){say('Não foi possível salvar: '+result.error.message,true);return}
-  state.prices=state.prices.filter(x=>x.id!==result.data.id);state.prices.push(result.data);await stampPricesDatesUpdated(imovelId);overlay.remove();page();say('Diária atualizada.');
+  uxSetBusy(button,false);button.textContent='Salvar diária';if(result.error){say('Não foi possível salvar: '+result.error.message,true);return}
+  state.prices=state.prices.filter(x=>x.id!==result.data.id);state.prices.push(result.data);await stampPricesDatesUpdated(imovelId);uxClose(overlay);page();say('Diária atualizada.');
  };
 }
 /* CALENDÁRIO ADMINISTRATIVO: mantém reservas e bloqueios existentes. */
@@ -2369,10 +2394,10 @@ function openReservationCalendar(imovelId){
   overlay.querySelectorAll('[data-month-next]').forEach(b=>b.onclick=()=>{month.setMonth(month.getMonth()+1);render()});
   overlay.querySelectorAll('[data-res-edit]').forEach(b=>b.onclick=()=>{const r=rows.find(x=>x.id===b.dataset.resEdit),f=overlay.querySelector('#reservation-form');if(!r||!f)return;f.elements.id.value=r.id;f.elements.data_inicio.value=r.data_inicio;f.elements.data_fim.value=r.data_fim;f.elements.status.value=r.status;f.elements.cliente_nome.value=r.cliente_nome||'';f.elements.observacao.value=r.observacao||'';overlay.querySelector('#reservation-form-title').textContent='Editar período';f.scrollIntoView({behavior:'smooth',block:'center'})});
   overlay.querySelectorAll('[data-res-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.resDelete);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say('Período excluído.')});
-  const form=overlay.querySelector('#reservation-form');if(form){form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');save.disabled=true;save.textContent='Salvando…';const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say(id?'Período atualizado.':'Período registrado.')};overlay.querySelector('[data-res-reset]').onclick=()=>{form.reset();form.elements.id.value='';overlay.querySelector('#reservation-form-title').textContent='Registrar período'};}
+  const form=overlay.querySelector('#reservation-form');if(form){form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');uxSetBusy(save,true,'Salvando…');const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say(id?'Período atualizado.':'Período registrado.')};overlay.querySelector('[data-res-reset]').onclick=()=>{form.reset();form.elements.id.value='';overlay.querySelector('#reservation-form-title').textContent='Registrar período'};}
  };
  overlay.innerHTML='<section class="modal reservation-modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">DISPONIBILIDADE</small><h2>'+safe(p.titulo)+'</h2><p class="field-help">'+safe(p.bairro||'')+'</p><span id="res-freshness">'+priceFreshnessHtml(p)+'</span></div><button type="button" data-res-close aria-label="Fechar">×</button></div><div class="reservation-calendar-body"></div></section>';
- document.body.append(overlay);overlay.querySelector('[data-res-close]').onclick=()=>overlay.remove();overlay.onclick=e=>{if(e.target===overlay)overlay.remove()};render();
+ document.body.append(overlay);overlay.querySelector('[data-res-close]').onclick=()=>uxClose(overlay);overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};render();
 }
 /* BOTÃO FLUTUANTE DE FILTROS: vira um "×" (com transição) enquanto o
  * painel está aberto; volta a "Filtros" quando fecha por qualquer caminho. */
@@ -2418,11 +2443,11 @@ if(brokerPhotoInput)brokerPhotoInput.onchange=()=>{
   state._brokerPhotoCropped=cropped;
   if(state._brokerPhotoPreviewURL)URL.revokeObjectURL(state._brokerPhotoPreviewURL);
   state._brokerPhotoPreviewURL=URL.createObjectURL(cropped);
-  preview.innerHTML='<img class="broker-profile-preview" src="'+safe(state._brokerPhotoPreviewURL)+'" alt="Prévia da foto de perfil">';
+  preview.innerHTML='<img class="broker-profile-preview" src="'+safe(state._brokerPhotoPreviewURL)+'" alt="Prévia da foto de perfil" loading="lazy" decoding="async">';
  },()=>{
   state._brokerPhotoCropped=null;brokerPhotoInput.value='';
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
-  preview.innerHTML=state.brokerProfile?.photo_url?'<img class="broker-profile-preview" src="'+safe(state.brokerProfile.photo_url)+'" alt="Foto do perfil">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+  preview.innerHTML=state.brokerProfile?.photo_url?'<img class="broker-profile-preview" src="'+safe(state.brokerProfile.photo_url)+'" alt="Foto do perfil" loading="lazy" decoding="async">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  });
 };
 const brokerPhotoBtn=document.querySelector('#broker-photo-btn');
@@ -2462,11 +2487,13 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
  if(whatsapp.length<10||whatsapp.length>15){say('Informe um WhatsApp válido com DDD.',true);return}
  if(documentFile?.size&&!brokerDocType(documentFile)){say('O documento deve ser PDF, JPG, PNG ou WebP.',true);return}
  if(documentFile?.size>5*1024*1024){say('O documento passa de 5 MB. Comprima o PDF e tente de novo.',true);return}
- button.disabled=true;button.textContent='Salvando…';
+ uxSetBusy(button,true,'Salvando…');
+ const upHost=brokerForm;
  try{
   let photo_url=state.brokerProfile?.photo_url||null;
   let creci_document_url=removeDocument?null:(state.brokerProfile?.creci_document_url||null);
   if(photo&&photo.size){
+   uxUploadProgress(upHost,'Enviando foto de perfil…');
    if(!/^image\/(jpeg|png|webp)$/i.test(photo.type)||photo.size>5*1024*1024)throw new Error('Escolha uma imagem JPG, PNG ou WebP de até 5 MB.');
    const path=state.user.id+'/perfil-'+Date.now()+'.jpg';
    const upload=await db.storage.from('broker-profiles').upload(path,photo,{upsert:false,contentType:'image/jpeg',cacheControl:'3600'});
@@ -2474,6 +2501,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
    photo_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
   if(documentFile?.size){
+   uxUploadProgress(upHost,'Enviando documento CRECI…');
    const docType=brokerDocType(documentFile);
    const ext=docType==='application/pdf'?'pdf':docType==='image/png'?'png':docType==='image/webp'?'webp':'jpg';
    const path=state.user.id+'/creci-documento-'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'.'+ext;
@@ -2481,6 +2509,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
    if(upload.error)throw new Error('O documento não subiu: '+(upload.error.message||'erro no armazenamento'));
    creci_document_url=db.storage.from('broker-profiles').getPublicUrl(path).data.publicUrl;
   }
+  uxUploadProgress(upHost,'Salvando perfil…');
   const row={user_id:state.user.id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle:instagram_handle||null,instagram_url:instagram_url||null,updated_at:new Date().toISOString()};
   let saved=await db.from('mare_broker_profiles').upsert(row,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active').single();
   if(saved.error&&/instagram/i.test(saved.error.message||'')){const {instagram_handle:_ih,instagram_url:_iu,...basicRow}=row;saved=await db.from('mare_broker_profiles').upsert(basicRow,{onConflict:'user_id'}).select('display_name,whatsapp,creci,photo_url,creci_document_url,is_active').single();if(!saved.error){saved.data={...saved.data,instagram_handle,instagram_url}}}
@@ -2495,7 +2524,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
   refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
- finally{button.disabled=false;button.textContent='Salvar perfil'}
+ finally{uxUploadDone(upHost);uxSetBusy(button,false)}
 };
 document.querySelectorAll('[data-analytics-broker-folder]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=b.dataset.analyticsBrokerFolder;analyticsState.groupId=null;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsState.selecting=false;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-broker-back]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=null;analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
 const analyticsNewGroup=document.querySelector('#analytics-new-group');if(analyticsNewGroup)analyticsNewGroup.onclick=()=>openAnalyticsGroupNameSheet('Novo grupo','','Criar pasta',nome=>{const grupo=analyticsCreateGroup(nome);if(grupo)say('Pasta '+grupo.nome+' criada. Toque nos ••• de uma pessoa ou selecione várias pra jogar dentro.')});
@@ -2519,7 +2548,7 @@ document.querySelectorAll('[data-delete-home-confirm]').forEach(b=>b.onclick=()=
 document.querySelectorAll('[data-view-mode]').forEach(b=>b.onclick=()=>{state.viewMode=b.dataset.viewMode;page()});
 document.querySelectorAll('[data-status-filter]').forEach(b=>b.onclick=()=>{state.statusFilter=b.dataset.statusFilter;page()});
 
-if(!window.__bancoimobDocBound){window.__bancoimobDocBound=true;const closeOverlays=()=>{const pm=document.querySelector('#profileMenu');if(pm&&!pm.hidden){pm.hidden=true;const pb=document.querySelector('#profileBtn');if(pb)pb.setAttribute('aria-expanded','false')}uxCloseCardMenus();document.querySelectorAll('.analytics-fab-wrap.open').forEach(w=>{w.classList.remove('open');const b=w.querySelector('#analytics-menu-btn');if(b)b.setAttribute('aria-expanded','false')});};document.addEventListener('click',e=>{closeOverlays()});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const layers=[...document.querySelectorAll('.backdrop,.crop-backdrop')],top=layers[layers.length-1];if(top){const close=top.querySelector('[data-close],[data-cd-close],[data-crop-close]');if(close){e.preventDefault();close.click();return}}closeOverlays()});}document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');button.disabled=true;button.textContent='Criando…';try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de corretor criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{button.disabled=false;button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();document.querySelectorAll('[data-owner-edit]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.ownerEdit));document.querySelectorAll('[data-open-owner-profile]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.openOwnerProfile));const ownerSearch=document.querySelector('#owner-search');if(ownerSearch)ownerSearch.oninput=()=>{state.ownerSearch=ownerSearch.value;const pos=ownerSearch.selectionStart;page();const again=document.querySelector('#owner-search');if(again){again.focus();again.setSelectionRange(pos,pos)}};const ownerCardNew=document.querySelector('#owner-card-new');if(ownerCardNew)ownerCardNew.onclick=()=>{const name=prompt('Nome do proprietário');if(name&&name.trim())ownerProfileModal(name.trim())};const swipe=document.querySelector('[data-review-swipe]');
+if(!window.__bancoimobDocBound){window.__bancoimobDocBound=true;const closeOverlays=()=>{const pm=document.querySelector('#profileMenu');if(pm&&!pm.hidden){pm.hidden=true;const pb=document.querySelector('#profileBtn');if(pb)pb.setAttribute('aria-expanded','false')}uxCloseCardMenus();document.querySelectorAll('.analytics-fab-wrap.open').forEach(w=>{w.classList.remove('open');const b=w.querySelector('#analytics-menu-btn');if(b)b.setAttribute('aria-expanded','false')});};document.addEventListener('click',e=>{closeOverlays()});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const layers=[...document.querySelectorAll('.backdrop,.crop-backdrop')],top=layers[layers.length-1];if(top){const close=top.querySelector('[data-close],[data-cd-close],[data-crop-close]');if(close){e.preventDefault();close.click();return}}closeOverlays()});}document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');uxSetBusy(button,true,'Criando…');try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de corretor criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{uxSetBusy(button,false);button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();document.querySelectorAll('[data-owner-edit]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.ownerEdit));document.querySelectorAll('[data-open-owner-profile]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.openOwnerProfile));const ownerSearch=document.querySelector('#owner-search');if(ownerSearch)ownerSearch.oninput=()=>{state.ownerSearch=ownerSearch.value;const pos=ownerSearch.selectionStart;page();const again=document.querySelector('#owner-search');if(again){again.focus();again.setSelectionRange(pos,pos)}};const ownerCardNew=document.querySelector('#owner-card-new');if(ownerCardNew)ownerCardNew.onclick=()=>{const name=prompt('Nome do proprietário');if(name&&name.trim())ownerProfileModal(name.trim())};const swipe=document.querySelector('[data-review-swipe]');
 if(swipe){
  /* Revisão Rápida (Quick Review) melhorada: elástico além do limiar,
   * fundo/ícone crescendo com o progresso, limiar claro com vibração,
@@ -2529,7 +2558,7 @@ if(swipe){
   * Os botões Dispensar/Revisar continuam na tela. */
  const wrap=swipe.closest('.review-swipe-wrap'),id=swipe.dataset.reviewSwipe,admin=isAdmin();
  let sx=0,sy=0,active=false,drag=false,dx=0,startT=0,crossed=false,pending=null;
- const spring='transform .38s cubic-bezier(.22,1.36,.36,1)';
+ const spring='transform .26s cubic-bezier(.22,1,.36,1)';
  const rubber=(v,w)=>{const lim=w*.55;return Math.abs(v)<=lim?v:Math.sign(v)*(lim+(Math.abs(v)-lim)*.3)};
  const resetSwipe=()=>{swipe.style.transition=spring;swipe.style.transform='';if(wrap){wrap.classList.remove('swipe-show-dismiss','swipe-show-right');wrap.style.setProperty('--swipe-p','0')}};
  swipe.addEventListener('pointerdown',e=>{
@@ -2579,7 +2608,7 @@ if(swipe){
 document.querySelectorAll('[data-home-card]').forEach(card=>{
  const wrap=card.closest('.home-swipe-wrap');if(!wrap||card.dataset.uxSwipe)return;card.dataset.uxSwipe='1';
  let sx=0,sy=0,active=false,drag=false,dx=0,openDir=0,suppress=false;
- const spring='transform .36s cubic-bezier(.22,1.36,.36,1)';
+ const spring='transform .26s cubic-bezier(.22,1,.36,1)';
  const rubber=v=>{const lim=120;return Math.abs(v)<=lim?v:Math.sign(v)*(lim+(Math.abs(v)-lim)*.32)};
  const show=v=>{card.style.transform=v?'translateX('+v+'px)':'';wrap.classList.toggle('show-copy',v>10);wrap.classList.toggle('show-cal',v<-10)};
  const settle=dir=>{openDir=dir;card.style.transition=spring;wrap.classList.toggle('is-open-copy',dir===1);wrap.classList.toggle('is-open-cal',dir===-1);show(dir*96);if(dir)document.querySelectorAll('.home-swipe-wrap.is-open-copy,.home-swipe-wrap.is-open-cal').forEach(other=>{if(other!==wrap&&other._uxSettle)other._uxSettle(0)})};
@@ -2703,7 +2732,7 @@ document.querySelectorAll('#apply-search-panel').forEach(button=>button.onclick=
  });
  
  state.message=out.join('\n');state.offerIds=ids;state.offerForm={cliente:f.get('cliente')||null,inicio:start,fim:end,hospedes:guests};page();
-};const copy=document.querySelector('#copy');if(copy)copy.onclick=async()=>{if(await copyTextToClipboard(state.message)){uxIconSwap(copy,'✓ Copiado');say('Mensagem copiada!')}else say('Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.',true)};const save=document.querySelector('#save-offer');if(save){save.disabled=!state.message;save.onclick=async()=>{if(!state.offerForm||!state.offerIds.length)return;save.disabled=true;save.textContent='Salvando…';const d=state.offerForm;const {data,error}=await db.from('mare_ofertas').insert({cliente_nome:d.cliente,data_inicio:d.inicio,data_fim:d.fim,hospedes:d.hospedes,mensagem:state.message,status:'rascunho'}).select().single();if(error){say(error.message,true);save.disabled=false;save.textContent='Salvar oferta';return}const nights=Math.round((new Date(d.fim+'T12:00:00')-new Date(d.inicio+'T12:00:00'))/86400000);const rows=state.offerIds.map(id=>{const p=state.homes.find(x=>x.id===id);return {oferta_id:data.id,imovel_id:id,imovel_snapshot:{titulo:p.titulo,bairro:p.bairro,capacidade:p.capacidade,dormitorios:p.dormitorios}}});const result=await db.from('mare_oferta_imoveis').insert(rows);if(result.error){say('Oferta salva, mas houve falha ao vincular imóveis: '+result.error.message,true);save.disabled=false;save.textContent='Salvar oferta';return}say('Oferta salva no BancoImob.');save.textContent='Oferta salva ✓'}};const im=document.querySelector('#import');if(im)im.onsubmit=async e=>{e.preventDefault();const f=new FormData(im);let existingHomeId=null;let importedUrl='';let importedImage='';let importedImages=[];let importedVideo='';let importedDescription='';let importedTitle='';let importedContactPhone='';let text=String(f.get('texto')||'');if(state.mode==='url'){importedUrl=String(f.get('url')||'').trim();const submit=im.querySelector('button');submit.disabled=true;submit.textContent='Lendo anúncio…';try{const response=await fetch('/api/import-url',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:importedUrl})});const raw=await response.text();let result;try{result=JSON.parse(raw)}catch{throw new Error('O leitor recebeu uma resposta inválida do servidor. Atualize a página e tente novamente; se continuar, use “Colar texto”.')}if(!response.ok)throw new Error(result?.error||'Não consegui ler esse link.');importedTitle=String(result.title||'').trim();importedDescription=String(result.description||'').trim();importedImage=String(result.image||'').trim();importedImages=Array.isArray(result.images)?result.images.filter(x=>typeof x==='string'&&/^https:\/\//i.test(x)):[];if(importedImage&&!importedImages.includes(importedImage))importedImages.unshift(importedImage);importedImages=[...new Set(importedImages)];importedVideo=String(result.video||'').trim();importedContactPhone=String(result.contactPhone||'').trim();text=[result.title,result.description,result.text,importedContactPhone?'Contato/WhatsApp informado na origem: '+importedContactPhone:''].filter(Boolean).join('\n');if(!text.trim())throw new Error('Não encontrei dados suficientes nessa página.');}catch(error){say(error.message||'Falha ao importar o link.',true);submit.disabled=false;submit.textContent='Preparar prévia →';return}submit.disabled=false;submit.textContent='Preparar prévia →'}if(!text.trim()){say('Cole o texto do anúncio.',true);return}const pick=rx=>text.match(rx)?.[1]?.trim()||'';const normalized=text.replace(/\s+/g,' ').trim();const titleMatch=normalized.match(/Anúncio #\d+ \(Ref\. Imobiliária:[^)]+\)\s+(.+?)\s+Copiar link/i)||normalized.match(/(?:^|\s)(\d+\s*(?:su[ií]tes?|dormit[oó]rios?|quartos?)[^.!?]{0,100}(?:pé na areia|beira-mar|frente para o mar|piscina)?)/i);const descriptionMatch=normalized.match(/Descrição\s+(?:do\s+)?imóvel\s+(.+?)(?=\s+Ref\.\s*TemporadaLivre\s*:)/i)||normalized.match(/((?:Casa|Apartamento|Sobrado|Chácara|Imóvel)\s+para\s+(?:aluguel|locação)\s+de\s+temporada\b.+?)(?=\s+Ref\.\s*TemporadaLivre\s*:)/i)||normalized.match(/(Casa\s+para\s+aluguel\s+de\s+temporada\b.+?)(?=\s+(?:Copiar link|Compartilhar|Adicionar aos favoritos)\b|$)/i);const cleanDescription=(descriptionMatch?.[1]||importedDescription||'').replace(/\s+/g,' ').replace(/^(?:Descrição\s+(?:do\s+)?imóvel\s*)/i,'').trim().slice(0,4000);const featureTitle=cleanDescription.match(/(?:^|[.!?]\s*)([^.!?]{0,100}(?:\d+\s*(?:su[ií]tes?|dormit[oó]rios?|quartos?)|pé na areia|frente para o mar|beira-mar)[^.!?]{0,100})/i)?.[1]?.trim();const rawTitle=(titleMatch?.[1]||featureTitle||importedTitle.replace(/^Casa em .+? para Aluguel de Temporada\s*/i,'')).replace(/\s*#\s*\d+\s*$/,'').replace(/\s+/g,' ').trim();const genericTitle=/^casa em juquehy.*(?:aluguel|loca[cç][aã]o).*temporada/i.test(rawTitle)||/^an[uú]ncio\b/i.test(rawTitle);const cleanTitle=(genericTitle?'':rawTitle).slice(0,160);const suites=pick(/(\d+)\s*su[ií]tes?/i);const bedrooms=pick(/(\d+)\s*(?:dormit[oó]rios?|quartos?)/i)||suites;const guests=pick(/(\d+)\s*(?:pessoas|h[oó]spedes)/i)||pick(/(?:capacidade)\s*[:\-]?\s*(?:até\s*)?(\d+)/i);const distance=pick(/(\d+)\s*m(?:etros?)?\s*(?:do\s+mar|da\s+praia)/i);const amenityRules=[[/piscina/i,'Piscina'],[/churrasqueira/i,'Churrasqueira'],[/área\s+gourmet/i,'Área gourmet'],[/serviço\s+de\s+praia/i,'Serviço de praia'],[/jacuzzi/i,'Jacuzzi'],[/pé\s+na\s+areia/i,'Pé na areia'],[/vista\s+para\s+o\s+mar/i,'Vista para o mar'],[/ar[- ]condicionado|\b(a\/c|ar condicionado)\b/i,'Climatizada']];const amenities=amenityRules.filter(([pattern])=>pattern.test(normalized)).map(([,name])=>name);state.draft={texto:text,descricao:[cleanDescription,importedContactPhone?'Contato/WhatsApp: '+importedContactPhone:''].filter(Boolean).join('\n').slice(0,4000),titulo:cleanTitle||[pick(/(\d+\s*(?:su[ií]tes?|dormit[oó]rios?|quartos?)[^.!?]{0,80}(?:pé na areia|frente para o mar|beira-mar)?)/i),pick(/(pé na areia[^.!?]{0,80})/i)].filter(Boolean).join(' ')||'Imóvel para temporada',bairro:pick(/\b(Juquehy|Barra do Una|Maresias|Boiçucanga|Camburi)\b/i),capacidade:guests,dormitorios:bedrooms,suites,distancia_praia:distance,comodidades:amenities,images:importedImages};document.querySelector('#draft').innerHTML=`<form id="review" class="form">${state.draft.images.length?'<div class="import-gallery-preview"><b>Fotos encontradas ('+state.draft.images.length+') — desmarque as que não são do imóvel</b><div>'+state.draft.images.map((src,i)=>'<figure><img src="'+safe(src)+'" alt="Foto '+(i+1)+'" loading="lazy" onerror="this.parentElement.classList.add(\'image-unavailable\');this.style.display=\'none\'"><figcaption>'+(i===0?'★ Capa ':'Foto '+(i+1)+' ')+'</figcaption><label class="import-photo-keep"><input type="checkbox" data-import-photo="'+i+'" checked> Manter</label></figure>').join('')+'</div></div>':'<div class="import-gallery-empty">Nenhuma foto foi detectada neste link. Se o anúncio bloquear as imagens, você poderá adicioná-las manualmente ao cadastro.</div>'}<label>Nome do anúncio</label><input name="titulo" value="${safe(state.draft.titulo)}" required><label>Apelido privado <small>(somente na área interna)</small></label><input name="apelido_privado" placeholder="Casa da esquina"><small class="field-help">Nunca será exibido em anúncios, links públicos, compartilhamentos ou PDFs.</small><label>Bairro</label><input name="bairro" value="${safe(state.draft.bairro)}"><div class="row"><div><label>Hóspedes</label><input name="capacidade" type="number" min="1" value="${safe(state.draft.capacidade)}" required></div><div><label>Dormitórios</label><input name="dormitorios" type="number" min="0" value="${safe(state.draft.dormitorios)}" required></div></div><div class="row"><div><label>Suítes</label><input name="suites" type="number" min="0" value="${safe(state.draft.suites)}"></div><div><label>Distância da praia (m)</label><input name="distancia_praia" type="number" min="0" value="${safe(state.draft.distancia_praia)}"></div></div><label>Descrição do imóvel</label><textarea name="descricao" rows="4">${safe(state.draft.descricao)}</textarea><button class="btn primary full">Salvar imóvel</button></form>`;document.querySelector('#review').onsubmit=async ev=>{ev.preventDefault();const reviewForm=ev.currentTarget,saveButton=reviewForm.querySelector('button[type="submit"]');if(saveButton){saveButton.disabled=true;saveButton.textContent='Salvando imóvel…'}const warnings=[];try{const d=new FormData(reviewForm);if(importedUrl){const existing=await db.from('mare_imoveis').select('id').eq('user_id',state.user.id).eq('url_origem',importedUrl).limit(1);if(existing.error)throw new Error('Não foi possível verificar se o imóvel já existe: '+existing.error.message);if(existing.data?.length){const existingId=existing.data[0].id;const existingPhotos=await db.from('mare_fotos_imovel').select('id',{count:'exact',head:true}).eq('imovel_id',existingId);if(existingPhotos.error)throw new Error('Não foi possível conferir as fotos do imóvel existente: '+existingPhotos.error.message);if((existingPhotos.count||0)>0){say('Este imóvel já está cadastrado e já possui fotos.');if(saveButton){saveButton.disabled=false;saveButton.textContent='Salvar imóvel'}return}existingHomeId=existingId;}}let homeId=existingHomeId;if(homeId){const update=await db.from('mare_imoveis').update({titulo:String(d.get('titulo')||'').trim(),apelido_privado:String(d.get('apelido_privado')||'').trim()||null,bairro:String(d.get('bairro')||'').trim()||null,capacidade:Number(d.get('capacidade')),dormitorios:Number(d.get('dormitorios')),suites:Number(d.get('suites')||0),distancia_praia:d.get('distancia_praia')?Number(d.get('distancia_praia')):null,comodidades:state.draft.comodidades||[],piscina:(state.draft.comodidades||[]).includes('Piscina'),churrasqueira:(state.draft.comodidades||[]).includes('Churrasqueira'),area_gourmet:(state.draft.comodidades||[]).includes('Área gourmet'),servico_praia:(state.draft.comodidades||[]).includes('Serviço de praia'),descricao:String(d.get('descricao')||''),url_origem:importedUrl||null}).eq('id',homeId).eq('user_id',state.user.id);if(update.error)throw new Error('Não foi possível atualizar o imóvel existente: '+update.error.message)}else{const {data:home,error}=await db.from('mare_imoveis').insert({user_id:state.user.id,titulo:String(d.get('titulo')||'').trim(),apelido_privado:String(d.get('apelido_privado')||'').trim()||null,bairro:String(d.get('bairro')||'').trim()||null,capacidade:Number(d.get('capacidade')),dormitorios:Number(d.get('dormitorios')),descricao:String(d.get('descricao')||''),url_origem:importedUrl||null}).select('id').single();if(error)throw new Error('Não foi possível salvar o imóvel: '+error.message);homeId=home.id;}const keptImages=importedImages.filter((_,index)=>{const box=reviewForm.querySelector('[data-import-photo="'+index+'"]');return !box||box.checked;});
+};const copy=document.querySelector('#copy');if(copy)copy.onclick=async()=>{if(await copyTextToClipboard(state.message)){uxIconSwap(copy,'✓ Copiado');say('Mensagem copiada!')}else say('Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.',true)};const save=document.querySelector('#save-offer');if(save){save.disabled=!state.message;save.onclick=async()=>{if(!state.offerForm||!state.offerIds.length)return;uxSetBusy(save,true,'Salvando…');const d=state.offerForm;const {data,error}=await db.from('mare_ofertas').insert({cliente_nome:d.cliente,data_inicio:d.inicio,data_fim:d.fim,hospedes:d.hospedes,mensagem:state.message,status:'rascunho'}).select().single();if(error){say(error.message,true);save.disabled=false;save.textContent='Salvar oferta';return}const nights=Math.round((new Date(d.fim+'T12:00:00')-new Date(d.inicio+'T12:00:00'))/86400000);const rows=state.offerIds.map(id=>{const p=state.homes.find(x=>x.id===id);return {oferta_id:data.id,imovel_id:id,imovel_snapshot:{titulo:p.titulo,bairro:p.bairro,capacidade:p.capacidade,dormitorios:p.dormitorios}}});const result=await db.from('mare_oferta_imoveis').insert(rows);if(result.error){say('Oferta salva, mas houve falha ao vincular imóveis: '+result.error.message,true);save.disabled=false;save.textContent='Salvar oferta';return}say('Oferta salva no BancoImob.');save.textContent='Oferta salva ✓'}};const im=document.querySelector('#import');if(im)im.onsubmit=async e=>{e.preventDefault();const f=new FormData(im);let existingHomeId=null;let importedUrl='';let importedImage='';let importedImages=[];let importedVideo='';let importedDescription='';let importedTitle='';let importedContactPhone='';let text=String(f.get('texto')||'');if(state.mode==='url'){importedUrl=String(f.get('url')||'').trim();const submit=im.querySelector('button');uxSetBusy(submit,true,'Lendo anúncio…');try{const response=await fetch('/api/import-url',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:importedUrl})});const raw=await response.text();let result;try{result=JSON.parse(raw)}catch{throw new Error('O leitor recebeu uma resposta inválida do servidor. Atualize a página e tente novamente; se continuar, use “Colar texto”.')}if(!response.ok)throw new Error(result?.error||'Não consegui ler esse link.');importedTitle=String(result.title||'').trim();importedDescription=String(result.description||'').trim();importedImage=String(result.image||'').trim();importedImages=Array.isArray(result.images)?result.images.filter(x=>typeof x==='string'&&/^https:\/\//i.test(x)):[];if(importedImage&&!importedImages.includes(importedImage))importedImages.unshift(importedImage);importedImages=[...new Set(importedImages)];importedVideo=String(result.video||'').trim();importedContactPhone=String(result.contactPhone||'').trim();text=[result.title,result.description,result.text,importedContactPhone?'Contato/WhatsApp informado na origem: '+importedContactPhone:''].filter(Boolean).join('\n');if(!text.trim())throw new Error('Não encontrei dados suficientes nessa página.');}catch(error){say(error.message||'Falha ao importar o link.',true);uxSetBusy(submit,false);submit.textContent='Preparar prévia →';return}uxSetBusy(submit,false);submit.textContent='Preparar prévia →'}if(!text.trim()){say('Cole o texto do anúncio.',true);return}const pick=rx=>text.match(rx)?.[1]?.trim()||'';const normalized=text.replace(/\s+/g,' ').trim();const titleMatch=normalized.match(/Anúncio #\d+ \(Ref\. Imobiliária:[^)]+\)\s+(.+?)\s+Copiar link/i)||normalized.match(/(?:^|\s)(\d+\s*(?:su[ií]tes?|dormit[oó]rios?|quartos?)[^.!?]{0,100}(?:pé na areia|beira-mar|frente para o mar|piscina)?)/i);const descriptionMatch=normalized.match(/Descrição\s+(?:do\s+)?imóvel\s+(.+?)(?=\s+Ref\.\s*TemporadaLivre\s*:)/i)||normalized.match(/((?:Casa|Apartamento|Sobrado|Chácara|Imóvel)\s+para\s+(?:aluguel|locação)\s+de\s+temporada\b.+?)(?=\s+Ref\.\s*TemporadaLivre\s*:)/i)||normalized.match(/(Casa\s+para\s+aluguel\s+de\s+temporada\b.+?)(?=\s+(?:Copiar link|Compartilhar|Adicionar aos favoritos)\b|$)/i);const cleanDescription=(descriptionMatch?.[1]||importedDescription||'').replace(/\s+/g,' ').replace(/^(?:Descrição\s+(?:do\s+)?imóvel\s*)/i,'').trim().slice(0,4000);const featureTitle=cleanDescription.match(/(?:^|[.!?]\s*)([^.!?]{0,100}(?:\d+\s*(?:su[ií]tes?|dormit[oó]rios?|quartos?)|pé na areia|frente para o mar|beira-mar)[^.!?]{0,100})/i)?.[1]?.trim();const rawTitle=(titleMatch?.[1]||featureTitle||importedTitle.replace(/^Casa em .+? para Aluguel de Temporada\s*/i,'')).replace(/\s*#\s*\d+\s*$/,'').replace(/\s+/g,' ').trim();const genericTitle=/^casa em juquehy.*(?:aluguel|loca[cç][aã]o).*temporada/i.test(rawTitle)||/^an[uú]ncio\b/i.test(rawTitle);const cleanTitle=(genericTitle?'':rawTitle).slice(0,160);const suites=pick(/(\d+)\s*su[ií]tes?/i);const bedrooms=pick(/(\d+)\s*(?:dormit[oó]rios?|quartos?)/i)||suites;const guests=pick(/(\d+)\s*(?:pessoas|h[oó]spedes)/i)||pick(/(?:capacidade)\s*[:\-]?\s*(?:até\s*)?(\d+)/i);const distance=pick(/(\d+)\s*m(?:etros?)?\s*(?:do\s+mar|da\s+praia)/i);const amenityRules=[[/piscina/i,'Piscina'],[/churrasqueira/i,'Churrasqueira'],[/área\s+gourmet/i,'Área gourmet'],[/serviço\s+de\s+praia/i,'Serviço de praia'],[/jacuzzi/i,'Jacuzzi'],[/pé\s+na\s+areia/i,'Pé na areia'],[/vista\s+para\s+o\s+mar/i,'Vista para o mar'],[/ar[- ]condicionado|\b(a\/c|ar condicionado)\b/i,'Climatizada']];const amenities=amenityRules.filter(([pattern])=>pattern.test(normalized)).map(([,name])=>name);state.draft={texto:text,descricao:[cleanDescription,importedContactPhone?'Contato/WhatsApp: '+importedContactPhone:''].filter(Boolean).join('\n').slice(0,4000),titulo:cleanTitle||[pick(/(\d+\s*(?:su[ií]tes?|dormit[oó]rios?|quartos?)[^.!?]{0,80}(?:pé na areia|frente para o mar|beira-mar)?)/i),pick(/(pé na areia[^.!?]{0,80})/i)].filter(Boolean).join(' ')||'Imóvel para temporada',bairro:pick(/\b(Juquehy|Barra do Una|Maresias|Boiçucanga|Camburi)\b/i),capacidade:guests,dormitorios:bedrooms,suites,distancia_praia:distance,comodidades:amenities,images:importedImages};document.querySelector('#draft').innerHTML=`<form id="review" class="form">${state.draft.images.length?'<div class="import-gallery-preview"><b>Fotos encontradas ('+state.draft.images.length+') — desmarque as que não são do imóvel</b><div>'+state.draft.images.map((src,i)=>'<figure><img src="'+safe(src)+'" alt="Foto '+(i+1)+'" loading="lazy" onerror="this.parentElement.classList.add(\'image-unavailable\');this.style.display=\'none\'" decoding="async"><figcaption>'+(i===0?'★ Capa ':'Foto '+(i+1)+' ')+'</figcaption><label class="import-photo-keep"><input type="checkbox" data-import-photo="'+i+'" checked> Manter</label></figure>').join('')+'</div></div>':'<div class="import-gallery-empty">Nenhuma foto foi detectada neste link. Se o anúncio bloquear as imagens, você poderá adicioná-las manualmente ao cadastro.</div>'}<label>Nome do anúncio</label><input name="titulo" value="${safe(state.draft.titulo)}" required><label>Apelido privado <small>(somente na área interna)</small></label><input name="apelido_privado" placeholder="Casa da esquina"><small class="field-help">Nunca será exibido em anúncios, links públicos, compartilhamentos ou PDFs.</small><label>Bairro</label><input name="bairro" value="${safe(state.draft.bairro)}"><div class="row"><div><label>Hóspedes</label><input name="capacidade" type="number" min="1" value="${safe(state.draft.capacidade)}" required></div><div><label>Dormitórios</label><input name="dormitorios" type="number" min="0" value="${safe(state.draft.dormitorios)}" required></div></div><div class="row"><div><label>Suítes</label><input name="suites" type="number" min="0" value="${safe(state.draft.suites)}"></div><div><label>Distância da praia (m)</label><input name="distancia_praia" type="number" min="0" value="${safe(state.draft.distancia_praia)}"></div></div><label>Descrição do imóvel</label><textarea name="descricao" rows="4">${safe(state.draft.descricao)}</textarea><button class="btn primary full">Salvar imóvel</button></form>`;document.querySelector('#review').onsubmit=async ev=>{ev.preventDefault();const reviewForm=ev.currentTarget,saveButton=reviewForm.querySelector('button[type="submit"]');if(saveButton){uxSetBusy(saveButton,true,'Salvando imóvel…')}const warnings=[];try{const d=new FormData(reviewForm);if(importedUrl){const existing=await db.from('mare_imoveis').select('id').eq('user_id',state.user.id).eq('url_origem',importedUrl).limit(1);if(existing.error)throw new Error('Não foi possível verificar se o imóvel já existe: '+existing.error.message);if(existing.data?.length){const existingId=existing.data[0].id;const existingPhotos=await db.from('mare_fotos_imovel').select('id',{count:'exact',head:true}).eq('imovel_id',existingId);if(existingPhotos.error)throw new Error('Não foi possível conferir as fotos do imóvel existente: '+existingPhotos.error.message);if((existingPhotos.count||0)>0){say('Este imóvel já está cadastrado e já possui fotos.');if(saveButton){saveButton.disabled=false;saveButton.textContent='Salvar imóvel'}return}existingHomeId=existingId;}}let homeId=existingHomeId;if(homeId){const update=await db.from('mare_imoveis').update({titulo:String(d.get('titulo')||'').trim(),apelido_privado:String(d.get('apelido_privado')||'').trim()||null,bairro:String(d.get('bairro')||'').trim()||null,capacidade:Number(d.get('capacidade')),dormitorios:Number(d.get('dormitorios')),suites:Number(d.get('suites')||0),distancia_praia:d.get('distancia_praia')?Number(d.get('distancia_praia')):null,comodidades:state.draft.comodidades||[],piscina:(state.draft.comodidades||[]).includes('Piscina'),churrasqueira:(state.draft.comodidades||[]).includes('Churrasqueira'),area_gourmet:(state.draft.comodidades||[]).includes('Área gourmet'),servico_praia:(state.draft.comodidades||[]).includes('Serviço de praia'),descricao:String(d.get('descricao')||''),url_origem:importedUrl||null}).eq('id',homeId).eq('user_id',state.user.id);if(update.error)throw new Error('Não foi possível atualizar o imóvel existente: '+update.error.message)}else{const {data:home,error}=await db.from('mare_imoveis').insert({user_id:state.user.id,titulo:String(d.get('titulo')||'').trim(),apelido_privado:String(d.get('apelido_privado')||'').trim()||null,bairro:String(d.get('bairro')||'').trim()||null,capacidade:Number(d.get('capacidade')),dormitorios:Number(d.get('dormitorios')),descricao:String(d.get('descricao')||''),url_origem:importedUrl||null}).select('id').single();if(error)throw new Error('Não foi possível salvar o imóvel: '+error.message);homeId=home.id;}const keptImages=importedImages.filter((_,index)=>{const box=reviewForm.querySelector('[data-import-photo="'+index+'"]');return !box||box.checked;});
 if(keptImages.length){
  const photoRows=keptImages.map((imageUrl,index)=>({user_id:state.user.id,imovel_id:homeId,url:imageUrl,legenda:'Foto importada '+(index+1),ordem:index,capa:index===0}));
  // Grave primeiro os vínculos para que as fotos já apareçam no catálogo, mesmo se a cópia ao Storage demorar.
@@ -2741,19 +2770,24 @@ const imported=await db.from('mare_importacoes').insert({user_id:state.user.id,o
  * Contract Generator, na hora de gerar o contrato, via api/contract-handoff. */
 const OWNER_BANKS=[['','Selecione o banco'],['001','001 = Banco do Brasil'],['033','033 = Santander'],['077','077 = Inter'],['104','104 = Caixa Econômica Federal'],['208','208 = BTG Pactual'],['212','212 = Banco Original'],['237','237 = Bradesco'],['260','260 = Nubank'],['290','290 = PagBank'],['336','336 = C6 Bank'],['341','341 = Itaú'],['403','403 = Cora'],['748','748 = Sicredi'],['756','756 = Sicoob']];
 const bankOptionsHtml=selected=>OWNER_BANKS.map(([v,l])=>'<option value="'+v+'" '+(String(selected||'')===v?'selected':'')+'>'+l+'</option>').join('');
-let ownerProfilesLoaded=false;
+let ownerProfilesLoaded=false,ownerProfilesPromise=null;
 async function ensureOwnerProfiles(){
   if(ownerProfilesLoaded)return state.ownerProfiles;
-  ownerProfilesLoaded=true;
+  if(ownerProfilesPromise)return ownerProfilesPromise;
+  uxProgressStart();
+  ownerProfilesPromise=(async()=>{
   try{
     const session=await db.auth.getSession();
     const token=session.data.session?.access_token;
-    if(!token)return state.ownerProfiles;
-    const response=await fetch('/api/owner-profile?action=list',{headers:{Authorization:'Bearer '+token}});
+    if(token){const response=await fetch('/api/owner-profile?action=list',{headers:{Authorization:'Bearer '+token}});
     const data=await response.json();
-    if(response.ok&&Array.isArray(data.owners))state.ownerProfiles=data.owners;
-  }catch(e){ownerProfilesLoaded=false;}
+    if(response.ok&&Array.isArray(data.owners))state.ownerProfiles=data.owners;}
+    ownerProfilesLoaded=true;
+  }catch(e){ownerProfilesLoaded=true;/* degradado: lista pelos imóveis, sem loop de skeleton */}
+  uxProgressStop();
   return state.ownerProfiles;
+  })();
+  try{return await ownerProfilesPromise}finally{ownerProfilesPromise=null}
 }
 /* Relação proprietário do imóvel (nome curto) -> perfil com dados
  * contratuais (nome completo): mesmo critério do handoff do CG.
@@ -2789,7 +2823,7 @@ const ownerOptionsHtml=current=>{
 };
 function ownersPage(){
   const before=state.ownerProfiles.length;
-  ensureOwnerProfiles().then(list=>{if(state.page==='proprietarios'&&list.length!==before)page();});
+  ensureOwnerProfiles().then(list=>{if(state.page==='proprietarios'&&(list.length!==before||state._ownersSkeleton)){state._ownersSkeleton=false;page()}});
   const byKey=new Map();
   (state.ownerProfiles||[]).forEach(o=>{const n=String(o.owner_name||'').trim();if(n)byKey.set(n.toLowerCase(),{name:n,hasData:ownerHasData(o),whatsapp:o.details?.whatsapp})});
   state.homes.forEach(h=>{const n=String(h.proprietario||'').trim();if(!n||byKey.has(n.toLowerCase()))return;const profile=ownerProfileForName(n);if(profile&&ownerHasData(profile))return;byKey.set(n.toLowerCase(),{name:n,hasData:false})});
@@ -2797,6 +2831,7 @@ function ownersPage(){
   const list=[...byKey.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const q=String(state.ownerSearch||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const visible=list.filter(o=>!q||o.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes(q));
+  if((state.loading||!ownerProfilesLoaded)&&!list.length){state._ownersSkeleton=true;return '<div class="heading"><div><small class="kicker">CONTRATOS</small><h1>Proprietários</h1><p>Toque num proprietário para ver e editar os dados contratuais dele, ou cadastre um novo.</p></div></div><section class="panel owner-panel"><div class="owner-cards skeleton-owner-cards" aria-busy="true" aria-label="Carregando proprietários"><div class="skeleton skeleton-owner"></div><div class="skeleton skeleton-owner"></div><div class="skeleton skeleton-owner"></div><div class="skeleton skeleton-owner"></div></div></section>'}
   return '<div class="heading"><div><small class="kicker">CONTRATOS</small><h1>Proprietários</h1><p>Toque num proprietário para ver e editar os dados contratuais dele, ou cadastre um novo.</p></div></div>'
   +'<section class="panel owner-panel"><div class="owner-panel-head"><input class="owner-search" id="owner-search" type="search" placeholder="Buscar proprietário…" aria-label="Buscar proprietário" value="'+safe(state.ownerSearch||'')+'"></div>'
   +'<div class="owner-cards"><button type="button" class="owner-card blank" id="owner-card-new"><span class="owner-avatar">+</span><b>Cadastrar novo</b><small>proprietário</small></button>'
@@ -2810,8 +2845,8 @@ function ownerProfileModal(ownerName){
   const ov=document.createElement('div');ov.className='backdrop';
   ov.innerHTML=`<section class="modal"><div class="modal-head"><div><small class="kicker">PROPRIETÁRIOS</small><h2>Dados contratuais</h2></div><button data-close aria-label="Fechar">×</button></div><form id="owner-profile-form" class="form"><div><label>Nome do proprietário</label><input name="ownerName" value="${safe(ownerName||'')}" required placeholder="Nome completo ou razão social"></div><div><label>Tipo</label><select name="kind"><option value="PF" ${d.kind!=='PJ'?'selected':''}>Pessoa física</option><option value="PJ" ${d.kind==='PJ'?'selected':''}>Pessoa jurídica</option></select></div><div><label>WhatsApp do proprietário (interno)</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" value="${safe(d.whatsapp||'')}" placeholder="(12) 98888-8888"><small class="field-help">Só aparece aqui e no botão “Chamar no WhatsApp”, logado. Nunca vai para o anúncio.</small></div><div class="row"><div><label>RG</label><input name="rg" value="${safe(d.rg||'')}"></div><div><label>CPF</label><input name="cpf" value="${safe(d.cpf||'')}" maxlength="14"></div></div><div class="row"><div><label>CNPJ</label><input name="cnpj" value="${safe(d.cnpj||'')}"></div><div><label>Representante legal</label><input name="repName" value="${safe(d.repName||'')}"></div></div><div class="row"><div><label>RG do representante</label><input name="repRg" value="${safe(d.repRg||'')}"></div><div><label>CPF do representante</label><input name="repCpf" value="${safe(d.repCpf||'')}"></div></div><div class="row"><div><label>Estado civil</label><select name="civil">${['','solteiro(a)','casado(a)','divorciado(a)','viúvo(a)','união estável'].map(v=>'<option value="'+v+'" '+(String(d.civil||'')===v?'selected':'')+'>'+(v||'Selecione')+'</option>').join('')}</select></div><div><label>Profissão</label><input name="job" value="${safe(d.job||'')}"></div></div><h3>Endereço</h3><div class="row"><div><label>CEP</label><input name="cep" value="${safe(d.cep||'')}" maxlength="9" inputmode="numeric"></div><div><label>Logradouro</label><input name="street" value="${safe(d.street||'')}"></div></div><div class="row"><div><label>Número</label><input name="number" value="${safe(d.number||'')}"></div><div><label>Complemento</label><input name="comp" value="${safe(d.comp||'')}"></div></div><div class="row"><div><label>Bairro</label><input name="bairro" value="${safe(d.bairro||'')}"></div><div><label>Cidade</label><input name="city" value="${safe(d.city||'')}"></div></div><div class="row"><div><label>UF</label><input name="uf" maxlength="2" value="${safe(d.uf||'')}"></div></div><h3>Dados bancários</h3><div class="row"><div><label>Banco</label><select name="bankCode">${bankOptionsHtml(d.bankCode)}</select></div><div><label>Agência</label><input name="agency" value="${safe(d.agency||'')}"></div></div><div class="row"><div><label>Tipo de conta</label><select name="accountType"><option ${d.accountType!=='Poupança'?'selected':''}>CC (Corrente)</option><option ${d.accountType==='Poupança'?'selected':''}>Poupança</option></select></div><div><label>Conta</label><input name="account" value="${safe(d.account||'')}"></div></div><div><label>PIX</label><input name="pix" value="${safe(d.pix||'')}"></div><div class="actions"><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" type="submit">Salvar dados contratuais</button></div></form></section>`;
   document.body.append(ov);
-  ov.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>ov.remove());
-  ov.onclick=e=>{if(e.target===ov)ov.remove()};
+  ov.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>uxClose(ov));
+  ov.onclick=e=>{if(e.target===ov)uxClose(ov)};
   const cepInput=ov.querySelector('[name="cep"]');
   if(cepInput){
     cepInput.addEventListener('input',()=>{const x=cepInput.value.replace(/\D/g,'').slice(0,8);cepInput.value=x.length>5?x.slice(0,5)+'-'+x.slice(5):x});
@@ -2827,7 +2862,7 @@ function ownerProfileModal(ownerName){
      * A chave vai sempre (vazia = apagar de propósito); cliente antigo que
      * nem envia a chave não apaga o token no servidor. */
     details.whatsapp=String(f.get('whatsapp')??'');
-    button.disabled=true;button.textContent='Salvando…';
+    uxSetBusy(button,true,'Salvando…');
     try{
       const session=await db.auth.getSession();
       const response=await fetch('/api/owner-profile',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({action:'save',ownerName:f.get('ownerName'),details})});
@@ -2838,11 +2873,11 @@ function ownerProfileModal(ownerName){
       const idx=state.ownerProfiles.findIndex(o=>String(o.owner_key||'').toLowerCase()===key);
       const row={owner_key:saved.owner_key,owner_name:saved.owner_name||String(f.get('ownerName')||'').trim(),details:details,updated_at:saved.updated_at||new Date().toISOString()};
       if(idx>=0)state.ownerProfiles[idx]=row;else state.ownerProfiles.push(row);
-      ov.remove();
+      uxClose(ov);
       say('Dados contratuais salvos.');
       if(state.page==='proprietarios')page();
     }catch(error){say(error.message||'Não foi possível salvar os dados contratuais.',true)}
-    finally{button.disabled=false;button.textContent='Salvar dados contratuais';}
+    finally{uxSetBusy(button,false);button.textContent='Salvar dados contratuais';}
   };
 }
 
@@ -2866,7 +2901,7 @@ const openPhotoCrop=index=>{
  const photo=photoItems[index];if(!photo||mediaIsVideo(photo))return;
  const initial=photo.crop||readPhotoCrop(photo.url),source=photo.preview||String(photo.url||'').split('#')[0];
  const layer=document.createElement('div');layer.className='crop-backdrop';
- layer.innerHTML='<section class="crop-dialog" role="dialog" aria-modal="true"><div class="crop-dialog-head"><div><b>Ajustar enquadramento</b><small>O recorte será publicado no anúncio. A foto original será preservada.</small></div><button type="button" data-crop-close aria-label="Fechar">×</button></div><div class="crop-preview" data-crop-pan><img alt="Prévia do recorte"></div><p class="crop-pan-hint">☝ Arraste a foto com a mãozinha para reposicionar.</p><label>Zoom <output data-crop-zoom-value></output><input type="range" data-crop-zoom min="1" max="3" step=".05"></label><div class="crop-dialog-actions"><button type="button" class="btn secondary" data-crop-reset>Centralizar posição</button><button type="button" class="btn primary" data-crop-save>Aplicar corte</button></div></section>';
+ layer.innerHTML='<section class="crop-dialog" role="dialog" aria-modal="true"><div class="crop-dialog-head"><div><b>Ajustar enquadramento</b><small>O recorte será publicado no anúncio. A foto original será preservada.</small></div><button type="button" data-crop-close aria-label="Fechar">×</button></div><div class="crop-preview" data-crop-pan><img alt="Prévia do recorte" loading="lazy" decoding="async"></div><p class="crop-pan-hint">☝ Arraste a foto com a mãozinha para reposicionar.</p><label>Zoom <output data-crop-zoom-value></output><input type="range" data-crop-zoom min="1" max="3" step=".05"></label><div class="crop-dialog-actions"><button type="button" class="btn secondary" data-crop-reset>Centralizar posição</button><button type="button" class="btn primary" data-crop-save>Aplicar corte</button></div></section>';
  document.body.append(layer);const preview=layer.querySelector('[data-crop-pan]'),img=layer.querySelector('.crop-preview img');img.src=source;
  const zoom=layer.querySelector('[data-crop-zoom]'),x={value:initial.x},y={value:initial.y};
  const paint=()=>{const z=Number(zoom.value)||1;img.style.objectFit='cover';img.style.objectPosition='center';img.style.transform='translate('+((50-x.value)*(z-1))+'%, '+((50-y.value)*(z-1))+'%) scale('+z+')';layer.querySelector('[data-crop-zoom-value]').textContent=z.toFixed(2)+'×'};
@@ -2877,7 +2912,7 @@ const openPhotoCrop=index=>{
  preview.onpointermove=e=>{if(pointer!==e.pointerId)return;const rect=preview.getBoundingClientRect(),dx=e.clientX-lastX,dy=e.clientY-lastY;if(Math.abs(dx)>0&&Number(zoom.value)<=1)zoom.value=1.25;x.value=Math.max(0,Math.min(100,x.value-dx/rect.width*100));y.value=Math.max(0,Math.min(100,y.value-dy/rect.height*100));lastX=e.clientX;lastY=e.clientY;paint()};
  const stopPan=e=>{if(pointer!==null&&e.pointerId===pointer){pointer=null;preview.classList.remove('is-panning')}};
  preview.onpointerup=stopPan;preview.onpointercancel=stopPan;
- const close=()=>layer.remove();layer.querySelector('[data-crop-close]').onclick=close;
+ const close=()=>uxClose(layer);layer.querySelector('[data-crop-close]').onclick=close;
  layer.onclick=e=>{if(e.target===layer)close()};
  layer.querySelector('[data-crop-reset]').onclick=()=>{x.value=50;y.value=50;paint()};
  layer.querySelector('[data-crop-save]').onclick=()=>{photo.crop={zoom:Number(zoom.value),x:Number(x.value),y:Number(y.value),applied:true};close();renderPhotos()};
@@ -2886,14 +2921,14 @@ const wirePhotos=()=>{const orgBtn=ov.querySelector('[data-organize-rooms]');if(
 const movePhoto=(index,delta)=>{const target=index+delta;if(target<0||target>=photoItems.length)return;[photoItems[index],photoItems[target]]=[photoItems[target],photoItems[index]];renderPhotos()};
 const removePhoto=index=>{const photo=photoItems[index];if(!photo)return;if(photo.kind==='saved')removedPhotos.push(photo);else if(photo.kind==='new'||photo.kind==='new-video'){URL.revokeObjectURL(photo.preview);newFiles=newFiles.filter(file=>file!==photo.file)}photoItems.splice(index,1);renderPhotos()};
 ov.innerHTML=`<section class="modal"><div class="modal-head"><div><small class="kicker">IMÓVEIS</small><h2>${p?'Editar imóvel':'Novo imóvel'}</h2></div><button data-close aria-label="Fechar">×</button></div><form id="home-form" class="form"><div><label>Nome do anúncio</label><input name="titulo" value="${safe(p?.titulo||'')}" required placeholder="Casa Azul — Juquehy"></div><div><label>Apelido privado <small>(somente na área interna)</small></label><input name="apelido_privado" value="${safe(p?.apelido_privado||'')}" placeholder="Casa da esquina"><small class="field-help">Nunca será exibido no anúncio público ou no compartilhamento do imóvel.</small></div><div class="row"><div><label>Bairro</label><input name="bairro" value="${safe(p?.bairro||'')}"></div><div><label>Proprietário (interno)</label><input name="proprietario" list="owner-pick-list" value="${safe(p?.proprietario||'')}" placeholder="Nome do proprietário" autocomplete="off"><datalist id="owner-pick-list">${ownerOptionsHtml(p?.proprietario)}</datalist><small class="field-help">Escolha um proprietário cadastrado ou digite um novo nome.</small></div></div><div><label>Capacidade de hóspedes</label><input name="capacidade" type="number" min="1" value="${p?.capacidade||''}" required></div></div><div class="row"><div><label>Dormitórios</label><input name="dormitorios" type="number" min="0" value="${p?.dormitorios??''}" required></div><div><label>Suítes</label><input name="suites" type="number" min="0" value="${p?.suites??0}"></div></div><div><label>Distância da praia (m)</label><input name="distancia_praia" type="number" min="0" value="${p?.distancia_praia??''}"></div><section class="property-detail-editor"><h3>Características detalhadas</h3><div class="row"><div><label>Tipo de imóvel</label><select name="tipo_imovel"><option value="">Selecione</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(p?.detalhes?.tipo_imovel===v?'selected':'')+'>'+v+'</option>').join('')}</select></div><div><label>Banheiros</label><input name="banheiros" type="number" min="0" value="${p?.detalhes?.banheiros??''}"></div></div><div class="row"><div><label>Vagas de garagem</label><input name="vagas" type="number" min="0" value="${p?.detalhes?.vagas??''}"></div><div><label>Área útil (m²)</label><input name="area_m2" type="number" min="0" value="${p?.detalhes?.area_m2??''}"></div></div><div class="row"><div><label>Check-in</label><input name="checkin" value="${safe(p?.detalhes?.checkin||'')}" placeholder="Ex.: 16h"></div><div><label>Check-out</label><input name="checkout" value="${safe(p?.detalhes?.checkout||'')}" placeholder="Ex.: 13h"></div></div><label>Configuração das camas</label><textarea name="camas" rows="2" placeholder="Ex.: Suíte 1: cama de casal e solteiro; suíte 2: cama de casal">${safe(Array.isArray(p?.camas)?p.camas.join('\n'):p?.detalhes?.camas||'')}</textarea><label>Regras e observações</label><textarea name="regras" rows="2" placeholder="Ex.: Não permite festas; levar roupa de cama e banho">${safe(p?.detalhes?.regras||'')}</textarea><label>Informações adicionais</label><textarea name="observacoes" rows="2" placeholder="O que mais o hóspede precisa saber?">${safe(p?.detalhes?.observacoes||'')}</textarea></section><div class="amenity-editor"><label>Comodidades que valorizam o imóvel</label><div class="amenity-checks">${amenityOptions.map(name=>'<label><input type="checkbox" data-amenity="'+safe(name)+'" '+(amenityOrder.includes(name)?'checked':'')+'> '+safe(name)+'</label>').join('')}<label><input type="checkbox" name="ativo" ${p?.ativo!==false?'checked':''}> Ativo</label></div><p>Você pode mudar a ordem abaixo. As quatro primeiras ficam em destaque no anúncio.</p><div id="amenity-order-slot">${amenityOrderHtml()}</div></div><div class="description-ai-head"><label>Descrição do imóvel</label><button type="button" class="btn secondary" id="generate-description">✦ Gerar descrição com IA</button></div><textarea name="descricao" rows="5">${safe(p?.descricao||'')}</textarea><small class="field-help">A IA usa os dados cadastrados e o rascunho digitado como base. Revise o texto antes de salvar.</small><div id="photo-manager-slot">${photoHtml()}</div><label class="upload-zone" for="home-photos"><span class="upload-icon">＋</span><b>Adicionar fotos</b><small>Toque para escolher uma ou várias imagens</small><small>JPG, PNG ou WebP · até 25 MB por foto</small></label><input id="home-photos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><button type="button" id="add-video-link" class="btn secondary full">Adicionar link de vídeo</button><label class="upload-zone video-upload-zone" for="home-videos"><span class="upload-icon">▶</span><b>Enviar arquivo de vídeo</b><small>MP4, WebM ou MOV · a capa do vídeo é gerada automaticamente</small></label><input id="home-videos" type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden><div class="actions"><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" type="submit">${p?'Salvar alterações':'Cadastrar imóvel'}</button></div></form></section>`;
-document.body.append(ov);ensureOwnerProfiles().then(()=>{const dl=ov.querySelector('#owner-pick-list');if(dl)dl.innerHTML=ownerOptionsHtml(ov.querySelector('[name="proprietario"]')?.value||'');});const descField=ov.querySelector('[name="descricao"]');if(descField)descField.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();const start=descField.selectionStart,end=descField.selectionEnd,selected=descField.value.slice(start,end);if(selected){descField.setRangeText('**'+selected+'**',start,end,'select')}else{descField.setRangeText('****',start,end,'end');descField.setSelectionRange(start+2,start+2)}}});const aiButton=ov.querySelector('#generate-description');if(aiButton)aiButton.onclick=()=>{const form=ov.querySelector('#home-form'),fd=new FormData(form),draft=String(fd.get('descricao')||'').trim(),details={titulo:fd.get('titulo'),bairro:fd.get('bairro'),capacidade:fd.get('capacidade'),dormitorios:fd.get('dormitorios'),suites:fd.get('suites'),distancia_praia:fd.get('distancia_praia'),comodidades:amenityOrder,tipo_imovel:fd.get('tipo_imovel'),banheiros:fd.get('banheiros'),vagas:fd.get('vagas'),area_m2:fd.get('area_m2'),camas:fd.get('camas'),checkin:fd.get('checkin'),checkout:fd.get('checkout'),regras:fd.get('regras'),observacoes:draft?('Rascunho da descrição, escrito pelo corretor — use como base e melhore: '+draft+(String(fd.get('observacoes')||'').trim()?'\nInformações adicionais: '+String(fd.get('observacoes')||'').trim():'')):fd.get('observacoes'),ar_condicionado:amenityOrder.includes('Ar-condicionado'),wifi:amenityOrder.includes('Wi-Fi'),pet_friendly:amenityOrder.includes('Pet friendly'),piscina_privativa:amenityOrder.includes('Piscina privativa'),cozinha_equipada:amenityOrder.includes('Cozinha equipada'),maquina_lavar:amenityOrder.includes('Máquina de lavar'),sala_jogos:amenityOrder.includes('Sala de jogos'),berco_infantil:amenityOrder.includes('Berço infantil'),varanda:amenityOrder.includes('Varanda')||amenityOrder.includes('Sacada'),vista_mar:amenityOrder.includes('Vista para o mar')};if(!details.titulo&&!draft&&!details.comodidades.length){say('Preencha alguns dados do imóvel (ou escreva um rascunho da descrição) antes de gerar.',true);return}if(descGen){say('A descrição já está sendo gerada em segundo plano.',true);return}aiButton.disabled=true;aiButton.textContent='Gerando em segundo plano…';const gen={draft};descGen=gen;(async()=>{try{const session=await db.auth.getSession();const response=await fetch('/api/generate-description',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({property:details})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível gerar a descrição.');const text=String(result.description||'').trim();if(!text)throw new Error('A IA não devolveu uma descrição.');if(descGen!==gen)return;if(document.body.contains(ov)){const ta=form.elements.descricao;if(ta&&ta.value.trim()===draft){ta.value=text;say('Descrição gerada. Revise antes de salvar.')}else say('Descrição gerada, mas o texto foi alterado — toque em Gerar novamente para aplicar.',true)}else if(savedWhileGenerating){const swg=savedWhileGenerating;if(String(swg.descricao||'').trim()===draft){const realId=swg.tempId?resolvedHomeIds[swg.tempId]:swg.homeId;if(realId)applyGeneratedDescription(realId,{text:text,draft:draft});else if(swg.tempId)pendingDescByTempId[swg.tempId]={text:text,draft:draft}}}}catch(error){if(document.body.contains(ov))say(error.message||'Falha ao gerar descrição.',true)}finally{if(descGen===gen)descGen=null;aiButton.disabled=false;aiButton.textContent='✦ Gerar descrição com IA'}})();};ov.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>{newFiles.forEach(file=>URL.revokeObjectURL(file.preview));ov.remove()});wirePhotos();ov.querySelectorAll('[data-amenity]').forEach(input=>input.onchange=()=>{const name=input.dataset.amenity;if(input.checked&&!amenityOrder.includes(name))amenityOrder.push(name);else if(!input.checked)amenityOrder=amenityOrder.filter(x=>x!==name);renderAmenities()});renderAmenities();
+document.body.append(ov);ensureOwnerProfiles().then(()=>{const dl=ov.querySelector('#owner-pick-list');if(dl)dl.innerHTML=ownerOptionsHtml(ov.querySelector('[name="proprietario"]')?.value||'');});const descField=ov.querySelector('[name="descricao"]');if(descField)descField.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();const start=descField.selectionStart,end=descField.selectionEnd,selected=descField.value.slice(start,end);if(selected){descField.setRangeText('**'+selected+'**',start,end,'select')}else{descField.setRangeText('****',start,end,'end');descField.setSelectionRange(start+2,start+2)}}});const aiButton=ov.querySelector('#generate-description');if(aiButton)aiButton.onclick=()=>{const form=ov.querySelector('#home-form'),fd=new FormData(form),draft=String(fd.get('descricao')||'').trim(),details={titulo:fd.get('titulo'),bairro:fd.get('bairro'),capacidade:fd.get('capacidade'),dormitorios:fd.get('dormitorios'),suites:fd.get('suites'),distancia_praia:fd.get('distancia_praia'),comodidades:amenityOrder,tipo_imovel:fd.get('tipo_imovel'),banheiros:fd.get('banheiros'),vagas:fd.get('vagas'),area_m2:fd.get('area_m2'),camas:fd.get('camas'),checkin:fd.get('checkin'),checkout:fd.get('checkout'),regras:fd.get('regras'),observacoes:draft?('Rascunho da descrição, escrito pelo corretor — use como base e melhore: '+draft+(String(fd.get('observacoes')||'').trim()?'\nInformações adicionais: '+String(fd.get('observacoes')||'').trim():'')):fd.get('observacoes'),ar_condicionado:amenityOrder.includes('Ar-condicionado'),wifi:amenityOrder.includes('Wi-Fi'),pet_friendly:amenityOrder.includes('Pet friendly'),piscina_privativa:amenityOrder.includes('Piscina privativa'),cozinha_equipada:amenityOrder.includes('Cozinha equipada'),maquina_lavar:amenityOrder.includes('Máquina de lavar'),sala_jogos:amenityOrder.includes('Sala de jogos'),berco_infantil:amenityOrder.includes('Berço infantil'),varanda:amenityOrder.includes('Varanda')||amenityOrder.includes('Sacada'),vista_mar:amenityOrder.includes('Vista para o mar')};if(!details.titulo&&!draft&&!details.comodidades.length){say('Preencha alguns dados do imóvel (ou escreva um rascunho da descrição) antes de gerar.',true);return}if(descGen){say('A descrição já está sendo gerada em segundo plano.',true);return}uxSetBusy(aiButton,true,'Gerando em segundo plano…');const gen={draft};descGen=gen;(async()=>{try{const session=await db.auth.getSession();const response=await fetch('/api/generate-description',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({property:details})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível gerar a descrição.');const text=String(result.description||'').trim();if(!text)throw new Error('A IA não devolveu uma descrição.');if(descGen!==gen)return;if(document.body.contains(ov)){const ta=form.elements.descricao;if(ta&&ta.value.trim()===draft){ta.value=text;say('Descrição gerada. Revise antes de salvar.')}else say('Descrição gerada, mas o texto foi alterado — toque em Gerar novamente para aplicar.',true)}else if(savedWhileGenerating){const swg=savedWhileGenerating;if(String(swg.descricao||'').trim()===draft){const realId=swg.tempId?resolvedHomeIds[swg.tempId]:swg.homeId;if(realId)applyGeneratedDescription(realId,{text:text,draft:draft});else if(swg.tempId)pendingDescByTempId[swg.tempId]={text:text,draft:draft}}}}catch(error){if(document.body.contains(ov))say(error.message||'Falha ao gerar descrição.',true)}finally{if(descGen===gen)descGen=null;uxSetBusy(aiButton,false)}})();};ov.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>{uxClose(ov,()=>newFiles.forEach(file=>URL.revokeObjectURL(file.preview)))});wirePhotos();ov.querySelectorAll('[data-amenity]').forEach(input=>input.onchange=()=>{const name=input.dataset.amenity;if(input.checked&&!amenityOrder.includes(name))amenityOrder.push(name);else if(!input.checked)amenityOrder=amenityOrder.filter(x=>x!==name);renderAmenities()});renderAmenities();
 ov.querySelector('#add-video-link').onclick=()=>{const raw=prompt('Cole o link público do vídeo (YouTube, Vimeo ou arquivo MP4/WebM/MOV).');if(!raw)return;const videoUrl=raw.trim();if(!videoEmbedUrl(videoUrl)){say('Use um link público do YouTube, Vimeo ou arquivo MP4/WebM/MOV.',true);return}photoItems.push({kind:'video',url:videoUrl,legenda:'VIDEO'});renderPhotos()};
 ov.querySelector('[name="fotos"]').onchange=e=>{const files=Array.from(e.target.files||[]);if(files.some(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>25*1024*1024)){say('Use fotos JPG, PNG ou WebP de até 25 MB cada.',true);e.target.value='';return}for(const file of files){file.preview=URL.createObjectURL(file);newFiles.push(file);photoItems.push({kind:'new',file,preview:file.preview})}e.target.value='';renderPhotos()};ov.querySelector('#home-videos').onchange=e=>{const files=Array.from(e.target.files||[]);if(files.some(file=>!['video/mp4','video/webm','video/quicktime'].includes(file.type))){say('Use vídeos MP4, WebM ou MOV.',true);e.target.value='';return}for(const file of files){file.preview=URL.createObjectURL(file);newFiles.push(file);photoItems.push({kind:'new-video',file,preview:file.preview,legenda:'VIDEO'})}e.target.value='';renderPhotos()};
 ov.querySelector('#home-form').onsubmit=e=>{
  e.preventDefault();
  const f=new FormData(e.target),d={titulo:f.get('titulo').trim(),apelido_privado:String(f.get('apelido_privado')||'').trim()||null,bairro:f.get('bairro').trim()||null,proprietario:f.get('proprietario').trim()||null,updated_at:new Date().toISOString(),capacidade:Number(f.get('capacidade')),dormitorios:Number(f.get('dormitorios')),suites:Number(f.get('suites')||0),distancia_praia:f.get('distancia_praia')?Number(f.get('distancia_praia')):null,comodidades:amenityOrder,camas:String(f.get('camas')||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),detalhes:{tipo_imovel:String(f.get('tipo_imovel')||''),banheiros:Number(f.get('banheiros')||0),vagas:Number(f.get('vagas')||0),area_m2:Number(f.get('area_m2')||0),checkin:String(f.get('checkin')||''),checkout:String(f.get('checkout')||''),camas:String(f.get('camas')||''),regras:String(f.get('regras')||''),observacoes:String(f.get('observacoes')||''),ar_condicionado:amenityOrder.includes('Ar-condicionado'),wifi:amenityOrder.includes('Wi-Fi'),pet_friendly:amenityOrder.includes('Pet friendly'),piscina_privativa:amenityOrder.includes('Piscina privativa'),vaga_garagem:amenityOrder.includes('Vaga de garagem'),cozinha_equipada:amenityOrder.includes('Cozinha equipada'),maquina_lavar:amenityOrder.includes('Máquina de lavar'),sala_jogos:amenityOrder.includes('Sala de jogos'),berco_infantil:amenityOrder.includes('Berço infantil'),varanda:amenityOrder.includes('Varanda')||amenityOrder.includes('Sacada'),vista_mar:amenityOrder.includes('Vista para o mar')},piscina:amenityOrder.includes('Piscina'),churrasqueira:amenityOrder.includes('Churrasqueira'),area_gourmet:amenityOrder.includes('Área gourmet'),servico_praia:amenityOrder.includes('Serviço de praia'),ativo:f.has('ativo'),descricao:f.get('descricao').trim()||null};
  const submit=e.target.querySelector('button[type="submit"]');
- submit.disabled=true;submit.textContent='Salvando…';
+ uxSetBusy(submit,true,'Salvando…');
  const tempId=p?.id||('tmp-'+crypto.randomUUID());
  if(descGen)savedWhileGenerating={homeId:p?.id||null,tempId:p?null:tempId,descricao:d.descricao||''};
  const draft={d:d,p:p?{...p}:null,realId:p?.id||null,tempId:tempId,isEdit:!!p,photoItems:photoItems,removedPhotos:[...removedPhotos],newFiles:[...newFiles]};
@@ -2917,7 +2952,7 @@ ov.querySelector('#home-form').onsubmit=e=>{
  if(p){const idx=state.homes.findIndex(h=>h.id===p.id);if(idx>=0)state.homes[idx]=optimisticHome;else state.homes.unshift(optimisticHome)}
  else state.homes.unshift(optimisticHome);
  bgSync[tempId]={total:photoItems.length+removedPhotos.length,done:0,failed:0};
- ov.remove();
+ uxClose(ov);
  shell();
  saveHomeInBackground(draft);
 };
@@ -3070,14 +3105,14 @@ function refreshCardCover(homeId){
  const video=state.photos.find(f=>f.imovel_id===homeId&&mediaIsVideo(f));
  const poster=video?mediaPosterUrl(video):'';
  if(coverEl&&poster&&coverEl.querySelector('.video-cover')&&!coverEl.querySelector('.video-cover img')){
-  coverEl.innerHTML='<span class="video-cover has-poster"><img src="'+safe(poster)+'" alt="Capa do vídeo"><span class="video-play">▶</span></span>';
+  coverEl.innerHTML='<span class="video-cover has-poster"><img src="'+safe(poster)+'" alt="Capa do vídeo" loading="lazy" decoding="async"><span class="video-play">▶</span></span>';
  }
 }
 /* DATA LOADER: consulta o Supabase sem alterar registros existentes.
  * Nunca deixa a tela em branco: mostra "carregando" e, se falhar, mostra
  * o erro com botão de tentar de novo. */
 async function load(){
- state.loading=true;state.loadError=null;
+ state.loading=true;state.loadError=null;uxProgressStart();
  if(state.user)shell();
  try{
   const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
@@ -3092,6 +3127,7 @@ async function load(){
   state.loadError=error?.message||'Falha de conexão';
   say('Não foi possível carregar os imóveis: '+state.loadError,true);
  }
+ uxProgressStop();
  if(state.user){await refreshAccountSwitchStatus();shell();refreshPendingReviewCounts();}
 }
 function loadingHtml(){return '<div class="skeleton-list" aria-busy="true" aria-label="Carregando imóveis"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>'}
@@ -3105,7 +3141,7 @@ function renderPageError(error){
 if(!window.__bancoimobErrorBound){window.__bancoimobErrorBound=true;window.addEventListener('unhandledrejection',e=>{if(!document.querySelector('#login')&&(!document.querySelector('#content')||!document.querySelector('#content').innerHTML.trim()))renderPageError(e.reason instanceof Error?e.reason:new Error('Falha ao carregar os dados.'))});}
 
 async function publicListingPage(id){
- app.innerHTML='<main class="public-listing"><p>Carregando anúncio…</p></main>';
+ app.innerHTML='<main class="public-listing" aria-busy="true" aria-label="Carregando anúncio"><div class="skeleton skeleton-hero"></div><div class="skeleton skeleton-line skeleton-line-wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line skeleton-line-short"></div></main>';
  const {data,error}=await db.rpc('mare_public_listing',{p_imovel_id:id}),p=data;
  if(error||!p){app.innerHTML='<main class="public-listing"><a href="/">BancoImob</a><h1>Anúncio indisponível</h1><p>Este link pode estar incorreto ou o imóvel não está mais publicado.</p></main>';return}
  const media=(Array.isArray(p.fotos)?p.fotos:[]).filter(f=>f.url);
@@ -3114,8 +3150,8 @@ async function publicListingPage(id){
  const orderedPhotos=[...photos].sort((a,b)=>Number(Boolean(b.capa))-Number(Boolean(a.capa)));
  const hero=orderedPhotos[0]||null,otherPhotos=orderedPhotos.slice(1);
  const heroVideo=videos[0]||null;
- const heroHtml=hero?'<figure class="public-hero"><img src="'+safe(hero.url)+'" alt="Foto principal do imóvel" fetchpriority="high"></figure>':heroVideo?'<figure class="public-hero public-hero-video">'+mediaMarkup(heroVideo,0)+'</figure>':'<div class="public-no-photo">Fotos em breve</div>';
- const galleryItems=otherPhotos.map((f,i)=>'<img src="'+safe(f.url)+'" alt="Foto do imóvel" loading="lazy">').join('')+videos.map((v,i)=>'<figure class="public-video">'+mediaMarkup(v,i)+'</figure>').join('');
+ const heroHtml=hero?'<figure class="public-hero"><img src="'+safe(hero.url)+'" alt="Foto principal do imóvel" fetchpriority="high" decoding="async"></figure>':heroVideo?'<figure class="public-hero public-hero-video">'+mediaMarkup(heroVideo,0)+'</figure>':'<div class="public-no-photo">Fotos em breve</div>';
+ const galleryItems=otherPhotos.map((f,i)=>'<img src="'+safe(f.url)+'" alt="Foto do imóvel" loading="lazy" decoding="async">').join('')+videos.map((v,i)=>'<figure class="public-video">'+mediaMarkup(v,i)+'</figure>').join('');
  const galleryHtml=galleryItems?'<div class="public-gallery">'+galleryItems+'</div>':'';
  const d=p.detalhes||{};const dormN=Number(p.dormitorios)||0,suitesN=Number(p.suites)||0,dormLabel=dormN===1?'1 dormitório':dormN+' dormitórios',suitesLabel=suitesN===1?'1 suíte':suitesN+' suítes',dormSuites=dormN&&suitesN?(dormN===suitesN?suitesLabel:suitesN<dormN?dormLabel+', sendo '+suitesLabel:dormLabel+' · '+suitesLabel):dormN?dormLabel:suitesN?suitesLabel:'';const facts=[dormSuites,p.capacidade?p.capacidade+' hóspedes':'',d.banheiros?d.banheiros+' banheiros':'',d.vagas?d.vagas+' vagas':'',d.area_m2?d.area_m2+' m²':'',p.distancia_praia===0?'Pé na areia':p.distancia_praia!=null?p.distancia_praia+' m da praia':''].filter(Boolean);
  const amenityItems=[...(Array.isArray(p.comodidades)?p.comodidades:[]),p.piscina?'Piscina':'',p.churrasqueira?'Churrasqueira':'',p.area_gourmet?'Área gourmet':'',p.servico_praia?'Serviço de praia':'',d.ar_condicionado?'Ar-condicionado':'',d.wifi?'Wi-Fi':'',d.pet_friendly?'Pet friendly':'',d.piscina_privativa?'Piscina privativa':'',d.cozinha_equipada?'Cozinha equipada':'',d.maquina_lavar?'Máquina de lavar':'',d.sala_jogos?'Sala de jogos':'',d.berco_infantil?'Berço infantil':'',d.varanda?'Varanda / sacada':'',d.vista_mar?'Vista para o mar':''].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i);

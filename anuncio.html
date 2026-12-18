@@ -83,6 +83,20 @@
     .lightbox-bar button{background:transparent;border:1px solid #ffffff44;color:#fff;border-radius:30px;padding:9px 16px;font-size:13px;cursor:pointer;font-family:inherit}
     .lightbox-bar button:hover{background:#ffffff1c}
     .lightbox-close{position:absolute;top:16px;right:16px;width:42px;height:42px;border-radius:50%;border:1px solid #ffffff44;background:transparent;color:#fff;font-size:20px;cursor:pointer;line-height:1}
+    .skeleton{border-radius:14px;background:linear-gradient(100deg,var(--sand) 40%,var(--line) 50%,var(--sand) 60%);background-size:200% 100%;animation:sk-shimmer 1.15s linear infinite}
+    .skeleton-hero{min-height:540px;border-radius:18px;margin-bottom:22px}
+    .skeleton-line{height:22px;width:72%;margin:12px 0}.skeleton-line.short{width:44%}
+    @keyframes sk-shimmer{from{background-position:120% 0}to{background-position:-80% 0}}
+    .page-enter{animation:page-in .3s cubic-bezier(.22,1,.36,1)}
+    @keyframes page-in{from{opacity:0;transform:translateY(8px);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
+    .section,.mosaic figure,.strip figure,.facts .fact{content-visibility:auto;contain-intrinsic-size:auto 220px}
+    .photo-grid{display:flex;opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .2s cubic-bezier(.22,1,.36,1),transform .2s cubic-bezier(.22,1,.36,1),visibility 0s .2s}
+    .photo-grid.open{opacity:1;visibility:visible;transform:none;transition:opacity .24s cubic-bezier(.22,1,.36,1),transform .24s cubic-bezier(.22,1,.36,1)}
+    .lightbox{display:flex;opacity:0;visibility:hidden;transition:opacity .18s cubic-bezier(.22,1,.36,1),visibility 0s .18s}
+    .lightbox.open{opacity:1;visibility:visible;transition:opacity .22s cubic-bezier(.22,1,.36,1)}
+    .lightbox img{transition:opacity .18s cubic-bezier(.22,1,.36,1),transform .22s cubic-bezier(.22,1,.36,1)}
+    button:active{transform:scale(.97)}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.skeleton{animation:none}}
     .loading,.error{max-width:620px;margin:12vh auto;padding:30px;background:var(--surface);border:1px solid var(--line);border-radius:16px;color:var(--navy);line-height:1.7}
     .error a{display:inline-block;margin-top:12px}
     @media(max-width:760px){
@@ -116,10 +130,10 @@
   </style>
 </head>
 <body>
-  <main id="app"><div class="loading">Preparando anúncio interno…</div></main>
+  <main id="app" aria-busy="true" aria-label="Carregando anúncio"><div class="page"><div class="skeleton skeleton-hero"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line short"></div></div></main>
   <div class="lightbox" id="lightbox" role="dialog" aria-label="Fotos do imóvel" aria-hidden="true">
     <button class="lightbox-close" id="lightbox-close" aria-label="Fechar">×</button>
-    <img id="lightbox-img" src="" alt="">
+    <img id="lightbox-img" src="" alt="" decoding="async">
     <div class="lightbox-bar">
       <button id="lightbox-prev" type="button">‹ Anterior</button>
       <span class="lb-progress"><span id="lightbox-caption"></span><span class="lb-bar"><i id="lightbox-bar-fill"></i></span></span>

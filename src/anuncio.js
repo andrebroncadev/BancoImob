@@ -219,7 +219,7 @@ async function render() {
     : '';
   const descriptionHtml = description.split(/\n\s*\n/).map(block =>
     '<p>' + esc(block.trim()).replace(/\n/g, '<br>') + '</p>').join('');
-  app.innerHTML = '<div class="page">' +
+  app.innerHTML = '<div class="page page-enter">' +
     '<header class="topbar"><div class="brand"><span class="brand-mark">≈</span>BancoImob</div><span class="internal">ANÚNCIO INTERNO</span></header>' +
     '<section class="hero" id="hero">' + hero +
       '<div class="hero-content"><div class="eyebrow">Locação por temporada</div><h1>' + esc(title) + '</h1><p class="hero-location">⌖ ' + esc(neighborhood) + '</p>' +
