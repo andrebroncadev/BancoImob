@@ -2796,10 +2796,13 @@ function setupHomeAlphaRail(){
   if(!anyVisible)cards[0].scrollIntoView({behavior:smooth?'smooth':'auto',block:'start'});
  };
  const setCurrent=letter=>{
-  if(letter===current)return;current=letter;
+  const changed=letter!==current;current=letter;
   dots.forEach(d=>d.classList.toggle('is-current',d.dataset.alphaDot===letter));
+  /* Popup reaparece mesmo voltando pra mesma letra (hover de novo). */
   if(bubble){bubble.textContent=letter;bubble.classList.add('show')}
+  if(!changed)return false;
   document.querySelectorAll('[data-home-initial]').forEach(c=>c.classList.toggle('alpha-preselected',c.dataset.homeInitial===letter));
+  return true;
  };
  const fromPointer=e=>{
   const r=rail.getBoundingClientRect();
@@ -2823,8 +2826,29 @@ function setupHomeAlphaRail(){
   try{rail.setPointerCapture(e.pointerId)}catch{}
   const l=fromPointer(e);setCurrent(l);jump(l,true);biHaptic(4);
  });
+ /* Notebook: passar o mouse na barrinha também identifica a letra
+  * (popup + contorno nos imóveis dela), com o mesmo jump condicional:
+  * só rola se nenhum imóvel da letra estiver visível. Sair com o
+  * mouse some só o popup — a marca fica até clicar/tocar em outra
+  * coisa (pointerdown fora, abaixo). */
+ rail.addEventListener('pointerenter',e=>{
+  if(e.pointerType!=='mouse'||dragging)return;
+  rail.classList.remove('is-hidden');
+  const l=fromPointer(e);if(l){setCurrent(l);jump(l,false)}
+ });
+ rail.addEventListener('pointerleave',e=>{
+  if(e.pointerType!=='mouse'||dragging)return;
+  setTimeout(()=>{if(!dragging)bubble?.classList.remove('show')},350);
+ });
  rail.addEventListener('pointermove',e=>{
-  if(!dragging){if(e.pointerType==='mouse'){rail.classList.remove('is-hidden')}return}
+  if(!dragging){
+   if(e.pointerType==='mouse'){
+    rail.classList.remove('is-hidden');
+    const l=fromPointer(e);
+    if(l&&setCurrent(l))jump(l,false);
+   }
+   return;
+  }
   e.preventDefault();
   const l=fromPointer(e);
   if(l!==current){setCurrent(l);jump(l,false);biHaptic(4)}

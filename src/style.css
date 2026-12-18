@@ -1828,7 +1828,20 @@ html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
 .home-alpha-dot.is-current{opacity:1;transform:scale(1.9)}
 .home-alpha-bubble{position:fixed;right:56px;top:50%;transform:translateY(-50%) scale(.92);z-index:10080;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--theme-navy,#22303f);color:#f7f5ef;font:800 21px Manrope,sans-serif;box-shadow:0 8px 22px rgba(20,30,45,.28);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .18s cubic-bezier(.22,1.36,.36,1)}
 .home-alpha-bubble.show{opacity:1;transform:translateY(-50%) scale(1)}
-.home-card.alpha-preselected{outline:2px solid var(--theme-gold,#c9a227);outline-offset:2px}
+/* Contorno da letra PRA DENTRO do cartão: pra fora (offset positivo)
+   o pai recortava (content-visibility/overflow) e sumia na lista e na
+   grade. 3px dourado do tema (claro #b49350 / escuro #d2b46b via
+   --theme-gold), sem mexer no layout. O inset reforça nas bordas sem
+   foto; o outline desenha por cima da capa. */
+.home-card.alpha-preselected{outline:3px solid var(--theme-gold,#b49350);outline-offset:-3px;box-shadow:inset 0 0 0 3px var(--theme-gold,#b49350)}
+.cards-list .home-swipe-wrap:hover .home-card.alpha-preselected,
+.cards-list .home-swipe-wrap:focus-within .home-card.alpha-preselected,
+.cards-list .home-swipe-wrap.is-selected .home-card.alpha-preselected,
+.cards-list .home-card.alpha-preselected:focus-visible{outline:3px solid var(--theme-gold,#b49350);outline-offset:-3px;box-shadow:inset 0 0 0 3px var(--theme-gold,#b49350),0 2px 4px rgba(23,52,95,.08),0 10px 24px rgba(23,52,95,.14),0 22px 44px rgba(23,52,95,.10)}
+html[data-theme="dark"] .cards-list .home-swipe-wrap:hover .home-card.alpha-preselected,
+html[data-theme="dark"] .cards-list .home-swipe-wrap:focus-within .home-card.alpha-preselected,
+html[data-theme="dark"] .cards-list .home-swipe-wrap.is-selected .home-card.alpha-preselected,
+html[data-theme="dark"] .cards-list .home-card.alpha-preselected:focus-visible{box-shadow:inset 0 0 0 3px var(--theme-gold,#d2b46b),0 2px 4px rgba(0,0,0,.35),0 12px 28px rgba(0,0,0,.45)}
 @media (prefers-reduced-motion:reduce){.home-alpha-rail,.home-alpha-dot,.home-alpha-bubble{transition:none}}
 /* Celular: tamanho e posição do índice lateral de antes (o A-Z antigo,
    pré-96a8859), mantendo o formato de bolinhas — 38px de largura,
