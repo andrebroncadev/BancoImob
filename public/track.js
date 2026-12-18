@@ -366,7 +366,19 @@
       utm_medium: utm('utm_medium'),
       utm_campaign: utm('utm_campaign'),
       corretor: qs.get('corretor') || '',
-      visitor_name: visitorName
+      visitor_name: visitorName,
+      /* Equipe logada neste aparelho (Andre/Érica): visita não vira push. */
+      equipe: (function () {
+        try {
+          var ids = JSON.parse(store('localStorage', 'bancoimob:equipe-visitor-ids') || '[]');
+          if (Array.isArray(ids) && ids.indexOf(visitorId) !== -1) return true;
+          for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (k && /^sb-.+-auth-token$/.test(k) && (localStorage.getItem(k) || '').indexOf('access_token') !== -1) return true;
+          }
+        } catch (e) {}
+        return false;
+      })()
     };
 
     var queue = [];

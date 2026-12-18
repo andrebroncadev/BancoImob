@@ -67,10 +67,10 @@ async function sendToSubs(subs, payload) {
   }));
 }
 
-/* Anti-spam: já houve evento igual (mesmo visitante+imóvel+tipo) nos
- * últimos 30 min além dos que acabaram de entrar neste lote? */
-export async function pushCooldownActive({ imovelId, visitorId, eventType, batchCount }) {
-  const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+/* Anti-spam da visita: já houve pageview do mesmo visitante+imóvel nas
+ * últimas 6h além dos que acabaram de entrar neste lote? */
+export async function pushCooldownActive({ imovelId, visitorId, eventType, batchCount, hours = 6 }) {
+  const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
   const q = 'mare_anuncio_eventos?select=id&imovel_id=eq.' + encodeURIComponent(imovelId)
     + '&visitor_id=eq.' + encodeURIComponent(visitorId)
     + '&event_type=eq.' + encodeURIComponent(eventType)

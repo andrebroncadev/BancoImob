@@ -1096,24 +1096,31 @@ async function handleTrackEvent(req, res) {
       console.error('[BancoImob track] insert HTTP ' + response.status, detail.slice(0, 300));
     }
     if (response.ok) {
-      /* Push para o corretor dono + admin, com cooldown de 30 min por
-       * visitante+imóvel+tipo. Beacon não bloqueia a página. */
+      /* Push para o corretor dono + admin. Regra do Andre:
+       * - visita: 1x por pessoa+imóvel a cada 6h; visita da equipe
+       *   logada (Andre/Érica) não notifica;
+       * - Gostei, Quero reservar, contato/telefone: sempre na hora,
+       *   sem cooldown. Beacon não bloqueia a página do visitante. */
       const PUSH_EVENTS = {
         pageview: r => ({ title: 'Nova visita', body: (r.visitor_name ? r.visitor_name + ' abriu' : 'Alguém abriu') + ' o anúncio de {titulo}.' }),
         like_click: r => ({ title: 'Gostei novo', body: (r.visitor_name || 'Um visitante') + ' gostou de {titulo}.' }),
+        reserve_click: r => ({ title: 'Quero reservar', body: (r.visitor_name || 'Um visitante') + ' tocou em Quero reservar em {titulo}.' }),
         contact_click: r => ({ title: 'Clique no WhatsApp', body: (r.visitor_name || 'Um visitante') + ' tocou para falar no WhatsApp sobre {titulo}.' }),
         phone_click: r => ({ title: 'Clique para ligar', body: (r.visitor_name || 'Um visitante') + ' tocou para ligar sobre {titulo}.' })
       };
       const seen = new Set();
-      for (const row of rows) {
+      for (const { raw, row } of pairs) {
         const make = PUSH_EVENTS[row.event_type];
         if (!make) continue;
+        if (row.event_type === 'pageview' && raw?.equipe === true) continue;
         const combo = row.imovel_id + '|' + row.visitor_id + '|' + row.event_type;
         if (seen.has(combo)) continue;
         seen.add(combo);
-        const batchCount = rows.filter(r => r.imovel_id === row.imovel_id && r.visitor_id === row.visitor_id && r.event_type === row.event_type).length;
-        const cooling = await pushCooldownActive({ imovelId: row.imovel_id, visitorId: row.visitor_id, eventType: row.event_type, batchCount }).catch(() => false);
-        if (cooling) continue;
+        if (row.event_type === 'pageview') {
+          const batchCount = rows.filter(r => r.imovel_id === row.imovel_id && r.visitor_id === row.visitor_id && r.event_type === 'pageview').length;
+          const cooling = await pushCooldownActive({ imovelId: row.imovel_id, visitorId: row.visitor_id, eventType: 'pageview', batchCount, hours: 6 }).catch(() => false);
+          if (cooling) continue;
+        }
         const msg = make(row);
         await notifyImovelEvent({ imovelId: row.imovel_id, title: msg.title, body: msg.body, url: '/?push=acessos', tag: 'bi-' + row.event_type + '-' + row.imovel_id });
       }
