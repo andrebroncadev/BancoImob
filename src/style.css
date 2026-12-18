@@ -1664,6 +1664,10 @@ html[data-theme="dark"] .cards-list .card-actions>button:hover,html[data-theme="
   .cards-list .card-actions>button,.cards-list .card-actions .btn-menu{min-height:40px;padding:7px 9px;font-size:11.5px}
 }
 
+/* Índice lateral A-Z é só do BancoLead — nada dele no BancoImob (2026-12-18) */
+.cal-alpha-rail,.cal-alpha-preview{display:none!important}
+.cal-select-panel:has(.cal-alpha-rail.is-collapsed),.cal-home-picker:has(.cal-alpha-rail.is-collapsed){padding-right:16px}
+
 /* ===== Skeleton espelhado (2026-12-18) =====
  * O skeleton usa as classes reais (.cards/.home-card/.owner-card/
  * .analytics-person), então ocupa exatamente o lugar do conteúdo:
@@ -1710,7 +1714,3 @@ html[data-theme="dark"] .skel-home-card,html[data-theme="dark"] .skel-owner-card
   .skeleton{animation:none}
   .skel-crossfade>*{animation:none}
 }
-
-/* Índice lateral A-Z é só do BancoLead — nada dele no BancoImob (2026-12-18) */
-.cal-alpha-rail,.cal-alpha-preview{display:none!important}
-.cal-select-panel:has(.cal-alpha-rail.is-collapsed),.cal-home-picker:has(.cal-alpha-rail.is-collapsed){padding-right:16px}
