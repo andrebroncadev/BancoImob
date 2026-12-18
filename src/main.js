@@ -1900,12 +1900,30 @@ async function tagPhotosByIds(ids,{quiet=false}={}){
  }
  return {tagged,failed,cancelled:run.cancelled};
 }
+/* Confirmação no modal focal da casa — confirm() nativo é descartado
+ * em alguns navegadores/webviews e o fluxo morria sem aviso. */
+function confirmTagPhotosModal(count){
+ return new Promise(resolve=>{
+  const overlay=document.createElement('div');overlay.className='backdrop';
+  overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-labelledby="tagPhotosTitle"><div class="modal-head"><div><small class="kicker">FERRAMENTAS</small><h2 id="tagPhotosTitle">Etiquetar fotos</h2></div><button type="button" data-tag-cancel aria-label="Fechar">×</button></div><p>Etiquetar <b>'+count+' foto(s)</b> sem cômodo com IA? Foto já marcada na mão não muda. Dá pra cancelar no meio e continuar usando o app.</p><div class="actions"><button type="button" class="btn secondary" data-tag-cancel>Cancelar</button><button type="button" class="btn primary" data-tag-confirm>Etiquetar agora</button></div></section>';
+  document.body.append(overlay);
+  let done=false;
+  const finish=value=>{if(done)return;done=true;uxClose(overlay);resolve(value);};
+  overlay.querySelector('[data-tag-confirm]').onclick=()=>finish(true);
+  overlay.querySelectorAll('[data-tag-cancel]').forEach(b=>b.onclick=()=>finish(false));
+  overlay.onclick=e=>{if(e.target===overlay)finish(false);};
+  overlay.addEventListener('keydown',e=>{if(e.key==='Escape')finish(false);});
+  overlay.querySelector('[data-tag-confirm]').focus();
+ });
+}
 async function tagAllUntaggedPhotos(){
- const pending=untaggedPhotos();
- if(!pending.length){say('Todas as fotos já têm cômodo ✓');return;}
- if(!confirm('Etiquetar '+pending.length+' foto(s) sem cômodo com IA? Foto já marcada na mão não muda.'))return;
- await tagPhotosByIds(pending.map(f=>f.id));
- if(state.page==='imoveis')shell();
+ try{
+  const pending=untaggedPhotos();
+  if(!pending.length){say('Todas as fotos já têm cômodo ✓');return;}
+  if(!await confirmTagPhotosModal(pending.length))return;
+  await tagPhotosByIds(pending.map(f=>f.id));
+  if(state.page==='imoveis')shell();
+ }catch(error){say(error?.message||'Não foi possível etiquetar as fotos agora.',true);}
 }
 
 function openRoomOrganizer(homeId,startPhotoId=null,onClose=null){
@@ -3600,7 +3618,10 @@ async function load(){
  state.loading=true;state.loadError=null;uxProgressStart();
  if(state.user)shell();
  try{
-  const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
+  /* Fotos paginadas: o PostgREST corta a consulta em 1000 linhas, e o
+   * selo de fotos sem cômodo mostrava "1000" como se fosse o total. */
+  const fetchAllPhotos=async()=>{const all=[];for(let from=0;;from+=1000){const page=await db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}).order('id',{ascending:true}).range(from,from+999);if(page.error)return{data:all,error:page.error};all.push(...(page.data||[]));if(!page.data||page.data.length<1000)break;}return{data:all,error:null};};
+  const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),fetchAllPhotos(),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
   if(h.error)throw new Error(h.error.message);
   {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
   try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
