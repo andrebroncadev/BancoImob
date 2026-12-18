@@ -2568,8 +2568,12 @@ function setupHomeAlphaRail(){
  const letters=dots.map(d=>d.dataset.alphaDot);
  let dragging=false,current='';
  const jump=(letter,smooth)=>{
-  const card=document.querySelector('[data-home-initial="'+letter+'"]');
-  if(card)card.scrollIntoView({behavior:smooth?'smooth':'auto',block:'start'});
+  const cards=[...document.querySelectorAll('[data-home-initial="'+letter+'"]')];
+  if(!cards.length)return;
+  /* Sem pula-pula: se algum imóvel da letra já está visível na tela,
+   * só marca — não rola. Só desce/sobe se nenhum estiver aparecendo. */
+  const anyVisible=cards.some(c=>{const r=c.getBoundingClientRect();return r.bottom>70&&r.top<innerHeight-90});
+  if(!anyVisible)cards[0].scrollIntoView({behavior:smooth?'smooth':'auto',block:'start'});
  };
  const setCurrent=letter=>{
   if(letter===current)return;current=letter;
@@ -2584,7 +2588,8 @@ function setupHomeAlphaRail(){
  };
  const end=()=>{
   dragging=false;
-  setTimeout(()=>{bubble?.classList.remove('show');document.querySelectorAll('.alpha-preselected').forEach(c=>c.classList.remove('alpha-preselected'));dots.forEach(d=>d.classList.remove('is-current'));current=''},350);
+  /* A marca FICA depois de soltar; só o popup da letra some. */
+  setTimeout(()=>{bubble?.classList.remove('show')},350);
  };
  rail.addEventListener('pointerdown',e=>{
   dragging=true;rail.classList.remove('is-hidden');
@@ -2599,7 +2604,11 @@ function setupHomeAlphaRail(){
  rail.addEventListener('pointerup',end);
  rail.addEventListener('pointercancel',end);
  document.addEventListener('pointerdown',e=>{
-  if(!e.target.closest?.('.home-alpha-rail'))rail.classList.add('is-hidden');
+  if(!e.target.closest?.('.home-alpha-rail')){
+   rail.classList.add('is-hidden');
+   document.querySelectorAll('.alpha-preselected').forEach(c=>c.classList.remove('alpha-preselected'));
+   dots.forEach(d=>d.classList.remove('is-current'));current='';
+  }
  },{passive:true});
 }
 function alphabetRailHtml(homes,scope){const available=new Set(homes.map(homeInitial));return '<nav class="cal-alpha-rail is-collapsed" data-alpha-rail="'+scope+'" aria-label="Índice alfabético"><button type="button" class="cal-alpha-toggle" data-alpha-toggle="'+scope+'" aria-expanded="false" aria-label="Mostrar índice alfabético">A–Z</button><div class="cal-alpha-letters">'+ALPHABET.map(letter=>'<button type="button" data-alpha-letter="'+letter+'" data-alpha-scope="'+scope+'" class="'+(available.has(letter)?'':'is-empty')+'" aria-label="Letra '+letter+(available.has(letter)?'':' (sem imóveis)')+'">'+letter+'</button>').join('')+'</div></nav><div class="cal-alpha-preview" data-alpha-preview="'+scope+'" aria-hidden="true"></div>'}

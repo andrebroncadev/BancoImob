@@ -1842,3 +1842,13 @@ html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
  .profile-menu-panel.flyout-open .profile-menu-back{display:none}
  .profile-menu button.is-flyout-open{background:var(--theme-surface-2,#f2f2f0);box-shadow:inset 3px 0 0 var(--theme-gold,#c9a227)}
 }
+
+/* Lista no notebook: capa padronizada 144x96 (3:2, igual à grade),
+   toda foto no mesmo tamanho/proporção. Grade intocada. */
+@media(min-width:601px){
+ .cards-list .home-card{grid-template-columns:144px minmax(0,1fr);grid-template-rows:96px;height:96px;min-height:96px}
+ .cards-list .home-card>.cover{width:144px;height:96px;flex:none}
+ .cards-list .home-card>.cover>img,.cards-list .cover-gallery,.cards-list .cover-gallery img,.cards-list .video-cover{width:100%;height:100%;object-fit:cover;display:block}
+ .cards-list .card-body{min-height:0;overflow:hidden}
+ .cards-list .home-swipe-wrap{contain-intrinsic-size:auto 100px}
+}
