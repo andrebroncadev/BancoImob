@@ -700,6 +700,7 @@ function profileMenuHtml(){
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
   +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
+  +(isAdmin()?'<button type="button" id="profile-apply-class">▦ Aplicar classificação das fotos</button>':'')
   +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
   +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'');
 }
@@ -766,7 +767,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const applyClassBtn=document.querySelector('#profile-apply-class');if(applyClassBtn)applyClassBtn.onclick=()=>{setMenu(false);applyPhotoClassification()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -1934,6 +1935,87 @@ async function tagAllUntaggedPhotos(){
   await tagPhotosByIds(pending.map(f=>f.id));
   if(state.page==='imoveis')shell();
  }catch(error){say(error?.message||'Não foi possível etiquetar as fotos agora.',true);}
+}
+
+/* APLICAR CLASSIFICAÇÃO DAS FOTOS (admin): grava a classificação
+ * visual feita pelo Muse olhando as imagens (src/foto-classificacao.js,
+ * import dinâmico pra não pesar o carregamento). Casa por
+ * imovel_id+ordem, com o nome do arquivo da URL de reserva. Etiqueta
+ * manual já existente e divergente (confirmada pelo Andre no swipe)
+ * é preservada e contada. Idempotente: rodar de novo não muda nada.
+ * Só mexe em ambiente/ambiente_fonte. */
+let applyPhotoClassRun=false;
+async function applyPhotoClassification(){
+ if(!isAdmin()||applyPhotoClassRun)return;
+ applyPhotoClassRun=true;
+ const overlay=document.createElement('div');overlay.className='backdrop';
+ overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-labelledby="applyClassTitle"><div class="modal-head"><div><small class="kicker">FERRAMENTAS</small><h2 id="applyClassTitle">Aplicar classificação das fotos</h2></div><button type="button" data-apply-close aria-label="Fechar">×</button></div><p data-apply-status>Preparando…</p><div class="photo-tag-progress-bar" style="display:block;margin:10px 0"><i data-apply-bar style="display:block;height:100%;width:0"></i></div><div data-apply-list style="max-height:46vh;overflow:auto;font-size:.92rem;line-height:1.55"></div><div class="actions"><button type="button" class="btn primary" data-apply-start>Aplicar agora</button><button type="button" class="btn secondary" data-apply-close>Fechar</button></div></section>';
+ document.body.append(overlay);
+ const statusEl=overlay.querySelector('[data-apply-status]'),barEl=overlay.querySelector('[data-apply-bar]'),listEl=overlay.querySelector('[data-apply-list]'),startBtn=overlay.querySelector('[data-apply-start]');
+ let data=null;
+ try{
+  const mod=await import('./foto-classificacao.js');
+  data=mod.FOTO_CLASSIFICACAO;
+  const total=data.reduce((a,x)=>a+x[2].length,0);
+  statusEl.innerHTML='Gravar <b>'+total+' foto(s)</b> de <b>'+data.length+' imóveis</b> como etiqueta confirmada? Etiqueta que você já confirmou na mão e for diferente fica como está.';
+ }catch(error){statusEl.textContent='Não carregou a classificação: '+(error?.message||error);startBtn.disabled=true;}
+ const close=()=>{if(startBtn.disabled&&startBtn.textContent==='Aplicando…')return;applyPhotoClassRun=false;uxClose(overlay);};
+ overlay.querySelectorAll('[data-apply-close]').forEach(b=>b.onclick=close);
+ overlay.onclick=e=>{if(e.target===overlay)close();};
+ startBtn.onclick=async()=>{
+  if(!data)return;
+  startBtn.disabled=true;startBtn.textContent='Aplicando…';
+  let applied=0,preserved=0,already=0,missing=0,failed=0,doneHomes=0;
+  try{
+   for(const [imovelId,apelido,fotos] of data){
+    statusEl.textContent='Aplicando '+(apelido||imovelId)+'… ('+(doneHomes+1)+' de '+data.length+')';
+    let rows=[],from=0;
+    for(;;){
+     const {data:page,error}=await db.from('mare_fotos_imovel').select('id,ordem,url,ambiente,ambiente_fonte').eq('imovel_id',imovelId).order('ordem',{ascending:true}).range(from,from+499);
+     if(error)throw error;
+     rows=rows.concat(page||[]);
+     if(!page||page.length<500)break;
+     from+=500;
+    }
+    const byOrdem=new Map(rows.map(r=>[r.ordem,r]));
+    const byFile=new Map(rows.map(r=>[String(r.url||'').split('?')[0].split('/').pop(),r]));
+    const byRoom=new Map();let hApplied=0,hPreserved=0,hAlready=0,hMissing=0;
+    for(const [ordem,ambiente,arquivo] of fotos){
+     let row=byOrdem.get(ordem);
+     const rowFile=row?String(row.url||'').split('?')[0].split('/').pop():'';
+     if((!row||rowFile!==arquivo)&&byFile.has(arquivo))row=byFile.get(arquivo);
+     if(!row){hMissing++;continue;}
+     if(row.ambiente_fonte==='manual'&&row.ambiente&&row.ambiente!==ambiente){hPreserved++;continue;}
+     if(row.ambiente===ambiente&&row.ambiente_fonte==='manual'){hAlready++;continue;}
+     if(!byRoom.has(ambiente))byRoom.set(ambiente,[]);
+     byRoom.get(ambiente).push(row.id);
+    }
+    for(const [ambiente,ids] of byRoom){
+     for(let i=0;i<ids.length;i+=100){
+      const chunk=ids.slice(i,i+100);
+      let {error}=await db.from('mare_fotos_imovel').update({ambiente,ambiente_fonte:'manual'}).in('id',chunk);
+      if(error&&/ambiente_fonte|column|schema cache/i.test(error.message||''))({error}=await db.from('mare_fotos_imovel').update({ambiente}).in('id',chunk));
+      if(error){failed+=chunk.length;continue;}
+      hApplied+=chunk.length;
+      for(const id of chunk){const photo=state.photos.find(f=>f.id===id);if(photo){photo.ambiente=ambiente;photo.ambiente_fonte='manual';}markRoomConfirmed(id);}
+     }
+    }
+    applied+=hApplied;preserved+=hPreserved;already+=hAlready;missing+=hMissing;doneHomes++;
+    barEl.style.width=Math.round(doneHomes/data.length*100)+'%';
+    const line=document.createElement('div');
+    line.textContent='✓ '+(apelido||imovelId)+' — '+hApplied+' aplicada(s)'+(hAlready?', '+hAlready+' já estava':'')+(hPreserved?', '+hPreserved+' sua(s) preservada(s)':'')+(hMissing?', '+hMissing+' não encontrada(s)':'');
+    listEl.append(line);listEl.scrollTop=listEl.scrollHeight;
+   }
+   statusEl.innerHTML='<b>Pronto:</b> '+applied+' aplicada(s), '+already+' já estava(m), '+preserved+' etiqueta(s) sua(s) preservada(s)'+(missing?', '+missing+' não encontrada(s)':'')+(failed?', '+failed+' falhou(ram) — roda de novo':'')+'.';
+   say('Classificação aplicada: '+applied+' foto(s)'+(preserved?', '+preserved+' sua(s) preservada(s)':'')+' ✓');
+  }catch(error){
+   statusEl.textContent='Parou no meio: '+(error?.message||error)+' — o que já aplicou ficou; roda de novo pra continuar.';
+   say('Aplicação interrompida. Roda de novo pra continuar.',true);
+  }finally{
+   startBtn.disabled=false;startBtn.textContent='Aplicar de novo';
+   if(state.page==='imoveis')shell();
+  }
+ };
 }
 
 /* REVISAR ETIQUETAS (swipe): fila agrupada por cômodo em ordem
