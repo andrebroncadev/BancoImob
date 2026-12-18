@@ -380,6 +380,15 @@ async function handler(req, res) {
     const lead = Array.isArray(leads) && leads[0] ? leads[0] : null;
     if (!lead) return res.status(200).json({ ok: true, ignored: 'not-activated-lead' });
     if (lead.bot_pausado) return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
+    /* Trava global (botão "Desativar bot" do BancoLead): linha especial
+     * __bot_global__ em whatsapp_leads. Sem linha = desativado, até o
+     * Andre ativar pelo botão. Mensagem é gravada, mas ninguém responde. */
+    const globalRows = await dbRequest(cfg, 'whatsapp_leads?select=bot_pausado&telefone=eq.__bot_global__&limit=1').catch(() => null);
+    const globalRow = Array.isArray(globalRows) ? globalRows[0] : null;
+    if (!globalRow || globalRow.bot_pausado !== false) {
+      await saveMessage(cfg, telefone, 'user', text).catch(() => {});
+      return res.status(200).json({ ok: true, ignored: 'bot-global-desativado' });
+    }
     await saveMessage(cfg, telefone, 'user', text);
 
     /* Contexto: últimas 12 mensagens + imóveis ativos com preços e reservas. */
@@ -689,6 +698,25 @@ async function handler(req, res) {
       }
       const rows = await dbRequest(cfg, 'whatsapp_mensagens?select=role,conteudo,created_at&telefone=eq.' + telefone + '&order=created_at.asc&limit=500');
       return respond(res, 200, { telefone, messages: rows || [] });
+    }
+
+    if (req.method === 'GET' && action === 'global') {
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ver a trava global do bot.' });
+      stage = 'loading global bot state';
+      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      return respond(res, 200, { active: !!row && row.bot_pausado === false, exists: !!row, updated_at: row?.updated_at || null });
+    }
+
+    if (req.method === 'POST' && action === 'set-global') {
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ligar/desligar o bot de todas as conversas.' });
+      if (typeof req.body?.active !== 'boolean') return respond(res, 400, { error: 'Informe active como true ou false.' });
+      stage = 'updating global bot state';
+      const updated = await dbRequest(cfg, 'whatsapp_leads', 'POST',
+        { telefone: '__bot_global__', nome: '__global__', bot_pausado: !req.body.active, updated_at: new Date().toISOString() },
+        'resolution=merge-duplicates,return=representation');
+      const row = Array.isArray(updated) ? updated[0] : updated;
+      return respond(res, 200, { active: !!row && row.bot_pausado === false });
     }
 
     if (req.method === 'POST' && action === 'set') {
