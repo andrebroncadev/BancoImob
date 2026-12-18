@@ -1081,3 +1081,67 @@ html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffa
 .pending-review p{margin:8px 0;line-height:1.55;overflow-wrap:anywhere}
 .pending-review-actions{display:flex;gap:8px;flex-wrap:wrap}
 .pending-review-actions .btn{padding:9px 14px}
+
+/* ===== Leva UX/movimento (2026-12-17): expandir cartão, blur de ícone,
+ * elástico, backdrop, skeleton, Fitts, Hick, pulso, interrompível, swipe.
+ * Só transform/opacity/filter; respeita prefers-reduced-motion. */
+:root{--ux-spring:cubic-bezier(.22,1.36,.36,1);--ux-out:cubic-bezier(.22,1,.36,1)}
+/* 4. Fundo escurece com fade; tocar fora fecha (scrim dos menus) */
+.backdrop,.crop-backdrop,.room-backdrop{animation:ux-fade .22s var(--ux-out)}
+.menu-scrim{position:fixed;inset:0;z-index:19;border:0;padding:0;background:rgba(15,28,44,.34);cursor:pointer;animation:ux-fade .2s var(--ux-out)}
+@keyframes ux-fade{from{opacity:0}to{opacity:1}}
+/* 1. Modal cresce a partir do cartão tocado (origem via --ux-ox/--ux-oy) */
+.backdrop .modal,.crop-backdrop .broker-crop-dialog{transform-origin:var(--ux-ox,50%) var(--ux-oy,100%);animation:ux-expand .34s var(--ux-spring)}
+@keyframes ux-expand{from{opacity:.4;transform:translateY(26px) scale(.94)}to{opacity:1;transform:none}}
+.menu.open,.profile-menu:not([hidden]),.ctx-menu,.analytics-fab-wrap.open .analytics-fab-menu{transform-origin:bottom right;animation:ux-pop .22s var(--ux-spring)}
+@keyframes ux-pop{from{opacity:0;transform:translateY(6px) scale(.96)}to{opacity:1;transform:none}}
+/* 9. Interrompível + 3. elástico nas listas */
+.home-card,.owner-card,.analytics-person,.btn,.fab-new{transition:transform .2s var(--ux-out),border-color .15s ease,opacity .18s ease}
+.home-card:active,.analytics-person:active{transform:scale(.994)}
+.btn:active,.fab-new:active{transform:scale(.96)}
+.content,.modal,.owner-cards,.analytics-sheet-list{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.owner-cards{scroll-behavior:smooth}
+.home-card,.analytics-person{animation:ux-settle .32s var(--ux-spring)}
+@keyframes ux-settle{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* 10. Slide options no cartão do imóvel; ••• continua com tudo */
+.home-swipe-wrap{position:relative;border-radius:4px}
+.home-swipe-bg{position:absolute;top:0;bottom:0;width:46%;display:flex;align-items:center;gap:8px;padding:0 18px;font-weight:800;font-size:13px;opacity:0;transition:opacity .16s ease;pointer-events:none;border-radius:4px}
+.home-swipe-bg-copy{left:0;justify-content:flex-start;background:#e6f2e9;color:#1e7a3c}
+.home-swipe-bg-cal{right:0;justify-content:flex-end;background:var(--theme-surface-2);color:var(--theme-navy)}
+html[data-theme="dark"] .home-swipe-bg-copy{background:#12351f;color:#7fd39a}
+html[data-theme="dark"] .home-swipe-bg-cal{color:var(--theme-gold)}
+.home-swipe-wrap.show-copy .home-swipe-bg-copy,.home-swipe-wrap.show-cal .home-swipe-bg-cal{opacity:1}
+.home-swipe-wrap .home-card{position:relative;z-index:1;touch-action:pan-y;will-change:transform}
+/* Revisão Rápida: fundo cresce com o progresso do deslize (--swipe-p) */
+.review-swipe-bg{transform:scale(calc(.9 + .1*var(--swipe-p,0)))}
+.review-swipe-bg svg{transform:scale(calc(.8 + .45*var(--swipe-p,0)));transition:transform .1s linear}
+.review-card{touch-action:pan-y}
+/* 2. Ícone/texto desfoca antes de virar outro (copiar link → copiado) */
+.ux-icon-swap{transition:filter .16s ease,opacity .16s ease,transform .16s ease}
+.ux-icon-swap.ux-blur{filter:blur(3px);opacity:.35;transform:scale(.96)}
+/* 8. Pulso curto ao confirmar */
+@keyframes ux-pulse{0%{transform:scale(1)}35%{transform:scale(1.06)}100%{transform:scale(1)}}
+.ux-pulse{animation:ux-pulse .38s var(--ux-spring)}
+.toast{animation:ux-expand .3s var(--ux-spring);transform-origin:bottom right}
+/* 5. Esqueleto leve, CSS puro */
+.skeleton{border-radius:12px;background:linear-gradient(100deg,var(--theme-surface-2) 40%,var(--theme-surface-3) 50%,var(--theme-surface-2) 60%);background-size:200% 100%;animation:ux-shimmer 1.15s linear infinite}
+@keyframes ux-shimmer{from{background-position:120% 0}to{background-position:-80% 0}}
+.skeleton-list{display:grid;gap:10px}
+.skeleton-row{height:64px}
+.skeleton-card{height:150px}
+/* 6. Lei de Fitts: alvo >=44px sem crescer o desenho */
+.btn-menu{min-width:44px;min-height:44px}
+.card-actions button{min-height:44px;padding:8px 12px}
+.menu button,.ctx-menu button,.profile-menu button,.profile-menu a{min-height:44px}
+.btn{min-height:44px}
+.bottom-nav .nav,.bottom-nav button{min-height:52px}
+.analytics-person-menu-btn{min-width:44px;min-height:44px}
+/* 7. Lei de Hick: destrutivo separado no fim do menu, principal em destaque */
+.menu.open{display:flex;flex-direction:column}
+.menu .danger-text{order:99;border-top:1px solid var(--theme-line);margin-top:4px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .skeleton{animation:none}
+}
+.home-swipe-wrap:has(.menu.open){z-index:25}
+.analytics-fab-wrap.open{z-index:25}
