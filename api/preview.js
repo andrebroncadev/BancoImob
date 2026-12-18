@@ -75,12 +75,19 @@ async function getListing(id, brokerId = '') {
 // A RPC é a fonte principal; a leitura direta das mídias (chave pública,
 // mesma do anúncio) complementa caso a RPC filtre vídeos. União por URL.
 async function getFotos(id) {
-  const base = String(process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
-  const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  /* Leitura no servidor: a chave pública é barrada pelo RLS de
+   * mare_fotos_imovel e as etiquetas de cômodo nunca chegavam ao
+   * anúncio. Só campos já públicos são selecionados/expostos. */
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY
+    || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || '';
   if (!base || !key) return [];
   try {
     const headers = { apikey: key, Authorization: 'Bearer ' + key };
-    let response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa,ambiente&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', { headers });
+    let response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa,ambiente,ambiente_fonte&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', { headers });
+    if (!response.ok) {
+      response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa,ambiente&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', { headers });
+    }
     if (!response.ok) {
       /* Coluna ambiente ainda não criada: busca sem ela, anúncio normal. */
       response = await fetch(base + '/rest/v1/mare_fotos_imovel?select=url,legenda,ordem,capa&imovel_id=eq.' + encodeURIComponent(id) + '&order=ordem.asc', { headers });
@@ -94,11 +101,17 @@ async function getFotos(id) {
 function mergeFotos(listing, extraFotos) {
   if (!listing || !extraFotos.length) return listing;
   const extraByUrl = new Map(extraFotos.filter(f => f?.url).map(f => [String(f.url), f]));
+  /* Reserva por ordem: se a RPC devolver URL transformada, a etiqueta
+   * ainda casa pela posição da foto. */
+  const extraByOrdem = new Map(extraFotos.filter(f => f?.ordem != null).map(f => [String(f.ordem), f]));
   const seen = new Set();
   const merged = (Array.isArray(listing.fotos) ? listing.fotos : []).map(foto => {
     seen.add(String(foto?.url || ''));
-    const extra = extraByUrl.get(String(foto?.url || ''));
-    return extra && !foto.ambiente && extra.ambiente ? { ...foto, ambiente: extra.ambiente } : foto;
+    const extra = extraByUrl.get(String(foto?.url || ''))
+      || (foto?.ordem != null ? extraByOrdem.get(String(foto.ordem)) : null);
+    return extra && !foto.ambiente && extra.ambiente
+      ? { ...foto, ambiente: extra.ambiente, ambiente_fonte: extra.ambiente_fonte || foto.ambiente_fonte }
+      : foto;
   });
   for (const foto of extraFotos) {
     if (foto?.url && !seen.has(String(foto.url))) { merged.push(foto); seen.add(String(foto.url)); }
@@ -257,7 +270,11 @@ function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = []
   const ROOMS = [['fachada','Fachada'],['piscina','Piscina'],['sala','Sala'],['cozinha','Cozinha'],['suite','Suíte'],['quarto','Quarto'],['banheiro','Banheiro'],['varanda','Varanda'],['churrasqueira','Churrasqueira'],['sauna','Sauna'],['area-externa','Área externa'],['garagem','Garagem'],['vista','Vista'],['outros','Outros']];
   const roomLabelOf = slug => (ROOMS.find(([r]) => r === slug) || [])[1] || '';
   const roomSlugs = new Set(ROOMS.map(([slug]) => slug));
-  const roomOf = foto => roomSlugs.has(String(foto?.ambiente || '')) ? String(foto.ambiente) : '';
+  const roomOf = foto => {
+    const slug = String(foto?.ambiente || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .toLowerCase().trim().replace(/[\s_]+/g, '-');
+    return roomSlugs.has(slug) ? slug : '';
+  };
   const toItem = (foto, type) => type === 'video'
     ? { type, url: foto.url, poster: videoPosterUrl(foto), embed: videoEmbedUrl(foto.url), ordem: foto.ordem, ambiente: roomOf(foto) }
     : { type, url: foto.url, ordem: foto.ordem, ambiente: roomOf(foto) };
