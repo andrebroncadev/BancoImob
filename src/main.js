@@ -2728,6 +2728,38 @@ function cards(list){
   return '<div class="home-swipe-wrap"><button type="button" class="home-swipe-bg home-swipe-bg-copy" data-slide-copy="'+p.id+'" tabindex="-1" aria-label="Copiar link do anúncio">⧉ Copiar link</button><button type="button" class="home-swipe-bg home-swipe-bg-cal" data-slide-calendar="'+p.id+'" tabindex="-1" aria-label="Abrir calendário do imóvel">Calendário ▦</button><article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+highlightSearch(titleLine,state.query)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+''+(st?'<button type="button" class="card-status card-status-btn status-'+st.key+'" data-card-status="'+p.id+'" aria-label="Situação: '+safe(st.label)+'. Abrir calendário do imóvel">'+safe(st.label)+'</button>':'')+syncLineHtml(p)+'<div class="card-foot"><div class="card-actions">'+(p.ativo===false?'<button data-unarchive-home="'+p.id+'">Desarquivar</button>':'')+(isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações">•••</button><span class="menu" role="menu">'+(isAdmin()?'<button type="button" role="menuitem" class="danger-text" data-remove-home="'+p.id+'">Excluir imóvel</button>':'')+'<button type="button" role="menuitem" data-open-public="'+p.id+'">Abrir anúncio</button><button type="button" role="menuitem" data-open-calendar="'+p.id+'">Calendário</button>'+(p.proprietario?'<button type="button" role="menuitem" data-open-owner-profile="'+safe(p.proprietario)+'">Proprietário</button>':'')+'<button type="button" role="menuitem" data-copy-public-link="'+p.id+'">Copiar link do anúncio</button><button type="button" role="menuitem" data-ask-review="'+p.id+'">Pedir avaliação</button><button type="button" role="menuitem" data-pending-reviews="'+p.id+'">Avaliações pendentes'+(state.pendingReviewCounts?.[p.id]?' ('+state.pendingReviewCounts[p.id]+')':'')+'</button><button type="button" role="menuitem" data-generate-contract="'+p.id+'">Gerar contrato</button></span></span></div></div></div></article></div>';
  }).join('')+'</div>'+(state.page==='imoveis'?alphabetRailHtml(ordered,'homes'):'');
 }
+
+/* Lista de imóveis: seleção de bloco com mouse e teclado.
+ * Passar o mouse marca a linha (clarinha + lift no CSS); setas
+ * sobem/descem a seleção com o mesmo destaque e Enter abre o anúncio.
+ * Não interfere em campo de texto, modal ou menu aberto. */
+function setupListKeyboard(){
+ const rows=[...document.querySelectorAll('.cards-list [data-home-card]')];
+ if(!rows.length)return;
+ const select=(row,focus)=>{
+  rows.forEach(r=>{r.closest('.home-swipe-wrap')?.classList.toggle('is-selected',r===row);r.tabIndex=r===row?0:-1});
+  if(focus)row.focus({preventScroll:true});
+ };
+ rows.forEach((row,i)=>{
+  row.tabIndex=i===0?0:-1;
+  row.addEventListener('mouseenter',()=>select(row,false));
+  row.addEventListener('focus',()=>select(row,false));
+  row.addEventListener('keydown',e=>{
+   if(e.target!==row)return;
+   const idx=rows.indexOf(row);
+   if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();
+    const next=rows[Math.max(0,Math.min(rows.length-1,idx+(e.key==='ArrowDown'?1:-1)))];
+    select(next,true);
+    next.scrollIntoView({block:'nearest'});
+   }else if(e.key==='Enter'){
+    e.preventDefault();
+    row.querySelector('[data-open-public]')?.click();
+   }
+  });
+ });
+}
+
 async function readContractHandoffResponse(response){
  const raw=await response.text();let data=null;
  try{data=raw?JSON.parse(raw):{}}catch{
@@ -3144,7 +3176,7 @@ document.querySelectorAll('[data-unarchive-home]').forEach(b=>b.onclick=()=>unar
 document.querySelectorAll('[data-delete-home-start]').forEach(b=>b.onclick=()=>{const c=document.querySelector('#deleteConfirm');if(c)c.hidden=false;b.hidden=true});
 document.querySelectorAll('[data-delete-home-cancel]').forEach(b=>b.onclick=()=>{const c=document.querySelector('#deleteConfirm');if(c)c.hidden=true;const s=document.querySelector('[data-delete-home-start]');if(s)s.hidden=false});
 document.querySelectorAll('[data-delete-home-confirm]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;runDeleteHome(b.dataset.deleteHomeConfirm,b)});
-document.querySelectorAll('[data-view-mode]').forEach(b=>b.onclick=()=>{state.viewMode=b.dataset.viewMode;page()});
+document.querySelectorAll('[data-view-mode]').forEach(b=>b.onclick=()=>{state.viewMode=b.dataset.viewMode;page()});setupListKeyboard();
 document.querySelectorAll('[data-status-filter]').forEach(b=>b.onclick=()=>{const wanted=b.dataset.statusFilter;if((wanted==='disponivel'||wanted==='reservado')&&!hasPeriod(state.filters)){openFocalCalendar({mode:'range',confirm:true,confirmLabel:'Ver '+(wanted==='disponivel'?'disponíveis':'reservados'),kicker:'SITUAÇÃO',title:'Escolha o período',subtitle:'Sem período não dá pra saber quem está '+(wanted==='disponivel'?'disponível':'reservado')+'. Escolha check-in e check-out.',startLabel:'Check-in',endLabel:'Check-out',initialStart:state.filterDraft.startDate||state.filters.startDate||null,initialEnd:state.filterDraft.endDate||state.filters.endDate||null,opener:b,onConfirm:(start,end)=>{state.filters={...state.filters,startDate:start,endDate:end};state.filterDraft={...state.filterDraft,startDate:start,endDate:end};state.statusFilter=wanted;page()}});return}state.statusFilter=wanted;page()});document.querySelectorAll('[data-card-status]').forEach(b=>b.onclick=e=>{e.stopPropagation();openReservationCalendar(b.dataset.cardStatus)});
 
 if(!window.__bancoimobDocBound){window.__bancoimobDocBound=true;const closeOverlays=()=>{const pm=document.querySelector('#profileMenu');if(pm&&!pm.hidden){pm.hidden=true;const pb=document.querySelector('#profileBtn');if(pb)pb.setAttribute('aria-expanded','false')}uxCloseCardMenus();document.querySelectorAll('.analytics-fab-wrap.open').forEach(w=>{w.classList.remove('open');const b=w.querySelector('#analytics-menu-btn');if(b)b.setAttribute('aria-expanded','false')});};document.addEventListener('click',e=>{closeOverlays()});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const layers=[...document.querySelectorAll('.backdrop,.crop-backdrop,.room-backdrop')],top=layers[layers.length-1];if(top){const close=top.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close]');if(close){e.preventDefault();close.click();return}}const openMenu=document.querySelector('.menu.menu-portal.open');const anchor=openMenu&&openMenu._uxAnchor;const pm=document.querySelector('#profileMenu');const pmOpen=pm&&!pm.hidden;closeOverlays();if(anchor&&anchor.isConnected)anchor.focus({preventScroll:true});else if(pmOpen){const pb=document.querySelector('#profileBtn');if(pb)pb.focus({preventScroll:true})}});}document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');uxSetBusy(button,true,'Criando…');try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de corretor criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{uxSetBusy(button,false);button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();document.querySelectorAll('[data-owner-edit]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.ownerEdit));document.querySelectorAll('[data-open-owner-profile]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.openOwnerProfile));const ownerSearch=document.querySelector('#owner-search');if(ownerSearch)ownerSearch.oninput=()=>{state.ownerSearch=ownerSearch.value;const pos=ownerSearch.selectionStart;page();const again=document.querySelector('#owner-search');if(again){again.focus();again.setSelectionRange(pos,pos)}};const ownerCardNew=document.querySelector('#owner-card-new');if(ownerCardNew)ownerCardNew.onclick=()=>{const name=prompt('Nome do proprietário');if(name&&name.trim())ownerProfileModal(name.trim())};const swipe=document.querySelector('[data-review-swipe]');
