@@ -4032,6 +4032,7 @@ function loadingHtml(){
  return '<div data-skel aria-busy="true" aria-label="Carregando imóveis">'
   +'<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div>'
   +'<div class="toolbar"><div class="search-box"><input type="search" disabled aria-hidden="true" placeholder="Buscar por nome, apelido ou bairro…" tabindex="-1"></div>'
+  +'<button type="button" class="go-to-btn" disabled aria-hidden="true" tabindex="-1">Ir para…</button>'
   +'<div class="view-switch" aria-hidden="true"><button type="button" disabled class="'+(state.viewMode==='list'?'active':'')+'">☷ Lista</button><button type="button" disabled class="'+(state.viewMode==='grid'?'active':'')+'">▦ Grade</button></div></div>'
   +'<div class="status-filter" aria-hidden="true"><button type="button" disabled aria-pressed="'+String(state.statusFilter==='todos')+'">Todos</button><button type="button" disabled aria-pressed="'+String(state.statusFilter==='disponivel')+'">Disponíveis</button><button type="button" disabled aria-pressed="'+String(state.statusFilter==='reservado')+'">Reservados</button><button type="button" disabled aria-pressed="'+String(state.statusFilter==='arquivado')+'">Arquivados</button></div>'
   +'<details class="rental-filter-panel"><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary></details>'

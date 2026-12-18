@@ -1764,3 +1764,18 @@ html[data-theme="dark"] .skel-home-card,html[data-theme="dark"] .skel-owner-card
  .rental-filter-panel summary{min-height:56px}
 }
 @media (prefers-reduced-motion:reduce){.goto-sheet{animation:none}}
+
+/* Header Imóveis no celular de volta ao arranjo anterior (Andre 18/12):
+ * título, busca numa linha e Lista/Grade na linha de baixo — sem os
+ * blocos de 56px empilhados da leva Fitts. Só celular; notebook intacto.
+ * "Ir para…" fica discreto ao lado do Lista/Grade, clique de 48px. */
+@media (max-width:760px){
+ .toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;flex-wrap:initial}
+ .search-box{grid-column:1/-1;flex:none;width:100%}
+ .search-box input{min-height:48px;font-size:16px;padding-right:96px}
+ .search-go{width:40px;height:40px;right:4px}
+ .search-box .search-clear{width:40px;height:40px;right:48px}
+ .toolbar .view-switch{grid-column:1;grid-row:2;width:100%;min-width:0;flex:none}
+ .toolbar .view-switch button{flex:1;min-width:0;min-height:48px;padding:8px 11px;white-space:nowrap}
+ .toolbar .go-to-btn{grid-column:2;grid-row:2;flex:none;min-height:48px;min-width:0;padding:0 14px;font-size:14px;border-radius:6px}
+}
