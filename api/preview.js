@@ -363,32 +363,15 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const roomsPresent = ROOMS
     .map(([slug, label]) => ({ slug, label, count: ordered.filter(item => item.ambiente === slug).length }))
     .filter(room => room.count > 0);
-  const roomChipsHtml = roomsPresent.length
-    ? '<div class="room-chips"><button type="button" class="room-chip" data-room="__all">Todas · ' + ordered.length + '</button>' +
-      roomsPresent.map(room => '<button type="button" class="room-chip" data-room="' + room.slug + '">' + room.label + ' · ' + room.count + '</button>').join('') + '</div>'
-    : '';
-  const groupedGalleryHtml = roomsPresent.length
-    ? ROOMS.map(([slug, label]) => {
-        const group = rest.map((item, i) => ({ item, index: i + 1 })).filter(x => x.item.ambiente === slug);
-        if (!group.length) return '';
-        return '<h3 class="gallery-room-title">' + label + ' <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3>' +
-          '<div class="mosaic strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>';
-      }).join('') + (() => {
-        const group = rest.map((item, i) => ({ item, index: i + 1 })).filter(x => !x.item.ambiente);
-        return group.length
-          ? '<h3 class="gallery-room-title">Outras fotos <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3><div class="mosaic strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>'
-          : '';
-      })()
-    : '';
   const galleryHtml = rest.length
-    ? '<section class="section" data-track-section="fotos"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' + roomChipsHtml +
-      (groupedGalleryHtml || ('<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
-      '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>')) + '</section>'
+    ? '<section class="section" data-track-section="fotos"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' +
+      '<div class="gallery-slider" id="gallery-slider"><div class="gallery-track" id="gallery-track" aria-label="Fotos do imóvel, deslize para ver">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></div>' +
+      '<p class="gallery-hint">Deslize para ver as fotos · toque para ampliar</p></section>'
     : '';
   /* Tela de avaliação (?avaliar=1): só hero + slider de fotos +
    * formulário. Slider com todas as fotos, deslize horizontal. */
   const sliderHtml = ordered.length
-    ? '<section class="photo-slider" aria-label="Fotos do imóvel"><div class="photo-slider-track">' +
+    ? '<section class="photo-slider" aria-label="Fotos do imóvel"><div class="photo-slider-track gallery-track" id="gallery-track">' +
       ordered.map((item, i) => figureHtml(item, i)).join('') +
       '</div><p class="photo-slider-hint">Deslize para ver as fotos · toque para ampliar</p></section>'
     : '';
@@ -591,11 +574,7 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
 .fact{font-size:12px;font-weight:600;padding:9px 13px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}
 .gallery-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
-.amenity-toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);z-index:90;background:rgba(10,20,34,.92);color:#f4ecd8;border:1px solid #ffffff2e;border-radius:30px;padding:11px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.28s;max-width:88vw;text-align:center}.amenity-toast.show{opacity:1;transform:translate(-50%,0)}.room-tag{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.66);color:#e8d6aa;border:1px solid #ffffff2e;border-radius:30px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;backdrop-filter:blur(4px)}.room-tag-hero{left:14px;bottom:14px}.gallery-room-title{margin:18px 2px 10px;font-size:16px;color:var(--navy)}.gallery-room-title small{opacity:.65;font-weight:600;font-size:12px}.room-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-.room-chips::-webkit-scrollbar{display:none}
-.room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
-.room-chip:hover{border-color:var(--gold)}
-.tags .tag-btn{padding:9px 14px;border:1px solid #e6ddcb;background:#fffefa;color:#17345b;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
+.amenity-toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);z-index:90;background:rgba(10,20,34,.92);color:#f4ecd8;border:1px solid #ffffff2e;border-radius:30px;padding:11px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.28s;max-width:88vw;text-align:center}.amenity-toast.show{opacity:1;transform:translate(-50%,0)}.room-tag{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.66);color:#e8d6aa;border:1px solid #ffffff2e;border-radius:30px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;backdrop-filter:blur(4px)}.room-tag-hero{left:14px;bottom:14px}.gallery-room-title{margin:18px 2px 10px;font-size:16px;color:var(--navy)}.gallery-room-title small{opacity:.65;font-weight:600;font-size:12px}.tags .tag-btn{padding:9px 14px;border:1px solid #e6ddcb;background:#fffefa;color:#17345b;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
 .reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:flex-start;padding:8px max(16px,calc((100vw - 1120px)/2)) calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(247,245,239,.92) 45%,rgba(247,245,239,0));pointer-events:none}
 .reserve-btn{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;min-height:48px;background:#fffefa;color:#0f7a3d;border:1.5px solid #1faa55;text-decoration:none;font-size:15px;font-weight:700;border-radius:30px;padding:11px 24px;box-shadow:0 4px 16px rgba(20,60,40,.18);font-family:inherit}
 .reserve-btn svg{width:20px;height:20px;flex:0 0 auto;color:#1faa55}
@@ -630,6 +609,15 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .mosaic img{display:block;width:100%;height:100%;aspect-ratio:4/3;object-fit:cover}
 .mosaic figure:first-child img{aspect-ratio:auto}
 .strip{display:none}
+.gallery-slider{overflow:hidden;border-radius:14px}
+.gallery-track{display:flex;gap:12px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;padding:2px 2px 8px;scrollbar-width:none;cursor:grab}
+.gallery-track::-webkit-scrollbar{display:none}
+.gallery-track:active{cursor:grabbing}
+.gallery-track figure{margin:0;flex:0 0 min(78%,520px);overflow:hidden;border-radius:14px;background:#e9e5dc;position:relative;cursor:pointer;box-shadow:var(--shadow-layered-sm)}
+.gallery-track img{display:block;width:100%;height:100%;aspect-ratio:4/3;object-fit:cover}
+.gallery-track .video-thumb-placeholder{display:grid;place-items:center;aspect-ratio:4/3;color:#5b6b7d}
+.gallery-hint{margin:2px 2px 0;font-size:12px;opacity:.7}
+@media(min-width:900px){.gallery-track figure{flex-basis:44%}}
 .gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .gallery-btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:8px;min-height:52px;border:1.5px solid #c9b98a;background:#fffefa;color:#17345b;border-radius:30px;padding:9px 20px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:0 4px 16px rgba(23,52,91,.28)}
 .gallery-btn svg{width:18px;height:18px}
@@ -718,10 +706,9 @@ html{scroll-behavior:smooth}
 .description p{color:#d5d0c4}
 .tags span{border-color:#3a3325;background:#1c2430;color:#cbbd93}
 .footer{color:#8b939c}
-.mosaic figure,.strip figure{background:#1a2433}
+.mosaic figure,.strip figure,.gallery-track figure{background:#1a2433}
 .gallery-btn{background:#182230;border-color:#c2a869;color:#e8d6aa}
 .photo-count{background:#182230;border-color:#c2a869;color:#ece5d3}
-.room-chip{background:#182230;color:#ece5d3}
 .reactions{background:#182230;border-color:#263242}
 .reaction-btn{color:#ece5d3}
 .reserve-bar{background:linear-gradient(0deg,rgba(16,24,32,.92) 45%,rgba(16,24,32,0))}
@@ -747,7 +734,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #2f6fb2;outline-offset:2p
 body{overflow-x:hidden}
 .hero{box-shadow:var(--shadow-layered)}
 .description,.creci-card,.review-card{box-shadow:var(--shadow-layered-sm)}
-.reactions,.photo-count,.gallery-btn,.room-chip,.tags span,.tags .tag-btn,.mosaic figure,.strip figure{box-shadow:var(--shadow-layered-sm)}
+.reactions,.photo-count,.gallery-btn,.tags span,.tags .tag-btn,.mosaic figure,.strip figure{box-shadow:var(--shadow-layered-sm)}
 .reserve-btn{box-shadow:var(--shadow-layered-btn)}
 .broker-contact-card img,.broker-contact-placeholder{box-shadow:var(--shadow-layered-sm)}
 @keyframes assemble-in{from{opacity:0;transform:translateY(8px);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
@@ -819,7 +806,7 @@ function dismissHint(){if(hint)hint.hidden=true;if(!hintSeen){hintSeen=true;try{
 function scrubGo(clientX){if(!scrub||view.length<2)return;var track=scrub.querySelector('.lb-scrub-track');var r=(track||scrub).getBoundingClientRect();var ratio=(clientX-r.left)/Math.max(1,r.width);ratio=Math.max(0,Math.min(1,ratio));show(Math.round(ratio*(view.length-1)));}
 if(scrub){var scrubDrag=false;scrub.addEventListener('pointerdown',function(e){scrubDrag=true;try{scrub.setPointerCapture(e.pointerId);}catch(err){}dismissHint();scrubGo(e.clientX);e.preventDefault();e.stopPropagation();});scrub.addEventListener('pointermove',function(e){if(scrubDrag)scrubGo(e.clientX);});scrub.addEventListener('pointerup',function(){scrubDrag=false;});scrub.addEventListener('pointercancel',function(){scrubDrag=false;});}
 document.getElementById('hero').addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-reactions]'))return;view=LB;show(0);});
-var pc=document.getElementById('photo-count');if(pc)pc.addEventListener('click',function(e){e.stopPropagation();view=LB;show(0);});
+var pc=document.getElementById('photo-count');var galleryCurrent=0;if(pc)pc.addEventListener('click',function(e){e.stopPropagation();view=LB;show(galleryCurrent);});
 document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){view=LB;show(Number(f.dataset.lb));});});
 document.getElementById('lightbox-close').addEventListener('click',function(e){e.stopPropagation();hide();});
 var lbCloseBottom=document.getElementById('lightbox-close-bottom');if(lbCloseBottom)lbCloseBottom.addEventListener('click',function(e){e.stopPropagation();hide();});
@@ -844,8 +831,59 @@ gridBody.innerHTML=html;gridBody.scrollTop=0;
 gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListener('click',function(){gridClose(false);if(gridFilter){view=LB.filter(function(item){return item.ambiente===gridFilter;});show(Number(f.dataset.gridPos));}else{view=LB;show(Number(f.dataset.gridLb));}});});
 gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 var go=document.getElementById('gallery-open');if(go)go.addEventListener('click',function(){gridOpen('');});
-document.querySelectorAll('[data-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.room;gridOpen(room==='__all'?'':room);});});
 document.querySelectorAll('[data-amenity-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.amenityRoom;var filtered=LB.filter(function(item){return item.ambiente===room;});if(filtered.length){view=filtered;show(0);return;}var t=document.getElementById('amenity-toast');if(!t){t=document.createElement('div');t.id='amenity-toast';t.className='amenity-toast';document.body.appendChild(t);}t.textContent='Ainda não tem foto de '+(ROOM_LABELS[room]||room).toLowerCase()+' neste anúncio.';t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show');},2400);});});
+
+/* Galeria/slider que corre devagarinho e respeita o usuário:
+ * qualquer toque, deslize, rolagem da página ou tecla pausa na hora
+ * e ele fica onde a pessoa deixou; depois de ~5s sem mexer, volta a
+ * correr a partir dali (nunca pula de volta), acelerando aos poucos.
+ * Pausa fora da tela, aba oculta, lightbox/galeria abertos e com
+ * prefers-reduced-motion. Nas pontas, inverte o sentido sem salto. */
+(function(){
+var track=document.getElementById('gallery-track');if(!track)return;
+var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var dir=1,visible=false,idleUntil=0,resumeAt=0,last=performance.now(),programmatic=false,dragMoved=false;
+function pause(ms){idleUntil=Date.now()+(ms||5000);resumeAt=0;}
+['pointerdown','touchstart','wheel','keydown'].forEach(function(ev){window.addEventListener(ev,function(){pause(5000);},{passive:true});});
+window.addEventListener('scroll',function(){pause(5000);},{passive:true});
+var dragX=null,dragLeft=0;
+track.addEventListener('pointerdown',function(e){if(e.pointerType!=='mouse')return;dragX=e.clientX;dragLeft=track.scrollLeft;dragMoved=false;});
+track.addEventListener('pointermove',function(e){if(dragX==null||e.pointerType!=='mouse')return;var dx=e.clientX-dragX;if(Math.abs(dx)>6)dragMoved=true;if(dragMoved){programmatic=true;track.scrollLeft=dragLeft-dx;}});
+['pointerup','pointercancel'].forEach(function(ev){track.addEventListener(ev,function(){dragX=null;setTimeout(function(){dragMoved=false;},60);});});
+track.addEventListener('click',function(e){if(dragMoved){e.preventDefault();e.stopPropagation();}},true);
+function updateCounter(){
+  var figs=track.querySelectorAll('figure[data-lb]');if(!figs.length)return;
+  var center=track.scrollLeft+track.clientWidth/2,best=null,bestDist=1e18;
+  figs.forEach(function(f){var c=f.offsetLeft+f.offsetWidth/2;var d=Math.abs(c-center);if(d<bestDist){bestDist=d;best=f;}});
+  if(!best)return;galleryCurrent=Number(best.dataset.lb)||0;
+  if(pc){var label=pc.querySelector('.pc-row span:nth-child(2)');if(label)label.textContent=(galleryCurrent+1)+' / '+LB.length+' fotos';
+    var bar=pc.querySelector('.pc-bar i');if(bar)bar.style.width=((galleryCurrent+1)/LB.length*100)+'%';}
+}
+track.addEventListener('scroll',function(){if(!programmatic)pause(5000);programmatic=false;updateCounter();},{passive:true});
+if('IntersectionObserver' in window){new IntersectionObserver(function(entries){visible=entries.some(function(en){return en.isIntersecting&&en.intersectionRatio>=0.3;});if(visible&&!resumeAt)resumeAt=Date.now();},{threshold:[0,0.3,0.6]}).observe(track);}
+else visible=true;
+document.addEventListener('visibilitychange',function(){if(document.hidden)pause(600);});
+updateCounter();
+if(reduced)return;
+function frame(now){
+  var dt=Math.min(50,now-last);last=now;
+  var blocked=!visible||document.hidden||box.classList.contains('open')||(grid&&grid.classList.contains('open'));
+  if(!blocked&&Date.now()>=idleUntil){
+    if(!resumeAt)resumeAt=Date.now();
+    var ramp=Math.min(1,(Date.now()-resumeAt)/2500);
+    var speed=(window.innerWidth>=900?36:28)*(0.25+0.75*ramp);
+    var max=track.scrollWidth-track.clientWidth;
+    if(max>4){
+      var next=track.scrollLeft+dir*speed*dt/1000;
+      if(next>=max){next=max;dir=-1;pause(2200);}
+      else if(next<=0){next=0;dir=1;pause(2200);}
+      programmatic=true;track.scrollLeft=next;
+    }
+  }else if(blocked){resumeAt=0;}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
 var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('click',function(){gridClose(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
 })();
