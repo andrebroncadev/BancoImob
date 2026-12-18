@@ -17,6 +17,15 @@ function applyTheme(theme){const root=document.documentElement;root.dataset.them
  * dissolve. Interrompível: tocar de novo corta a animação atual.
  * prefers-reduced-motion: troca simples, sem efeito. */
 let themeRevealAnim=null,themeRevealTransition=null;
+/* Atalhos da central de ferramentas: T = tema, M = menu (Perfil).
+ * Nunca enquanto digita em campo de texto/busca. */
+document.addEventListener('keydown',e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
+ const t=e.target;
+ if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable))return;
+ if(e.key==='t'||e.key==='T')toggleTheme(document.querySelector('#profile-theme')||document.querySelector('#profileBtn'));
+ else if(e.key==='m'||e.key==='M')document.querySelector('#profileBtn')?.click();
+});
 function toggleTheme(originEl){
  const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
  const commit=()=>{applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}};
