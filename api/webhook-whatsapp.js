@@ -498,8 +498,10 @@ const handleWhatsappControl = (() => {
  * válida e cada corretor só controla telefone de lead dele no BancoLead
  * (bancolead_leads.created_by = id dele). O admin (andrebronca60@gmail.com)
  * controla tudo, inclusive list e owners.
- * GET ?action=list|get|states|messages|owners|workspace
- * POST { action: 'set', telefone, bot_pausado } */
+ * GET ?action=list|get|states|messages|owners|workspace|global
+ * POST { action: 'set', telefone, bot_pausado }
+ * POST { action: 'set-global'|'set-all', active } (só admin; set-all mexe
+ * em todos os leads elegíveis de uma vez) */
 const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
   'https://bancoimob-git-main-bronca.vercel.app',
@@ -562,6 +564,14 @@ function canonicalPhone(value) {
   let digits = String(value ?? '').replace(/\D/g, '');
   if (digits.length === 10 || digits.length === 11) digits = '55' + digits;
   return digits.length >= 12 && digits.length <= 15 ? digits : '';
+}
+
+/* Telefone brasileiro válido para ativar o bot: 55 + DDD + celular de
+ * 9 dígitos começando com 9, ou fixo de 8 dígitos começando de 2 a 5.
+ * Número faltando dígito (ex.: DDD + 8 dígitos começando com 9) não ativa. */
+function validBrPhone(value) {
+  const phone = canonicalPhone(value);
+  return /^55[1-9][0-9](9[0-9]{8}|[2-5][0-9]{7})$/.test(phone) ? phone : '';
 }
 
 /* Telefones (canônicos) dos leads do BancoLead que são deste corretor. */
@@ -701,7 +711,11 @@ async function handler(req, res) {
     }
 
     if (req.method === 'GET' && action === 'global') {
-      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ver a trava global do bot.' });
+      // Leitura liberada para a equipe (a chavinha de cada lead apaga quando
+      // o geral está desligado); ligar/desligar segue só do administrador.
+      if (!isAdmin && !TEAM_EMAILS.has(String(user.email || '').toLowerCase())) {
+        return respond(res, 403, { error: 'Somente a equipe pode ver a trava global do bot.' });
+      }
       stage = 'loading global bot state';
       const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1');
       const row = Array.isArray(rows) ? rows[0] : null;
@@ -722,6 +736,119 @@ async function handler(req, res) {
       return respond(res, 200, { active: row.bot_pausado === false, updated_at: row.updated_at || null });
     }
 
+    if (req.method === 'POST' && action === 'set-all') {
+      // Chavinha geral (I/O): liga/desliga o bot de TODOS os leads de uma
+      // vez, em massa no servidor. ON ativa todos os elegíveis (não
+      // finalizados e com telefone válido) e só então liga a trava global;
+      // OFF desliga a trava global primeiro (parada imediata) e pausa todos.
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ligar/desligar o bot de todas as conversas.' });
+      if (typeof req.body?.active !== 'boolean') return respond(res, 400, { error: 'Informe active como true ou false.' });
+      const active = req.body.active;
+      const now = new Date().toISOString();
+      stage = active ? 'activating bot for all leads' : 'deactivating bot for all leads';
+      let alterados = 0;
+      let falhas = 0;
+      const excluidos = [];
+      let excluidosFinalizados = 0;
+      let excluidosTelefone = 0;
+
+      const upsertRows = async (rows) => {
+        let ok = 0;
+        for (let i = 0; i < rows.length; i += 100) {
+          const chunk = rows.slice(i, i + 100);
+          try {
+            await dbRequest(cfg, 'whatsapp_leads', 'POST', chunk, 'resolution=merge-duplicates,return=minimal');
+            ok += chunk.length;
+          } catch { falhas += chunk.length; }
+        }
+        return ok;
+      };
+      const writeGlobal = async () => {
+        await dbRequest(cfg, 'whatsapp_leads', 'POST',
+          { telefone: '__bot_global__', nome: '__global__', bot_pausado: !active, updated_at: now },
+          'resolution=merge-duplicates,return=minimal');
+      };
+
+      if (!active) {
+        // Parada imediata: a trava global desce antes de pausar um por um.
+        try { await writeGlobal(); } catch { falhas += 1; }
+      }
+
+      let leads = [];
+      let profiles = [];
+      try {
+        leads = await dbRequest(cfg, 'bancolead_leads?select=id,name,phone&order=created_at.desc&limit=1000');
+        profiles = await dbRequest(cfg, 'lead_search_profiles?select=lead_id,status,regras&modalidade=eq.temporada&order=updated_at.desc&limit=1000');
+      } catch (error) {
+        // OFF já parou na trava global; ON sem ler os leads não liga nada.
+        return respond(res, 500, {
+          error: active
+            ? 'Não consegui ler os leads para ligar o bot de todos. Nada foi ligado.'
+            : 'Bot geral desligado, mas não consegui pausar cada lead. Ninguém recebe resposta enquanto o geral estiver desligado.',
+          active: false, requested: active, alterados: 0, falhas: falhas + 1,
+          excluidos: [], excluidos_total: 0, excluidos_finalizados: 0, excluidos_telefone: 0,
+        });
+      }
+      // Mesmo critério da tela do BancoLead: perfil mais recente do lead.
+      const profileByLead = new Map();
+      for (const profile of (Array.isArray(profiles) ? profiles : [])) {
+        if (profile?.lead_id && !profileByLead.has(profile.lead_id)) profileByLead.set(profile.lead_id, profile);
+      }
+      const eligiblePhones = new Set();
+      const finishedPhones = new Set();
+      const allValidPhones = new Set();
+      for (const lead of (Array.isArray(leads) ? leads : [])) {
+        const profile = profileByLead.get(lead?.id);
+        const regras = profile?.regras && typeof profile.regras === 'object' ? profile.regras : {};
+        const phone = validBrPhone(lead?.phone || regras.whatsapp_phone || '');
+        if (phone) allValidPhones.add(phone);
+        if (profile?.status === 'finalizado') {
+          excluidosFinalizados += 1;
+          excluidos.push({ nome: String(lead?.name || 'Lead sem nome'), motivo: 'pedido finalizado' });
+          if (phone) finishedPhones.add(phone);
+        } else if (!phone) {
+          excluidosTelefone += 1;
+          excluidos.push({ nome: String(lead?.name || 'Lead sem nome'), motivo: 'telefone incompleto' });
+        } else {
+          eligiblePhones.add(phone);
+        }
+      }
+      // Telefone compartilhado: se um lead elegível usa o número, ele liga;
+      // o finalizado com o mesmo número não bloqueia a conversa.
+      for (const phone of eligiblePhones) finishedPhones.delete(phone);
+
+      if (active) {
+        alterados = await upsertRows([...eligiblePhones].map(telefone => ({ telefone, bot_pausado: false, updated_at: now })));
+        // Finalizado com telefone válido fica pausado mesmo com o geral ligado.
+        await upsertRows([...finishedPhones].map(telefone => ({ telefone, bot_pausado: true, updated_at: now })));
+        try { await writeGlobal(); } catch { falhas += 1; }
+      } else {
+        alterados = await upsertRows([...allValidPhones].map(telefone => ({ telefone, bot_pausado: true, updated_at: now })));
+        // Qualquer outra conversa ativa fora do cadastro também pausa:
+        // desligar todas é desligar todas.
+        try {
+          const rest = await dbRequest(cfg, 'whatsapp_leads?bot_pausado=eq.false&telefone=neq.__bot_global__',
+            'PATCH', { bot_pausado: true, updated_at: now }, 'return=representation');
+          alterados += Array.isArray(rest) ? rest.length : 0;
+        } catch { falhas += 1; }
+      }
+
+      // Relê a trava gravada: a resposta é o estado real do banco.
+      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1').catch(() => null);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      return respond(res, 200, {
+        active: !!row && row.bot_pausado === false,
+        requested: active,
+        alterados,
+        falhas,
+        excluidos: excluidos.slice(0, 50),
+        excluidos_total: excluidos.length,
+        excluidos_finalizados: excluidosFinalizados,
+        excluidos_telefone: excluidosTelefone,
+        updated_at: row?.updated_at || null,
+      });
+    }
+
     if (req.method === 'POST' && action === 'set') {
       stage = 'updating WhatsApp lead';
       const telefone = cleanPhone(req.body?.telefone);
@@ -729,6 +856,10 @@ async function handler(req, res) {
       if (typeof req.body?.bot_pausado !== 'boolean') return respond(res, 400, { error: 'Informe bot_pausado como true ou false.' });
       if (!(await canUsePhone(telefone))) {
         return respond(res, 403, { error: 'Cadastre esse cliente na sua conta do BancoLead antes de ativar o bot.' });
+      }
+      // Ativar exige telefone brasileiro completo; pausar sempre pode.
+      if (req.body.bot_pausado === false && !validBrPhone(telefone)) {
+        return respond(res, 400, { error: 'Telefone incompleto ou inválido: corrija o número do lead antes de ativar o bot.' });
       }
       const updated = await dbRequest(
         cfg,
@@ -738,7 +869,7 @@ async function handler(req, res) {
         'resolution=merge-duplicates,return=representation'
       );
       const row = Array.isArray(updated) ? updated[0] : updated;
-      return respond(res, 200, { lead: row });
+      return respond(res, 200, { lead: row, active: !!row && row.bot_pausado === false });
     }
 
     return respond(res, 400, { error: 'Ação inválida.' });
