@@ -351,7 +351,15 @@ async function loadAnalytics(force = false) {
   analyticsState.loading = true; analyticsState.error = '';
   try {
     const session = await db.auth.getSession();
-    const response = await fetch('/api/owner-profile?action=analytics', { headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') } });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 20000) : null;
+    let response;
+    try {
+      response = await fetch('/api/owner-profile?action=analytics', { headers: { Authorization: 'Bearer ' + (session.data.session?.access_token || '') }, ...(controller ? { signal: controller.signal } : {}) });
+    } catch (fetchError) {
+      if (fetchError && fetchError.name === 'AbortError') throw new Error('Os acessos demoraram demais para carregar. Confira a conexão e toque em Tentar de novo.');
+      throw fetchError;
+    } finally { if (timer) clearTimeout(timer); }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Não foi possível carregar os acessos.');
     analyticsState.data = result; analyticsState.loaded = true;

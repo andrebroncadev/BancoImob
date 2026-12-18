@@ -350,7 +350,7 @@ function visitorDetails(events, limit = 100) {
       return {
         visitor_id: v.visitor_id, visitor_ids: [...v._visitorIds], aparelhos: v._visitorIds.size,
         nome_normalizado: v.nome_normalizado,
-        codigo: index + 1, nome: v.nome, identificado: v.identificado,
+        codigo: v.codigo, nome: v.nome, identificado: v.identificado,
         recorrente: v._sessions.size > 1, visitas: v._sessions.size,
         acessos: v._pageviews || v._sessions.size,
         rolagem: v.rolagem, galeria: v.galeria, slider: v.slider, reacao: v.reacao, tempoTotalSeg,
