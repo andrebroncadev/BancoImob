@@ -1145,3 +1145,32 @@ html[data-theme="dark"] .home-swipe-bg-cal{color:var(--theme-gold)}
 }
 .home-swipe-wrap:has(.menu.open){z-index:25}
 .analytics-fab-wrap.open{z-index:25}
+
+/* ===== Correções pós-teste no Redmi (menu, swipe, ilha) =====
+ * Menu ••• em portal no <body>: acima da lista e do scrim, inteiro na
+ * tela (rola por dentro se não couber). O scrim sobe para ficar acima
+ * dos cartões/navegação e atrás do menu; perfil e FAB de Acessos
+ * acompanham para não ficarem atrás do scrim. */
+.menu-scrim{z-index:58}
+.profile-menu{z-index:66}
+.analytics-fab-wrap.open{z-index:66}
+.menu.menu-portal{position:fixed;right:auto;bottom:auto;z-index:66;width:min(280px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain;border-radius:12px;box-shadow:0 18px 44px rgba(8,19,34,.28)}
+.menu.menu-portal.menu-down{transform-origin:top right}
+.menu.menu-portal.menu-up{transform-origin:bottom right}
+/* Slide options: opção revelada é botão tocável quando assentada;
+ * vertical rola a página (pan-y), sem will-change permanente em todos
+ * os cartões (jank/memória no celular) e sem encolher ao tocar. */
+.home-swipe-bg{border:0;font:inherit;cursor:pointer;text-align:left}
+.home-swipe-bg-cal{text-align:right}
+.home-swipe-wrap.is-open-copy .home-swipe-bg-copy,.home-swipe-wrap.is-open-cal .home-swipe-bg-cal{pointer-events:auto}
+.home-swipe-wrap .home-card{touch-action:pan-y;will-change:auto}
+.home-swipe-wrap .home-card.is-swiping{will-change:transform}
+.home-card:active{transform:none}
+.cover-gallery{touch-action:pan-x pan-y;overscroll-behavior-x:contain}
+.review-card{touch-action:pan-y}
+/* Ilha de navegação: indicador que desliza até o item ativo. */
+.bottom-nav .nav{position:relative;z-index:1}
+.nav-indicator{position:absolute;left:0;top:7px;height:50px;width:0;border-radius:999px;background:color-mix(in srgb,var(--theme-navy) 10%,var(--theme-surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-gold) 38%,transparent);opacity:0;pointer-events:none;z-index:0}
+.nav-indicator.is-on{opacity:1}
+html[data-theme="dark"] .nav-indicator{background:#3a3423;box-shadow:inset 0 0 0 1px #6b5a2e}
+@media (prefers-reduced-motion:reduce){.nav-indicator{transition:none!important}}

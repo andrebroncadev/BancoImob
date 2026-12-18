@@ -374,20 +374,19 @@ async function handler(req, res) {
 
     if (!text) return res.status(200).json({ ok: true, ignored: 'no-text' });
 
-    /* Trava humana: se o Andre assumiu, o bot não responde. */
+    /* Estado efetivo é SÓ o individual (whatsapp_leads.bot_pausado):
+     * lead ligado responde mesmo com a chavinha geral desligada, e lead
+     * pausado (inclusive quando o Andre assumiu pelo celular) não
+     * responde. A linha __bot_global__ NÃO é mais gate aqui — a
+     * chavinha geral do BancoLead é só ação em massa (set-all liga/
+     * desliga os individuais de uma vez). */
     stage = 'checking lead';
     const leads = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=eq.' + telefone);
     const lead = Array.isArray(leads) && leads[0] ? leads[0] : null;
     if (!lead) return res.status(200).json({ ok: true, ignored: 'not-activated-lead' });
-    if (lead.bot_pausado) return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
-    /* Trava global (botão "Desativar bot" do BancoLead): linha especial
-     * __bot_global__ em whatsapp_leads. Sem linha = desativado, até o
-     * Andre ativar pelo botão. Mensagem é gravada, mas ninguém responde. */
-    const globalRows = await dbRequest(cfg, 'whatsapp_leads?select=bot_pausado&telefone=eq.__bot_global__&limit=1').catch(() => null);
-    const globalRow = Array.isArray(globalRows) ? globalRows[0] : null;
-    if (!globalRow || globalRow.bot_pausado !== false) {
+    if (lead.bot_pausado) {
       await saveMessage(cfg, telefone, 'user', text).catch(() => {});
-      return res.status(200).json({ ok: true, ignored: 'bot-global-desativado' });
+      return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
     }
     await saveMessage(cfg, telefone, 'user', text);
 
@@ -499,9 +498,10 @@ const handleWhatsappControl = (() => {
  * (bancolead_leads.created_by = id dele). O admin (andrebronca60@gmail.com)
  * controla tudo, inclusive list e owners.
  * GET ?action=list|get|states|messages|owners|workspace|global
- * POST { action: 'set', telefone, bot_pausado }
- * POST { action: 'set-global'|'set-all', active } (só admin; set-all mexe
- * em todos os leads elegíveis de uma vez) */
+ * POST { action: 'set', telefone, bot_pausado } (individual, sempre vale)
+ * POST { action: 'set-global'|'set-all', active } (só admin; ação em
+ * massa nos individuais elegíveis — não existe trava global como gate;
+ * action=global devolve o estado geral DERIVADO dos individuais) */
 const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
   'https://bancoimob-git-main-bronca.vercel.app',
@@ -582,6 +582,72 @@ async function ownLeadPhones(cfg, userId) {
   } catch {
     return new Set();
   }
+}
+
+/* Elegibilidade da chavinha geral, mesmo critério da tela do BancoLead:
+ * perfil mais recente do lead; finalizado não ressuscita e telefone
+ * incompleto/inválido não ativa. */
+async function botEligibility(cfg) {
+  const leads = await dbRequest(cfg, 'bancolead_leads?select=id,name,phone&order=created_at.desc&limit=1000');
+  const profiles = await dbRequest(cfg, 'lead_search_profiles?select=lead_id,status,regras&modalidade=eq.temporada&order=updated_at.desc&limit=1000');
+  const profileByLead = new Map();
+  for (const profile of (Array.isArray(profiles) ? profiles : [])) {
+    if (profile?.lead_id && !profileByLead.has(profile.lead_id)) profileByLead.set(profile.lead_id, profile);
+  }
+  const eligiblePhones = new Set();
+  const finishedPhones = new Set();
+  const allValidPhones = new Set();
+  const excluidos = [];
+  let excluidosFinalizados = 0;
+  let excluidosTelefone = 0;
+  for (const lead of (Array.isArray(leads) ? leads : [])) {
+    const profile = profileByLead.get(lead?.id);
+    const regras = profile?.regras && typeof profile.regras === 'object' ? profile.regras : {};
+    const phone = validBrPhone(lead?.phone || regras.whatsapp_phone || '');
+    if (phone) allValidPhones.add(phone);
+    if (profile?.status === 'finalizado') {
+      excluidosFinalizados += 1;
+      excluidos.push({ nome: String(lead?.name || 'Lead sem nome'), motivo: 'pedido finalizado' });
+      if (phone) finishedPhones.add(phone);
+    } else if (!phone) {
+      excluidosTelefone += 1;
+      excluidos.push({ nome: String(lead?.name || 'Lead sem nome'), motivo: 'telefone incompleto' });
+    } else {
+      eligiblePhones.add(phone);
+    }
+  }
+  // Telefone compartilhado: se um lead elegível usa o número, ele liga;
+  // o finalizado com o mesmo número não bloqueia a conversa.
+  for (const phone of eligiblePhones) finishedPhones.delete(phone);
+  return { eligiblePhones, finishedPhones, allValidPhones, excluidos, excluidosFinalizados, excluidosTelefone };
+}
+
+/* Estado geral derivado dos individuais: ligado só quando TODOS os
+ * elegíveis estão ligados; parcial quando só alguns estão (ex.: um
+ * chat ligado individualmente com a geral desligada). A linha
+ * __bot_global__ não decide nada aqui. */
+async function derivedBotGlobal(cfg, eligibility) {
+  const elig = eligibility || await botEligibility(cfg);
+  const phones = [...elig.eligiblePhones];
+  let ligados = 0;
+  let updatedAt = null;
+  for (let i = 0; i < phones.length; i += 100) {
+    const chunk = phones.slice(i, i + 100);
+    const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=in.(' + chunk.join(',') + ')');
+    for (const row of (Array.isArray(rows) ? rows : [])) {
+      if (row?.bot_pausado === false) ligados += 1;
+      if (row?.updated_at && (!updatedAt || row.updated_at > updatedAt)) updatedAt = row.updated_at;
+    }
+  }
+  return {
+    active: phones.length > 0 && ligados === phones.length,
+    parcial: ligados > 0 && ligados < phones.length,
+    elegiveis: phones.length,
+    ligados,
+    exists: phones.length > 0,
+    derived: true,
+    updated_at: updatedAt,
+  };
 }
 
 async function handler(req, res) {
@@ -711,36 +777,22 @@ async function handler(req, res) {
     }
 
     if (req.method === 'GET' && action === 'global') {
-      // Leitura liberada para a equipe (a chavinha de cada lead apaga quando
-      // o geral está desligado); ligar/desligar segue só do administrador.
+      // Estado geral DERIVADO dos individuais (todos os elegíveis
+      // ligados?), para a chavinha "Bot (todas)" do BancoLead. Leitura
+      // liberada para a equipe; ligar/desligar segue só do admin.
       if (!isAdmin && !TEAM_EMAILS.has(String(user.email || '').toLowerCase())) {
-        return respond(res, 403, { error: 'Somente a equipe pode ver a trava global do bot.' });
+        return respond(res, 403, { error: 'Somente a equipe pode ver o estado geral do bot.' });
       }
-      stage = 'loading global bot state';
-      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1');
-      const row = Array.isArray(rows) ? rows[0] : null;
-      return respond(res, 200, { active: !!row && row.bot_pausado === false, exists: !!row, updated_at: row?.updated_at || null });
+      stage = 'loading derived global bot state';
+      return respond(res, 200, await derivedBotGlobal(cfg));
     }
 
-    if (req.method === 'POST' && action === 'set-global') {
-      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ligar/desligar o bot de todas as conversas.' });
-      if (typeof req.body?.active !== 'boolean') return respond(res, 400, { error: 'Informe active como true ou false.' });
-      stage = 'updating global bot state';
-      await dbRequest(cfg, 'whatsapp_leads', 'POST',
-        { telefone: '__bot_global__', nome: '__global__', bot_pausado: !req.body.active, updated_at: new Date().toISOString() },
-        'resolution=merge-duplicates,return=representation');
-      // Relê a linha gravada: a resposta é o estado real do banco.
-      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1');
-      const row = Array.isArray(rows) ? rows[0] : null;
-      if (!row) return respond(res, 500, { error: 'Não consegui confirmar a gravação da trava global do bot.' });
-      return respond(res, 200, { active: row.bot_pausado === false, updated_at: row.updated_at || null });
-    }
-
-    if (req.method === 'POST' && action === 'set-all') {
-      // Chavinha geral (I/O): liga/desliga o bot de TODOS os leads de uma
-      // vez, em massa no servidor. ON ativa todos os elegíveis (não
-      // finalizados e com telefone válido) e só então liga a trava global;
-      // OFF desliga a trava global primeiro (parada imediata) e pausa todos.
+    if (req.method === 'POST' && (action === 'set-all' || action === 'set-global')) {
+      // Chavinha geral (I/O): ação em MASSA nos individuais, não trava.
+      // ON liga todos os elegíveis (não finalizados, telefone válido);
+      // OFF pausa todos de uma vez. Depois disso, cada lead continua
+      // ligável/desligável individualmente (action=set), sem depender
+      // da geral. set-global é o nome antigo da mesma ação.
       if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode ligar/desligar o bot de todas as conversas.' });
       if (typeof req.body?.active !== 'boolean') return respond(res, 400, { error: 'Informe active como true ou false.' });
       const active = req.body.active;
@@ -748,9 +800,6 @@ async function handler(req, res) {
       stage = active ? 'activating bot for all leads' : 'deactivating bot for all leads';
       let alterados = 0;
       let falhas = 0;
-      const excluidos = [];
-      let excluidosFinalizados = 0;
-      let excluidosTelefone = 0;
 
       const upsertRows = async (rows) => {
         let ok = 0;
@@ -763,81 +812,64 @@ async function handler(req, res) {
         }
         return ok;
       };
-      const writeGlobal = async () => {
-        await dbRequest(cfg, 'whatsapp_leads', 'POST',
-          { telefone: '__bot_global__', nome: '__global__', bot_pausado: !active, updated_at: now },
-          'resolution=merge-duplicates,return=minimal');
+      // Espelho da linha __bot_global__ só para compatibilidade/rollback:
+      // o webhook não a lê como gate.
+      const writeGlobalMirror = async () => {
+        try {
+          await dbRequest(cfg, 'whatsapp_leads', 'POST',
+            { telefone: '__bot_global__', nome: '__global__', bot_pausado: !active, updated_at: now },
+            'resolution=merge-duplicates,return=minimal');
+        } catch { falhas += 1; }
       };
 
+      const patchedPhones = new Set();
       if (!active) {
-        // Parada imediata: a trava global desce antes de pausar um por um.
-        try { await writeGlobal(); } catch { falhas += 1; }
-      }
-
-      let leads = [];
-      let profiles = [];
-      try {
-        leads = await dbRequest(cfg, 'bancolead_leads?select=id,name,phone&order=created_at.desc&limit=1000');
-        profiles = await dbRequest(cfg, 'lead_search_profiles?select=lead_id,status,regras&modalidade=eq.temporada&order=updated_at.desc&limit=1000');
-      } catch (error) {
-        // OFF já parou na trava global; ON sem ler os leads não liga nada.
-        return respond(res, 500, {
-          error: active
-            ? 'Não consegui ler os leads para ligar o bot de todos. Nada foi ligado.'
-            : 'Bot geral desligado, mas não consegui pausar cada lead. Ninguém recebe resposta enquanto o geral estiver desligado.',
-          active: false, requested: active, alterados: 0, falhas: falhas + 1,
-          excluidos: [], excluidos_total: 0, excluidos_finalizados: 0, excluidos_telefone: 0,
-        });
-      }
-      // Mesmo critério da tela do BancoLead: perfil mais recente do lead.
-      const profileByLead = new Map();
-      for (const profile of (Array.isArray(profiles) ? profiles : [])) {
-        if (profile?.lead_id && !profileByLead.has(profile.lead_id)) profileByLead.set(profile.lead_id, profile);
-      }
-      const eligiblePhones = new Set();
-      const finishedPhones = new Set();
-      const allValidPhones = new Set();
-      for (const lead of (Array.isArray(leads) ? leads : [])) {
-        const profile = profileByLead.get(lead?.id);
-        const regras = profile?.regras && typeof profile.regras === 'object' ? profile.regras : {};
-        const phone = validBrPhone(lead?.phone || regras.whatsapp_phone || '');
-        if (phone) allValidPhones.add(phone);
-        if (profile?.status === 'finalizado') {
-          excluidosFinalizados += 1;
-          excluidos.push({ nome: String(lead?.name || 'Lead sem nome'), motivo: 'pedido finalizado' });
-          if (phone) finishedPhones.add(phone);
-        } else if (!phone) {
-          excluidosTelefone += 1;
-          excluidos.push({ nome: String(lead?.name || 'Lead sem nome'), motivo: 'telefone incompleto' });
-        } else {
-          eligiblePhones.add(phone);
-        }
-      }
-      // Telefone compartilhado: se um lead elegível usa o número, ele liga;
-      // o finalizado com o mesmo número não bloqueia a conversa.
-      for (const phone of eligiblePhones) finishedPhones.delete(phone);
-
-      if (active) {
-        alterados = await upsertRows([...eligiblePhones].map(telefone => ({ telefone, bot_pausado: false, updated_at: now })));
-        // Finalizado com telefone válido fica pausado mesmo com o geral ligado.
-        await upsertRows([...finishedPhones].map(telefone => ({ telefone, bot_pausado: true, updated_at: now })));
-        try { await writeGlobal(); } catch { falhas += 1; }
-      } else {
-        alterados = await upsertRows([...allValidPhones].map(telefone => ({ telefone, bot_pausado: true, updated_at: now })));
-        // Qualquer outra conversa ativa fora do cadastro também pausa:
-        // desligar todas é desligar todas.
+        // Parada em massa imediata: pausa quem estiver ligado, mesmo
+        // conversa fora do cadastro do BancoLead.
         try {
           const rest = await dbRequest(cfg, 'whatsapp_leads?bot_pausado=eq.false&telefone=neq.__bot_global__',
             'PATCH', { bot_pausado: true, updated_at: now }, 'return=representation');
-          alterados += Array.isArray(rest) ? rest.length : 0;
+          for (const row of (Array.isArray(rest) ? rest : [])) {
+            if (row?.telefone) patchedPhones.add(row.telefone);
+          }
+          alterados += patchedPhones.size;
         } catch { falhas += 1; }
+        await writeGlobalMirror();
       }
 
-      // Relê a trava gravada: a resposta é o estado real do banco.
-      const rows = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado,updated_at&telefone=eq.__bot_global__&limit=1').catch(() => null);
-      const row = Array.isArray(rows) ? rows[0] : null;
+      let eligibility;
+      try {
+        eligibility = await botEligibility(cfg);
+      } catch (error) {
+        return respond(res, 500, {
+          error: active
+            ? 'Não consegui ler os leads para ligar o bot de todos. Nada foi ligado.'
+            : 'Bot pausado para quem estava ligado, mas não consegui conferir cada lead do cadastro.',
+          active: false, parcial: false, requested: active, alterados, falhas: falhas + 1,
+          excluidos: [], excluidos_total: 0, excluidos_finalizados: 0, excluidos_telefone: 0,
+        });
+      }
+      const { eligiblePhones, finishedPhones, allValidPhones, excluidos, excluidosFinalizados, excluidosTelefone } = eligibility;
+
+      if (active) {
+        alterados = await upsertRows([...eligiblePhones].map(telefone => ({ telefone, bot_pausado: false, updated_at: now })));
+        // Finalizado com telefone válido fica pausado mesmo ligando todas.
+        await upsertRows([...finishedPhones].map(telefone => ({ telefone, bot_pausado: true, updated_at: now })));
+        await writeGlobalMirror();
+      } else {
+        // Telefones válidos do cadastro também ganham linha pausada
+        // (quem já foi pausado no PATCH acima não conta duas vezes).
+        const upserted = await upsertRows([...allValidPhones].map(telefone => ({ telefone, bot_pausado: true, updated_at: now })));
+        alterados += Math.max(0, upserted - [...allValidPhones].filter(phone => patchedPhones.has(phone)).length);
+      }
+
+      // Resposta é o estado derivado real, relido dos individuais.
+      const derived = await derivedBotGlobal(cfg, eligibility).catch(() => null);
       return respond(res, 200, {
-        active: !!row && row.bot_pausado === false,
+        active: derived ? derived.active : false,
+        parcial: derived ? derived.parcial : false,
+        elegiveis: derived ? derived.elegiveis : eligiblePhones.size,
+        ligados: derived ? derived.ligados : 0,
         requested: active,
         alterados,
         falhas,
@@ -845,7 +877,7 @@ async function handler(req, res) {
         excluidos_total: excluidos.length,
         excluidos_finalizados: excluidosFinalizados,
         excluidos_telefone: excluidosTelefone,
-        updated_at: row?.updated_at || null,
+        updated_at: derived ? derived.updated_at : null,
       });
     }
 
