@@ -118,71 +118,108 @@ function mergeFotos(listing, extraFotos) {
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
 
-/* Localização aproximada (Andre/Érica 18/12): círculo azul de 600m de
- * diâmetro, centro deslocado pra terra, sorteado UMA vez por imóvel e
- * gravado no servidor (mare_localizacao_aproximada); sem a tabela, o
- * mesmo centro sai de semente determinística do id — nunca muda por
- * visita/dispositivo. Sem distância em metros dos lugares próximos:
- * nada que permita triangular e achar a casa no Maps. */
+/* Localização aproximada (Andre/Érica 18/12, corrigida 19:42):
+ * círculo azul de 600m de diâmetro bem pra terra (mínimo de mar),
+ * centro determinístico por imóvel na região dele — gravado no
+ * servidor nesta correção e depois nunca muda. Lugares: SÓ os
+ * próximos da entrada/região do imóvel, sem distância em metros/km
+ * e sem endereço que permita triangular. */
 const LUGARES_JUQUEHY = [
-  ['Praia de Juquehy','Praia','Areia clara, um canto mais manso e outro de surf, com o rio encontrando o mar.','https://seja.tripmundao.com/juquehy/guia-completo/','https://2a4fobeglese6rqa.public.blob.vercel-storage.com/juquehy-rio-encontra-o-mar-1200x900.webp'],
-  ['Portal da praia','Acesso à areia','O arco de madeira com o letreiro da praia, clássico pra foto de chegada.','http://roamingabout.com/the-brazilian-coast-driving-north-from-bertioga-to-rio-de-janeiro/','https://roamingabout.com/wp-content/uploads/2025/08/PXL_20250731_1543563242-768x1025.jpg'],
-  ["Surf's Up Club",'Surf','Clube de pranchas com sede em Juquehy: aluguel e variedade enorme de modelos.','https://surfsupclub.com/local/surfs-up-house-juquehy','https://surfsupclub-prod.nyc3.cdn.digitaloceanspaces.com/public/franchises/1793817336_6aeb7af860285_house.webp'],
-  ['CIT Juquehy','Informações turísticas','Posto oficial de turismo com orientações de passeios, restaurantes e serviços.','https://saosebastiao.interatur.com.br/listagem/centro-de-informacoes-turisticas-cit-juquehy/','https://saosebastiao.interatur.com.br/wp-content/uploads/2022/10/unnamed-19.webp'],
-  ['Juquehy Shopping','Shopping','Restaurantes, cafés, moda praia, gelateria e farmácia num lugar só.','https://www.juquehyshopping.com.br/','https://dynamic-media.tacdn.com/media/photo-o/10/bf/03/0a/segundo-piso-juquehy.jpg'],
-  ['Shopping Monjolo','Shopping','Centro comercial tradicional: lojas, restaurantes, farmácia e serviços.','https://www.instagram.com/shoppingmonjolo_oficial','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857956_27873912908968448_5670438861701641620_n.jpg'],
-  ['Badauê','Restaurante','Tradicional de frente pro mar: pescados, frutos do mar e sushi.','http://www.restaurantebadaue.com.br/','https://dynamic-media.tacdn.com/media/photo-o/0e/8f/98/97/photo0jpg.jpg'],
-  ['Chapéu de Sol','Restaurante e pizzaria','Casa rústica sob a árvore chapéu-de-sol, peixes e pizza de forno a lenha.','https://www.restaurantechapeudesol.com.br/','https://dynamic-media.tacdn.com/media/photo-o/04/bf/9b/3e/chapeu-de-sol.jpg'],
-  ['Gulero','Restaurante','Casarão histórico com jardim, grelhados e frutos do mar pra jantar especial.','https://www.instagram.com/restaurantegulero','https://dynamic-media.tacdn.com/media/photo-o/11/c4/6e/9f/20180113-132440-largejpg.jpg'],
-  ['Freijó Pizza Bar e Arte','Pizzaria','Pizzas artesanais pra comer com a mão, ambiente de bar com arte.','https://www.instagram.com/freijopizza','https://dynamic-media.tacdn.com/media/photo-o/05/84/fb/a8/freijo-pizza-bar-e-arte.jpg'],
-  ['Feito à Mão','Padaria artesanal','Pães de fermentação natural, croissants e café nascidos em Juquehy.','https://padariafeitoamao.com.br/','https://padariafeitoamao.com.br/img/padaria-juquehy-patio-01-768.webp'],
-  ['Café Amarula','Café e confeitaria','Cafés, croissants e tortas pra manhã ou pausa da tarde.','https://www.instagram.com/amarula.br','https://dynamic-media.tacdn.com/media/photo-o/13/90/28/86/photo1jpg.jpg'],
-  ['Gelateria Originale','Gelateria','Gelato pra sobremesa depois da praia ou do jantar.','https://www.instagram.com/originalegelato','https://dynamic-media.tacdn.com/media/photo-o/11/85/a1/ff/juquehy-shopping-gelateria.jpg'],
-  ['Costa Azul Supermercado','Mercado','Supermercado completo: hortifruti, açougue, padaria e bebidas.','https://www.smcostaazul.com.br/','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857958_27873910702302002_8260156624261037422_n.jpg'],
-  ['Feira de Artesanato','Artesanato','Peças locais e lembranças da região, no fim da tarde.','https://turismosaosebastiao.com.br/compras-e-artesanatos','https://sfo3.digitaloceanspaces.com/pmss/geral/images/tourism/portal-pages/capa-artesanato-5-1774290390.jpg']
+  // [nome, categoria, descrição, link, foto, entrada aprox. (null = praia toda)]
+  ['Praia de Juquehy','Praia','Areia clara, um canto mais manso e outro de surf, com o rio encontrando o mar.','https://seja.tripmundao.com/juquehy/guia-completo/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',null],
+  ['Portal da praia','Acesso à areia','O arco de madeira com o letreiro da praia, clássico pra foto de chegada.','http://roamingabout.com/the-brazilian-coast-driving-north-from-bertioga-to-rio-de-janeiro/','https://roamingabout.com/wp-content/uploads/2025/08/PXL_20250731_1543563242-768x1025.jpg',1.5],
+  ["Surf's Up Club",'Surf','Clube de pranchas com sede em Juquehy: aluguel e variedade enorme de modelos.','https://surfsupclub.com/local/surfs-up-house-juquehy','https://surfsupclub-prod.nyc3.cdn.digitaloceanspaces.com/public/franchises/1793817336_6aeb7af860285_house.webp',10],
+  ['CIT Juquehy','Informações turísticas','Posto oficial de turismo com orientações de passeios, restaurantes e serviços.','https://saosebastiao.interatur.com.br/listagem/centro-de-informacoes-turisticas-cit-juquehy/','https://saosebastiao.interatur.com.br/wp-content/uploads/2022/10/unnamed-19.webp',2.5],
+  ['Juquehy Shopping','Shopping','Restaurantes, cafés, moda praia, gelateria e farmácia num lugar só.','https://www.juquehyshopping.com.br/','https://dynamic-media.tacdn.com/media/photo-o/10/bf/03/0a/segundo-piso-juquehy.jpg',2.5],
+  ['Shopping Monjolo','Shopping','Centro comercial tradicional: lojas, restaurantes, farmácia e serviços.','https://www.instagram.com/shoppingmonjolo_oficial','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857956_27873912908968448_5670438861701641620_n.jpg',1.5],
+  ['Badauê','Restaurante','Tradicional de frente pro mar: pescados, frutos do mar e sushi.','http://www.restaurantebadaue.com.br/','https://dynamic-media.tacdn.com/media/photo-o/0e/8f/98/97/photo0jpg.jpg',11],
+  ['Chapéu de Sol','Restaurante e pizzaria','Casa rústica sob a árvore chapéu-de-sol, peixes e pizza de forno a lenha.','https://www.restaurantechapeudesol.com.br/','https://dynamic-media.tacdn.com/media/photo-o/04/bf/9b/3e/chapeu-de-sol.jpg',11],
+  ['Gulero','Restaurante','Casarão histórico com jardim, grelhados e frutos do mar pra jantar especial.','https://www.instagram.com/restaurantegulero','https://dynamic-media.tacdn.com/media/photo-o/11/c4/6e/9f/20180113-132440-largejpg.jpg',2],
+  ['Freijó Pizza Bar e Arte','Pizzaria','Pizzas artesanais pra comer com a mão, ambiente de bar com arte.','https://www.instagram.com/freijopizza','https://dynamic-media.tacdn.com/media/photo-o/05/84/fb/a8/freijo-pizza-bar-e-arte.jpg',1.5],
+  ['Feito à Mão','Padaria artesanal','Pães de fermentação natural, croissants e café nascidos em Juquehy.','https://padariafeitoamao.com.br/','https://padariafeitoamao.com.br/img/padaria-juquehy-patio-01-768.webp',4.5],
+  ['Café Amarula','Café e confeitaria','Cafés, croissants e tortas pra manhã ou pausa da tarde.','https://www.instagram.com/amarula.br','https://dynamic-media.tacdn.com/media/photo-o/13/90/28/86/photo1jpg.jpg',2.5],
+  ['Gelateria Originale','Gelateria','Gelato pra sobremesa depois da praia ou do jantar.','https://www.instagram.com/originalegelato','https://dynamic-media.tacdn.com/media/photo-o/11/85/a1/ff/juquehy-shopping-gelateria.jpg',2.5],
+  ['Costa Azul Supermercado','Mercado','Supermercado completo: hortifruti, açougue, padaria e bebidas.','https://www.smcostaazul.com.br/','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857958_27873910702302002_8260156624261037422_n.jpg',2.5],
+  ['Feira de Artesanato','Artesanato','Peças locais e lembranças da região, no fim da tarde.','https://turismosaosebastiao.com.br/compras-e-artesanatos','https://sfo3.digitaloceanspaces.com/pmss/geral/images/tourism/portal-pages/capa-artesanato-5-1774290390.jpg',2]
 ];
+/* Região/entrada por imóvel (pesquisa 18/12; entrada exata só onde
+ * confirmada). faixa = entradas estimadas; lng = centro da região.
+ * Sem entrada confirmada: faixa null, só a praia na lista. */
+const REGIAO_IMOVEL = {
+  'fe758385-6958-4978-bc41-5e2694993cbf': { entrada: 5, faixa: [5,5], lng: -45.7305 },   // Areias Cantantes
+  '57198836-ecde-4f79-b1cb-28c3afa11910': { entrada: 5, faixa: [5,5], lng: -45.7305 },   // Breezy (Andre)
+  '3c641a50-bf67-4718-a0db-c842d6ced47a': { faixa: [1,2], lng: -45.7255 },               // Canto da Serra
+  '8f047ea4-503e-41c9-8770-51624d25ab1a': { faixa: [11,12], lng: -45.7435 },             // Dhayamond
+  'ebb3b38c-67db-4244-81b2-2d13b929df35': { faixa: [2,2], lng: -45.7265 },               // Flores
+  '6e916136-0f30-49f5-819f-e3ca0e5b3f2e': { faixa: [8,9], lng: -45.7360 },               // Four Waves
+  'c582159f-f8d6-449d-9793-4ae96c4c7b45': { faixa: [1,4], lng: -45.7270 },               // Gamboa
+  '79f8d4d9-716c-4747-a907-d62c339bafcf': { faixa: [3,4], lng: -45.7290 },               // Giovanni Antônio
+  '49756541-b98b-4d53-9f53-b90d7a9d9021': { faixa: [12,13], lng: -45.7465 },             // Itayuba
+  'e4d016a9-2458-416e-845f-0ad0cee68c19': { faixa: [12,13], lng: -45.7465 },             // Itayubá
+  '2ab694a1-c43e-47b8-8ea7-7b989b2d2f0a': { faixa: [6,10], lng: -45.7340 },              // Kivotos 1 (incerto meio/oeste)
+  '5a1b9743-0465-45a9-8635-2e567b55e4e7': { faixa: [6,10], lng: -45.7340 },              // Kivotos 2
+  '96e3866c-4cba-4d73-ac67-5cef0cfa3d6c': { faixa: [6,10], lng: -45.7340 },              // Kivotos 3
+  '7094fa6c-223e-461f-abfe-8f95c8a094cb': { faixa: [1,2], lng: -45.7245 },               // Mares
+  'e382e475-b335-40f2-ab91-82b655c98ddc': { faixa: [2,3], lng: -45.7270 },               // Pássaros
+  '9885a206-6fa9-45a3-9e52-8d1544725f18': { faixa: [1,4], lng: -45.7265 },               // Porto do Sol
+  'c1f0314d-a007-4070-acf7-e0d955681186': { faixa: [1,2], lng: -45.7240 },               // Spazio
+  '2f764648-41dc-47d2-93b5-a3bdf56d2fa6': { faixa: [5,6], lng: -45.7315 },               // St. Lúcia 2
+  'e546184e-bffd-4a82-8e78-e70a2fe0d2c8': { faixa: [5,6], lng: -45.7315 },               // St. Lúcia 3
+  'd99e121b-ffc0-491c-9359-c2b9daf58a22': { faixa: [2,2], lng: -45.7263 },               // Vila Verano
+  '204ac482-545c-431f-96db-99576e337e85': { faixa: [2,3], lng: -45.7275 }                // Villa Di Positano
+};
+function regiaoImovel(id) { return REGIAO_IMOVEL[String(id)] || { faixa: null, lng: -45.7320 }; }
 function centroAproximadoSeed(id) {
   let h = 2166136261;
   for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
-  const rnd = n => { h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h >>> 0) % 10000) / 10000; };
-  /* Faixa de terra de Juquehy, afastada da areia: o círculo de 600m
-   * pega o mínimo de mar e engloba muitas casas. */
-  return { lat: -23.7695 + (rnd() - 0.5) * 0.004, lng: -45.7320 + (rnd() - 0.5) * 0.009 };
+  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h >>> 0) % 10000) / 10000; };
+  const reg = regiaoImovel(id);
+  /* Linha da areia sobe pra oeste; centro bem pra dentro da terra,
+   * pra bolinha pegar o mínimo de mar e englobar muitas casas. */
+  const areiaLat = -23.7682 + Math.max(0, (-45.7240 - reg.lng)) * 0.055;
+  return { lat: areiaLat + 0.0039 + (rnd() - 0.5) * 0.0012, lng: reg.lng + (rnd() - 0.5) * 0.0036 };
 }
 async function centroAproximado(id) {
   const seed = centroAproximadoSeed(id);
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
-  if (!base || !key) return seed;
-  const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
-  try {
-    const r = await fetch(base + '/rest/v1/mare_localizacao_aproximada?select=lat,lng&imovel_id=eq.' + encodeURIComponent(id), { headers });
-    if (r.ok) {
-      const rows = await r.json().catch(() => []);
-      if (rows?.[0]?.lat != null) return { lat: Number(rows[0].lat), lng: Number(rows[0].lng) };
-      /* Primeira vez: grava o centro sorteado; depois nunca muda. */
+  if (base && key) {
+    /* Correção 19:42: atualiza o centro gravado uma vez (upsert do
+     * centro determinístico); depois nunca mais muda. */
+    try {
       await fetch(base + '/rest/v1/mare_localizacao_aproximada', {
-        method: 'POST', headers: { ...headers, Prefer: 'resolution=ignore-duplicates' },
+        method: 'POST',
+        headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
         body: JSON.stringify({ imovel_id: id, lat: seed.lat, lng: seed.lng })
       });
-    }
-  } catch {}
+    } catch {}
+  }
   return seed;
 }
-function localizacaoHtml(centro) {
-  /* Caixa de ~1300m ao redor do centro; círculo de 600m = 46% dela. */
+function localizacaoHtml(centro, id) {
+  const reg = regiaoImovel(id);
+  const meio = reg.faixa ? (reg.faixa[0] + reg.faixa[1]) / 2 : null;
+  /* Só lugares próximos da região do imóvel (até ~3 entradas);
+   * sem região confirmada, só a praia. */
+  const proximos = LUGARES_JUQUEHY.filter(l => l[5] == null || (meio != null && Math.abs(l[5] - meio) <= 3));
   const dLat = 650 / 111320, dLng = 650 / (111320 * Math.cos(centro.lat * Math.PI / 180));
   const bbox = [centro.lng - dLng, centro.lat - dLat, centro.lng + dLng, centro.lat + dLat].map(n => n.toFixed(6)).join(',');
   const mapa = 'https://www.openstreetmap.org/export/embed.html?bbox=' + bbox + '&layer=mapnik';
-  const lugares = LUGARES_JUQUEHY.map(([nome, cat, desc, link, foto]) =>
-    '<a class="place-card" href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' +
+  const lugares = proximos.map(([nome, cat, desc, link, foto], i) =>
+    '<li><a class="place-card" href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' +
     '<img src="' + escapeHtml(foto) + '" alt="' + escapeHtml(nome) + '" loading="lazy" decoding="async">' +
-    '<span class="place-body"><small>' + escapeHtml(cat) + '</small><b>' + escapeHtml(nome) + '</b><span>' + escapeHtml(desc) + '</span></span></a>').join('');
+    '<span class="place-body"><small>' + (i + 1) + ' · ' + escapeHtml(cat) + '</small><b>' + escapeHtml(nome) + '</b><span>' + escapeHtml(desc) + '</span></span></a></li>').join('');
+  const fontes = proximos.map(([nome, , , link]) => {
+    let host = ''; try { host = new URL(link).hostname.replace(/^www\./, ''); } catch {}
+    return '<li>' + escapeHtml(nome) + ' — ' + escapeHtml(host) + '</li>';
+  }).join('');
   return '<section class="section location-section" data-track-section="localizacao">' +
     '<div class="section-head"><div class="section-kicker">Onde fica</div><h2>Localização aproximada</h2></div>' +
+    '<p class="location-note">Localização aproximada. O círculo mostra a região da casa, não o endereço. O endereço exato é passado depois da reserva confirmada.</p>' +
+    (reg.entrada ? '<p class="location-entrada">Entrada ' + reg.entrada + ' da praia</p>' : '') +
     '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true"></span></div>' +
-    '<p class="location-note">O círculo mostra a região do imóvel em Juquehy, sem o endereço exato — ele fica em algum lugar dentro dessa área. O endereço completo é passado na reserva.</p>' +
-    '<h3 class="places-title">Perto daqui, pra aproveitar</h3><div class="places">' + lugares + '</div></section>';
+    '<h3 class="places-title">Lugares por perto, na lista abaixo</h3><ol class="places">' + lugares + '</ol>' +
+    '<h4 class="places-fontes-title">Fontes dos lugares por perto</h4><ul class="places-fontes">' + fontes + '</ul></section>';
 }
 
 function starsHtml(nota10) {
@@ -491,7 +528,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
     } catch { return ''; }
   })();
-  const locationSectionHtml = centro ? localizacaoHtml(centro) : '';
+  const locationSectionHtml = centro ? localizacaoHtml(centro, id) : '';
   const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
     ? '<section class="broker-contact" data-track-section="corretor"><div class="broker-contact-card">' +
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '" loading="lazy" decoding="async">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
@@ -872,8 +909,8 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 .location-circle{position:absolute;left:50%;top:50%;width:46%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(26,115,232,.18);border:2px solid rgba(26,115,232,.85);pointer-events:none}
 .location-note{margin:14px 2px 0;line-height:1.55;opacity:.85}
 .places-title{margin:26px 0 12px;font-size:19px}
-.places{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.place-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;text-decoration:none;color:inherit;background:var(--card,#fffefa);box-shadow:var(--shadow-layered-sm);transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.location-entrada{font-weight:700;margin:10px 2px}.places{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.places-fontes{opacity:.75;font-size:13px;line-height:1.6;padding-left:18px}.places-fontes-title{margin:22px 0 6px;font-size:15px}.place-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;text-decoration:none;color:inherit;background:var(--card,#fffefa);box-shadow:var(--shadow-layered-sm);transition:transform .25s cubic-bezier(.22,1,.36,1)}
 .place-card:active{transform:scale(.98)}
 @media(hover:hover){.place-card:hover{transform:translateY(-3px)}}
 .place-card img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
