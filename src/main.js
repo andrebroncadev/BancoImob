@@ -515,6 +515,7 @@ function installFocalModals(){
  const closeTop=()=>{
   const layers=[...document.querySelectorAll(SEL)],top=layers[layers.length-1];
   if(!top)return false;
+  if(top.classList.contains('terms-backdrop'))return true; /* termos: bloqueante, Esc não fecha */
   const btn=top.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');
   if(btn)btn.click();else uxClose(top);
   return true;
@@ -530,7 +531,7 @@ function installFocalModals(){
   if(!node._focalOutside){
    node._focalOutside=true;
    node.addEventListener('click',e=>{
-    if(e.target!==node)return;
+    if(e.target!==node||node.classList.contains('terms-backdrop'))return; /* termos: tocar fora não fecha */
     if(node.onclick)return; /* a própria tela já fecha (respeita confirmações) */
     const btn=node.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');
     if(btn)btn.click();else uxClose(node);
@@ -2810,19 +2811,28 @@ function setupHomeAlphaRail(){
   /* A marca FICA depois de soltar; só o popup da letra some. */
   setTimeout(()=>{bubble?.classList.remove('show')},350);
  };
+ /* Dedo na barrinha: só o índice manda — rolagem da página e
+  * puxe-para-atualizar desligados (touch-action:none no CSS, fora do
+  * elástico/PTR no elastic.js e preventDefault aqui). Fora da
+  * barrinha, tudo volta ao normal, inclusive recarregar puxando. */
+ rail.addEventListener('touchstart',e=>{e.preventDefault()},{passive:false});
+ rail.addEventListener('touchmove',e=>{e.preventDefault()},{passive:false});
  rail.addEventListener('pointerdown',e=>{
+  e.preventDefault();
   dragging=true;rail.classList.remove('is-hidden');
   try{rail.setPointerCapture(e.pointerId)}catch{}
   const l=fromPointer(e);setCurrent(l);jump(l,true);biHaptic(4);
  });
  rail.addEventListener('pointermove',e=>{
   if(!dragging){if(e.pointerType==='mouse'){rail.classList.remove('is-hidden')}return}
+  e.preventDefault();
   const l=fromPointer(e);
   if(l!==current){setCurrent(l);jump(l,false);biHaptic(4)}
  });
  rail.addEventListener('pointerup',end);
  rail.addEventListener('pointercancel',end);
  document.addEventListener('pointerdown',e=>{
+  if(!rail.isConnected)return;
   if(!e.target.closest?.('.home-alpha-rail')){
    rail.classList.add('is-hidden');
    document.querySelectorAll('.alpha-preselected').forEach(c=>c.classList.remove('alpha-preselected'));

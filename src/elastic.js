@@ -214,7 +214,10 @@ export function installElastic(opts = {}) {
   }
   function resolveScroller(target) {
     if (!target || !target.closest) return null;
-    if (target.closest('input,select,textarea,iframe,[contenteditable="true"],.cal-alpha-rail,.lb-scrub,.lightbox,#unifiedSettingsBackdrop,.menu-scrim')) return null;
+    /* Termos (modal bloqueante) e índice de bolinhas têm gesto próprio:
+       sem elástico nem puxe-para-atualizar neles. No índice, o dedo na
+       barrinha só pula/marca a letra; fora dela a página volta ao normal. */
+    if (target.closest('input,select,textarea,iframe,[contenteditable="true"],.cal-alpha-rail,.home-alpha-rail,.terms-backdrop,.lb-scrub,.lightbox,#unifiedSettingsBackdrop,.menu-scrim')) return null;
     const horiz = target.closest('.owner-cards,.cover-gallery,.review-gallery-track,.strip,.room-chips');
     if (horiz) return { el: horiz, axis: 'x', target: horiz, varPull: true, maxPull: 84 };
     return verticalConfig(target);

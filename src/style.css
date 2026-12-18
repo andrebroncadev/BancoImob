@@ -1826,7 +1826,7 @@ body:has(.backdrop,.profile-menu:not([hidden]),.menu.open,.goto-backdrop) .home-
 .home-alpha-dot{width:4px;height:4px;border-radius:50%;background:var(--theme-navy,#22303f);opacity:.38;flex:none;transition:opacity .15s ease,transform .15s ease}
 html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
 .home-alpha-dot.is-current{opacity:1;transform:scale(1.9)}
-.home-alpha-bubble{position:fixed;right:56px;top:50%;transform:translateY(-50%) scale(.92);z-index:6;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--theme-navy,#22303f);color:#f7f5ef;font:800 21px Manrope,sans-serif;box-shadow:0 8px 22px rgba(20,30,45,.28);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .18s cubic-bezier(.22,1.36,.36,1)}
+.home-alpha-bubble{position:fixed;right:56px;top:50%;transform:translateY(-50%) scale(.92);z-index:10080;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--theme-navy,#22303f);color:#f7f5ef;font:800 21px Manrope,sans-serif;box-shadow:0 8px 22px rgba(20,30,45,.28);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .18s cubic-bezier(.22,1.36,.36,1)}
 .home-alpha-bubble.show{opacity:1;transform:translateY(-50%) scale(1)}
 .home-card.alpha-preselected{outline:2px solid var(--theme-gold,#c9a227);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.home-alpha-rail,.home-alpha-dot,.home-alpha-bubble{transition:none}}
@@ -1880,11 +1880,19 @@ html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
 .bi-offline-pill.is-offline svg{color:var(--theme-red,#b52332)}
 .bi-offline-pill.is-syncing svg,.bi-offline-pill.is-synced svg{color:var(--theme-green,#26734d)}
 @media(min-width:900px){.bi-offline-pill{bottom:24px}}
-.terms-backdrop{z-index:10060;background:rgba(10,24,38,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
-.terms-modal{width:min(100%,560px)}
-.terms-details{border:1px solid var(--theme-line,#e6ddcb);border-radius:12px;padding:12px 14px;margin:12px 0;background:var(--theme-bg,#f7f5ef)}
-.terms-details summary{cursor:pointer;font-weight:750;color:var(--theme-ink,#17345b);min-height:36px;display:flex;align-items:center}
-.terms-text{max-height:46vh;overflow:auto;font-size:.92rem;line-height:1.6;color:var(--theme-text,#28292d);padding-right:4px}
+/* Termos: pai/modal parados, só o texto rola por dentro — sem
+   elástico vazando nem encadear pro fundo (overscroll contain nos
+   três níveis; fundo já travado pelo modal focal). */
+.terms-backdrop{z-index:10060;background:rgba(10,24,38,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);overflow:hidden;overscroll-behavior:contain}
+.terms-modal{width:min(100%,560px);display:flex;flex-direction:column;max-height:calc(100dvh - 36px);overflow:hidden;overscroll-behavior:contain}
+.terms-modal>*{flex:0 0 auto}
+.terms-modal>.terms-details{flex:0 1 auto;min-height:0}
+.terms-details{border:1px solid var(--theme-line,#e6ddcb);border-radius:12px;padding:12px 14px;margin:12px 0;background:var(--theme-bg,#f7f5ef);display:flex;flex-direction:column;min-height:0}
+.terms-details summary{cursor:pointer;font-weight:750;color:var(--theme-ink,#17345b);min-height:36px;display:flex;align-items:center;flex:0 0 auto}
+.terms-text{max-height:46dvh;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;font-size:.92rem;line-height:1.6;color:var(--theme-text,#28292d);padding-right:4px}
+.terms-modal .terms-actions{position:static}
+html[data-theme="dark"] .terms-details summary,html[data-theme="dark"] .terms-text h3{color:var(--theme-text,#f4f1e8)}
+@media(max-width:700px){.terms-modal{max-height:92dvh}}
 .terms-text h3{margin:16px 0 4px;font-size:.95rem;color:var(--theme-ink,#17345b)}
 .terms-text p{margin:4px 0}
 .terms-check{display:flex;align-items:flex-start;gap:10px;font-weight:700;font-size:.95rem;line-height:1.45;color:var(--theme-text,#28292d);cursor:pointer;padding:8px 2px}
