@@ -5,6 +5,7 @@ const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
   'https://bancoimob-git-main-bronca.vercel.app',
   'https://contrato-generator-bronca.vercel.app',
+  'https://bancolead-bronca.vercel.app',
   'https://contrato-generator-ashy.vercel.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173'
@@ -357,6 +358,28 @@ export default async function handler(req, res) {
   let stage = 'validating request';
   try {
     const action = String(req.query?.action || req.body?.action || '');
+    /* Mesmo login BI ⇄ BL (mesmo Supabase Auth): quem já está logado num
+     * pede um passe de uso único (magiclink token_hash, expira rápido e
+     * morre no primeiro uso) e o outro app troca o passe por sessão com
+     * verifyOtp. Sem sessão válida, recusa. Nenhum token de sessão viaja. */
+    if (req.method === 'POST' && action === 'sso') {
+      stage = 'validating session for sso pass';
+      const user = await verifyUser(cfg, req.headers.authorization);
+      if (!user?.id || !user?.email) return respond(res, 401, { error: 'Entre primeiro para usar o atalho já logado.' });
+      const target = String(req.body?.target || '');
+      const bases = { bancoimob: 'https://bancoimob-bronca.vercel.app/', bancolead: 'https://bancolead-bronca.vercel.app/' };
+      if (!bases[target]) return respond(res, 400, { error: 'Destino inválido.' });
+      stage = 'minting one-time sso pass';
+      const linkRes = await fetch(cfg.base + '/auth/v1/admin/generate_link', {
+        method: 'POST',
+        headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'magiclink', email: user.email })
+      });
+      const linkData = await linkRes.json().catch(() => ({}));
+      const tokenHash = linkData?.hashed_token || linkData?.properties?.hashed_token || '';
+      if (!linkRes.ok || !tokenHash) return respond(res, 502, { error: 'Não foi possível gerar o passe de entrada.' });
+      return respond(res, 200, { url: bases[target] + '?sso=' + encodeURIComponent(tokenHash) });
+    }
     if (req.method === 'POST' && action === 'create') {
       stage = 'validating BancoImob session';
       const user = await verifyUser(cfg, req.headers.authorization);
