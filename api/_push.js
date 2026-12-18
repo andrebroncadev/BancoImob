@@ -40,9 +40,9 @@ async function subscriptionsForImovel(imovelId) {
     const rows = await r.json().catch(() => []);
     if (rows[0]) { ownerId = rows[0].user_id; titulo = rows[0].titulo || ''; }
   }
-  const filters = ['email.eq.' + ADMIN_EMAIL];
+  const filters = ['user_email.eq.' + ADMIN_EMAIL];
   if (ownerId && UUID.test(ownerId)) filters.push('user_id.eq.' + ownerId);
-  const q = 'push_subscriptions?select=endpoint,p256dh,auth&or=(' + filters.join(',') + ')';
+  const q = 'push_subscriptions?select=endpoint,p256dh,auth&app=eq.bancoimob&or=(' + filters.join(',') + ')';
   const sr = await rest(q);
   if (!sr || !sr.ok) return { subs: [], titulo };
   const subs = await sr.json().catch(() => []);
@@ -61,7 +61,7 @@ async function sendToSubs(subs, payload) {
     } catch (error) {
       /* Assinatura morta (app desinstalado/permissão revogada): limpa. */
       if (error && (error.statusCode === 404 || error.statusCode === 410)) {
-        await rest('push_subscriptions?endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' });
+        await rest('push_subscriptions?app=eq.bancoimob&endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' });
       }
     }
   }));
@@ -131,14 +131,14 @@ export async function handlePushRoute(req, res) {
     if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) {
       return res.status(400).json({ error: 'Assinatura inválida.' });
     }
-    const r = await rest('push_subscriptions?on_conflict=endpoint', {
+    const r = await rest('push_subscriptions?on_conflict=app,endpoint', {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
       body: JSON.stringify({
+        app: 'bancoimob',
         endpoint, p256dh, auth,
         user_id: user.id,
-        email: String(user.email || '').toLowerCase() || null,
-        corretor_id: user.id,
+        user_email: String(user.email || '').toLowerCase() || null,
         user_agent: String(req.headers['user-agent'] || '').slice(0, 300) || null,
         updated_at: new Date().toISOString()
       })
@@ -154,11 +154,29 @@ export async function handlePushRoute(req, res) {
   if (route === 'push-unsubscribe') {
     const endpoint = String(body.endpoint || '');
     if (endpoint) {
-      await rest('push_subscriptions?endpoint=eq.' + encodeURIComponent(endpoint)
+      await rest('push_subscriptions?app=eq.bancoimob&endpoint=eq.' + encodeURIComponent(endpoint)
         + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'DELETE' });
     }
     return res.status(200).json({ ok: true });
   }
 
   return res.status(404).json({ error: 'Rota desconhecida.' });
+}
+
+/* Ponte para o BancoLead: eventos do bot que nascem aqui (lead
+ * qualificado ⚑, mensagem nova de lead ativado, lead novo do
+ * WhatsApp) avisam as assinaturas do app bancolead pela rota
+ * protegida por segredo compartilhado. Best-effort: nunca quebra
+ * o atendimento nem atrasa a resposta ao cliente. */
+export async function notifyBancoLead(payload) {
+  const secret = process.env.PUSH_NOTIFY_SECRET || '';
+  if (!secret) return;
+  try {
+    await fetch('https://bancolead-bronca.vercel.app/api/push/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-push-secret': secret },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(4000)
+    });
+  } catch { /* push é bônus */ }
 }

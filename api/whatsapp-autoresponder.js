@@ -15,6 +15,7 @@
  * Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
 import { timingSafeEqual } from 'node:crypto';
+import { notifyBancoLead } from './_push.js';
 
 export const config = { maxDuration: 60 };
 
@@ -523,6 +524,10 @@ async function syncToBancoLead(cfg, { phoneDigits, senderName, conversationKey, 
       }, 'return=representation');
       lead = Array.isArray(created) ? created[0] : created;
       if (!lead || !lead.id) throw new Error('Could not create BancoLead lead.');
+      await notifyBancoLead({
+        type: 'lead_novo', leadId: lead.id, leadName: lead.name || realName || null,
+        body: 'Lead novo pelo WhatsApp: ' + (lead.name || realName || phoneFormatted) + '.'
+      });
     } else if (realName && isPlaceholderLeadName(lead.name, lead.phone)) {
       await db(cfg, 'bancolead_leads?id=eq.' + encodeURIComponent(lead.id), 'PATCH',
         { name: realName }, 'return=minimal');

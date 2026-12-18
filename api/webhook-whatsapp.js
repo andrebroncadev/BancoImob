@@ -15,6 +15,8 @@
  * próprio escopo. Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
 
+import { notifyBancoLead } from './_push.js';
+
 export const config = { maxDuration: 60 };
 
 /* ==========================================================================
@@ -265,6 +267,11 @@ async function saveQualificationNotice(cfg, telefone, aviso) {
       regras: { ...regras, aviso_qualificado: { ...aviso, em: new Date().toISOString() } },
       updated_at: new Date().toISOString()
     });
+    await notifyBancoLead({
+      type: 'qualificado', leadId: lead.id, leadName: lead.name || null,
+      ownerId: lead.created_by || null,
+      body: '⚑ ' + (lead.name || 'Lead') + ' qualificado: ' + aviso.texto
+    });
   } catch { /* aviso é bônus: nunca quebra o atendimento */ }
 }
 
@@ -384,6 +391,12 @@ async function handler(req, res) {
     const leads = await dbRequest(cfg, 'whatsapp_leads?select=telefone,bot_pausado&telefone=eq.' + telefone);
     const lead = Array.isArray(leads) && leads[0] ? leads[0] : null;
     if (!lead) return res.status(200).json({ ok: true, ignored: 'not-activated-lead' });
+    /* Push no BancoLead (cooldown de 6h por lead fica do lado de lá). */
+    leadByPhone(cfg, telefone).then(bl => notifyBancoLead({
+      type: 'mensagem', leadId: bl?.id || null, leadName: bl?.name || null,
+      ownerId: bl?.created_by || null,
+      body: (bl?.name || 'Lead ativado') + ' mandou mensagem no WhatsApp.'
+    })).catch(() => {});
     if (lead.bot_pausado) {
       await saveMessage(cfg, telefone, 'user', text).catch(() => {});
       return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
