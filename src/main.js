@@ -698,6 +698,7 @@ function profileMenuHtml(){
   +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
   +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
+  +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
   +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'');
 }
@@ -764,7 +765,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -1229,10 +1230,11 @@ function analyticsHomeName(id) {
 }
 const analyticsClickLabels = {
   share_click: 'Compartilhar/copiar', expand_click: 'Ver mais', location_click: 'Localização',
-  gallery_open: 'Galeria', counter_click: 'Contador de fotos', slider_open: 'Slider de fotos', slider_nav: 'Navegação no slider', room_click: 'Fotos de cômodo', like_click: 'Gostei', dislike_click: 'Não gostei', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Falar com o corretor', phone_click: 'Telefone', contact_click: 'Contato',
+  gallery_open: 'Galeria', counter_click: 'Contador de fotos', slider_open: 'Slider de fotos', slider_nav: 'Navegação no slider', room_click: 'Fotos de cômodo', amenity_click: 'Comodidade', like_click: 'Gostei', dislike_click: 'Não gostei', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Falar com o corretor', phone_click: 'Telefone', contact_click: 'Contato',
   availability_click: 'Disponibilidade'
 };
-const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
+const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', comodidades: 'viu as comodidades', calendario: 'viu o calendário', avaliacoes: 'viu as avaliações', corretor: 'viu o corretor', contato: 'chegou ao contato', fim: 'foi até o fim' };
+const analyticsSectionName = { fotos: 'Fotos', descricao: 'Descrição', comodidades: 'Comodidades', calendario: 'Calendário/preços', avaliacoes: 'Avaliações', corretor: 'Corretor', fim: 'Fim da página' };
 const analyticsOriginLabel = { 'link-erica': 'link da Érica', 'link-andre': 'link do André', whatsapp: 'WhatsApp', google: 'Google', instagram: 'Instagram', facebook: 'Facebook', direto: 'link direto', outros: 'outra origem' };
 function analyticsOriginText(origin){
  const value=String(origin||'');
@@ -1674,7 +1676,10 @@ function analyticsEventLabel(event) {
   if (event.tipo === 'dislike_click') return 'Deu dislike (Não gostei)';
   if (event.tipo === 'reaction_remove') return 'Removeu o like/dislike';
   if (event.tipo === 'reserve_click') return 'Tocou em Falar com o corretor';
-  if (event.tipo === 'room_click') { const roomPhrase = { sala: 'da Sala', cozinha: 'da Cozinha', quarto: 'do Quarto', suite: 'da Suíte', banheiro: 'do Banheiro', piscina: 'da Piscina', sauna: 'da Sauna', varanda: 'da Varanda', 'area-externa': 'da Área externa', fachada: 'da Fachada', outros: 'de outros espaços' }; return 'Viu fotos ' + (roomPhrase[event.ambiente] || 'do cômodo'); }
+  if (event.tipo === 'amenity_click') return 'Tocou na comodidade ' + (event.detalhe || '') + (event.ambiente ? ' e viu a foto ' + ({ piscina: 'da piscina', churrasqueira: 'da churrasqueira', suite: 'da suíte', cozinha: 'da cozinha', garagem: 'da garagem', vista: 'da vista', varanda: 'da varanda', sauna: 'da sauna', sala: 'da sala', quarto: 'do quarto', banheiro: 'do banheiro', 'area-externa': 'da área externa' }[event.ambiente] || '') : '');
+  if (event.tipo === 'section_time') return 'Passou ' + analyticsDuration(event.duracao) + ' em ' + (analyticsSectionName[event.detalhe] || event.detalhe || 'uma seção');
+  if (event.tipo === 'photo_view') return 'Parou ' + analyticsDuration(event.duracao) + ' na foto ' + event.foto + (event.ambiente ? ' (' + roomLabel(event.ambiente) + ')' : '');
+  if (event.tipo === 'room_click') { const roomPhrase = { sala: 'da Sala', cozinha: 'da Cozinha', quarto: 'do Quarto', suite: 'da Suíte', banheiro: 'do Banheiro', piscina: 'da Piscina', sauna: 'da Sauna', varanda: 'da Varanda', 'area-externa': 'da Área externa', fachada: 'da Fachada', churrasqueira: 'da Churrasqueira', garagem: 'da Garagem', vista: 'da Vista', outros: 'de outros espaços' }; return 'Viu fotos ' + (roomPhrase[event.ambiente] || 'do cômodo'); }
   if (event.tipo === 'engagement') {
     const parts = [
       event.duracao ? 'permaneceu ' + analyticsDuration(event.duracao) : '',
@@ -1757,6 +1762,33 @@ function analyticsVisitorDetailHtml(v) {
 }
 /* Nível 3 da hierarquia: log desta pessoa só neste imóvel, na ordem
  * cronológica. Nenhum evento de outro imóvel entra nesta lista. */
+
+/* Atividade no anúncio estilo Shopify: onde a pessoa passou mais
+ * tempo, em quais fotos parou e o que tocou. Só aparece quando há
+ * evento novo registrado (section_time/photo_view/amenity_click). */
+function analyticsActivityHtml(h) {
+  const a = h.atividade || {};
+  const secoes = Object.entries(a.secoesTempo || {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
+  const fotos = [...(a.fotosParadas || [])].sort((x, y) => y.segundos - x.segundos).slice(0, 5);
+  const comodidades = Object.entries(a.comodidades || {}).sort((x, y) => y[1] - x[1]);
+  if (!secoes.length && !fotos.length && !comodidades.length) return '';
+  const maxSec = secoes.length ? secoes[0][1] : 1;
+  const secoesHtml = secoes.length
+    ? '<h3>Onde passou mais tempo</h3>' + secoes.map(([name, seconds]) =>
+        '<div class="analytics-activity-row"><span>' + safe(analyticsSectionName[name] || name) + '</span>' +
+        '<span class="analytics-activity-bar"><i style="width:' + Math.max(6, Math.round(seconds / maxSec * 100)) + '%"></i></span>' +
+        '<b>' + safe(analyticsDuration(seconds)) + '</b></div>').join('')
+    : '';
+  const fotosHtml = fotos.length
+    ? '<h3>Fotos onde parou</h3><p class="field-help">' + fotos.map(f =>
+        'Foto ' + f.foto + (f.ambiente ? ' (' + safe(roomLabel(f.ambiente)) + ')' : '') + ' · ' + safe(analyticsDuration(f.segundos))).join('<br>') + '</p>'
+    : '';
+  const comodidadesHtml = comodidades.length
+    ? '<h3>Comodidades que tocou</h3><p class="field-help">' + comodidades.map(([name, n]) => safe(name) + (n > 1 ? ' ×' + n : '')).join(' · ') + '</p>'
+    : '';
+  const rolagemHtml = h.rolagem ? '<p class="field-help">Rolou até ' + h.rolagem + '% da página.</p>' : '';
+  return '<section class="panel analytics-panel analytics-activity"><h2>Atividade no anúncio</h2>' + secoesHtml + fotosHtml + comodidadesHtml + rolagemHtml + '</section>';
+}
 function analyticsVisitorHomeLogHtml(v, h) {
   const back = '<button type="button" class="btn secondary analytics-back" data-analytics-home-back>‹ Voltar aos imóveis</button>';
   if (!h) return back + '<section class="panel analytics-panel"><p class="field-help">Imóvel não encontrado nos acessos desta pessoa nos últimos 30 dias.</p></section>';
@@ -1780,6 +1812,7 @@ function analyticsVisitorHomeLogHtml(v, h) {
     '<h2 class="analytics-home-title">' + safe(analyticsHomeName(h.imovel_id)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsHomeReportHtml(h) + '</section>' +
+    analyticsActivityHtml(h) +
     timelineHtml;
 }
 function analyticsPage() {
@@ -1812,8 +1845,69 @@ function analyticsPage() {
  * até o fim. Erro de salvamento não trava o fluxo nem perde a
  * marcação: fica na fila com botão de tentar de novo. A marcação mora
  * na coluna ambiente de mare_fotos_imovel. */
-const ROOM_OPTIONS = [['sala','Sala'],['cozinha','Cozinha'],['quarto','Quarto'],['suite','Suíte'],['banheiro','Banheiro'],['piscina','Piscina'],['sauna','Sauna'],['varanda','Varanda'],['area-externa','Área externa'],['fachada','Fachada'],['outros','Outros']];
+const ROOM_OPTIONS = [['fachada','Fachada'],['piscina','Piscina'],['sala','Sala'],['cozinha','Cozinha'],['suite','Suíte'],['quarto','Quarto'],['banheiro','Banheiro'],['varanda','Varanda'],['churrasqueira','Churrasqueira'],['sauna','Sauna'],['area-externa','Área externa'],['garagem','Garagem'],['vista','Vista'],['outros','Outros']];
 function roomLabel(slug){const found=ROOM_OPTIONS.find(([s])=>s===slug);return found?found[1]:''}
+/* ETIQUETAGEM AUTOMÁTICA DE CÔMODO (IA): foto sem ambiente é
+ * classificada no servidor (Gemini visão); etiqueta manual nunca é
+ * sobrescrita. Lotes de 6, progresso honesto numa pílula que não
+ * trava a tela, com cancelar. Erro nunca impede salvar nada. */
+let photoTagRun=null;
+async function classifyPhotoChunk(ids){
+ const session=await db.auth.getSession();
+ const token=session.data.session?.access_token||'';
+ const response=await fetch('/api/classify-photos',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({photoIds:ids})});
+ const result=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(result.error||'Não foi possível etiquetar agora.');
+ return Array.isArray(result.results)?result.results:[];
+}
+function untaggedPhotos(homeId=null){
+ return state.photos.filter(f=>(!homeId||f.imovel_id===homeId)&&!f.ambiente&&!mediaIsVideo(f)&&/^[0-9a-f-]{36}$/i.test(String(f.id||'')));
+}
+async function tagPhotosByIds(ids,{quiet=false}={}){
+ const unique=[...new Set(ids)].filter(Boolean);
+ if(!unique.length)return {tagged:0,failed:0};
+ if(photoTagRun){say('Já estou etiquetando fotos — espera terminar essa leva.');return {tagged:0,failed:0};}
+ const run={cancelled:false};photoTagRun=run;
+ const pill=document.createElement('div');pill.className='photo-tag-progress';pill.setAttribute('role','status');
+ pill.innerHTML='<span class="photo-tag-progress-text"></span><span class="photo-tag-progress-bar"><i></i></span><button type="button">Cancelar</button>';
+ pill.querySelector('button').onclick=()=>{run.cancelled=true;pill.querySelector('button').disabled=true;};
+ document.body.append(pill);
+ const textEl=pill.querySelector('.photo-tag-progress-text'),barEl=pill.querySelector('.photo-tag-progress-bar i');
+ let done=0,tagged=0,failed=0;
+ const paint=()=>{textEl.textContent='Etiquetando fotos… '+done+' de '+unique.length+(tagged?' · '+tagged+' pronta(s)':'');barEl.style.width=Math.round(done/unique.length*100)+'%';};
+ paint();
+ try{
+  for(let i=0;i<unique.length;i+=6){
+   if(run.cancelled)break;
+   const chunk=unique.slice(i,i+6);
+   try{
+    const results=await classifyPhotoChunk(chunk);
+    for(const r of results){
+     if(r.ok&&r.ambiente){tagged++;const photo=state.photos.find(f=>f.id===r.id);if(photo){photo.ambiente=r.ambiente;photo.ambiente_fonte='ia';}}
+     else if(!r.skipped)failed++;
+    }
+   }catch(error){failed+=chunk.length;if(!quiet&&i===0)say(error.message||'Não foi possível etiquetar as fotos.',true);}
+   done+=chunk.length;paint();
+  }
+ }finally{
+  photoTagRun=null;
+  setTimeout(()=>pill.remove(),run.cancelled?300:900);
+ }
+ if(!quiet){
+  if(run.cancelled)say('Etiquetagem cancelada: '+tagged+' foto(s) etiquetada(s).');
+  else if(tagged)say(tagged+' foto(s) etiquetada(s) por cômodo ✓'+(failed?' '+failed+' não deu pra reconhecer.':''));
+  else if(failed)say('Não consegui etiquetar as fotos agora. Tenta de novo em instantes.',true);
+ }
+ return {tagged,failed,cancelled:run.cancelled};
+}
+async function tagAllUntaggedPhotos(){
+ const pending=untaggedPhotos();
+ if(!pending.length){say('Todas as fotos já têm cômodo ✓');return;}
+ if(!confirm('Etiquetar '+pending.length+' foto(s) sem cômodo com IA? Foto já marcada na mão não muda.'))return;
+ await tagPhotosByIds(pending.map(f=>f.id));
+ if(state.page==='imoveis')shell();
+}
+
 function openRoomOrganizer(homeId,startPhotoId=null,onClose=null){
   const home=state.homes.find(h=>h.id===homeId);
   const photos=state.photos.filter(f=>f.imovel_id===homeId).slice().sort((a,b)=>Number(a.ordem??999999)-Number(b.ordem??999999));
@@ -1874,7 +1968,8 @@ function openRoomOrganizer(homeId,startPhotoId=null,onClose=null){
     while(pending.size){
       const [photoId,slug]=pending.entries().next().value;
       pending.delete(photoId);
-      const {error}=await db.from('mare_fotos_imovel').update({ambiente:slug}).eq('id',photoId);
+      let {error}=await db.from('mare_fotos_imovel').update({ambiente:slug,ambiente_fonte:'manual'}).eq('id',photoId);
+      if(error&&/ambiente_fonte|column|schema cache/i.test(error.message||''))({error}=await db.from('mare_fotos_imovel').update({ambiente:slug}).eq('id',photoId));
       if(error){
         const missing=/ambiente|column|schema cache/i.test(error.message||'');
         failed.set(photoId,{slug,message:missing?'Falta aplicar a migration da coluna ambiente no Supabase para salvar os cômodos.':'Não foi possível salvar: '+error.message});
@@ -3125,6 +3220,7 @@ if(keptImages.length){
   warnings.push('As fotos foram detectadas, mas não puderam ser vinculadas ao imóvel: '+photoInsert.error.message);
  }else{
   const savedRows=photoInsert.data||[];
+  if(savedRows.length)setTimeout(()=>tagPhotosByIds(savedRows.map(r=>r.id),{quiet:true}).catch(()=>{}),1500);
   const copyOne=async row=>{
    try{
     const imageResponse=await fetch('/api/import-image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({listingUrl:importedUrl,imageUrl:row.url})});
@@ -3279,7 +3375,7 @@ const amenityOrderHtml=()=>'<div class="amenity-order-list">'+(amenityOrder.leng
 const renderAmenities=()=>{const slot=ov.querySelector('#amenity-order-slot');if(slot)slot.innerHTML=amenityOrderHtml();ov.querySelectorAll('[data-amenity-up]').forEach(b=>b.onclick=()=>moveAmenity(Number(b.dataset.amenityUp),-1));ov.querySelectorAll('[data-amenity-down]').forEach(b=>b.onclick=()=>moveAmenity(Number(b.dataset.amenityDown),1))};
 const moveAmenity=(index,delta)=>{const target=index+delta;if(target<0||target>=amenityOrder.length)return;[amenityOrder[index],amenityOrder[target]]=[amenityOrder[target],amenityOrder[index]];renderAmenities()};
 const ordered=()=>photoItems;
-const photoHtml=()=>{const firstPhotoIndex=photoItems.findIndex(x=>!mediaIsVideo(x)),firstVideoIndex=photoItems.findIndex(x=>mediaIsVideo(x));return '<div class="photo-manager"><div class="photo-manager-head"><b>Fotos e vídeos</b><span>'+photoItems.length+' mídia(s)</span>'+(p?.id&&photoItems.some(x=>x.kind==='saved')?'<button type="button" class="btn secondary" data-organize-rooms>Organizar por cômodo</button>':'')+'</div><p>Arraste para ordenar. A primeira foto será a capa; sem fotos, a capa do vídeo vira a capa do anúncio. Toque numa foto salva para marcar o cômodo dela.</p><div class="photo-grid">'+photoItems.map((photo,index)=>'<div class="photo-tile" draggable="true" data-photo-drag="'+index+'">'+mediaMarkup(photo,index)+'<span class="photo-order">'+((!mediaIsVideo(photo)&&index===firstPhotoIndex)||(mediaIsVideo(photo)&&firstPhotoIndex===-1&&index===firstVideoIndex)?'★ CAPA':(index+1))+'</span>'+(photo.kind==='saved'&&photo.ambiente?'<span class="photo-room-badge">'+roomLabel(photo.ambiente)+'</span>':'')+'<div class="photo-controls"><button type="button" data-photo-crop="'+index+'" '+(mediaIsVideo(photo)?'disabled':'')+'>✂ Corte</button><button type="button" data-photo-up="'+index+'" '+(index===0?'disabled':'')+' aria-label="Mover mídia para cima">↑</button><button type="button" data-photo-down="'+index+'" '+(index===photoItems.length-1?'disabled':'')+' aria-label="Mover mídia para baixo">↓</button><button type="button" class="remove-photo" data-photo-remove="'+index+'" aria-label="Remover mídia">×</button></div></div>').join('')+(!photoItems.length?'<div class="photo-empty">Nenhuma foto ou vídeo adicionado ainda.<br><span>Escolha imagens, envie um vídeo ou cole um link de vídeo.</span></div>':'')+'</div></div>'};
+const photoHtml=()=>{const firstPhotoIndex=photoItems.findIndex(x=>!mediaIsVideo(x)),firstVideoIndex=photoItems.findIndex(x=>mediaIsVideo(x));return '<div class="photo-manager"><div class="photo-manager-head"><b>Fotos e vídeos</b><span>'+photoItems.length+' mídia(s)</span>'+(p?.id&&photoItems.some(x=>x.kind==='saved')?'<button type="button" class="btn secondary" data-tag-rooms-ia>✦ Etiquetar com IA</button><button type="button" class="btn secondary" data-sort-rooms>Ordenar galeria</button><button type="button" class="btn secondary" data-organize-rooms>Organizar por cômodo</button>':'')+'</div><p>Arraste para ordenar. A primeira foto será a capa; sem fotos, a capa do vídeo vira a capa do anúncio. Toque numa foto salva para marcar o cômodo dela.</p><div class="photo-grid">'+photoItems.map((photo,index)=>'<div class="photo-tile" draggable="true" data-photo-drag="'+index+'">'+mediaMarkup(photo,index)+'<span class="photo-order">'+((!mediaIsVideo(photo)&&index===firstPhotoIndex)||(mediaIsVideo(photo)&&firstPhotoIndex===-1&&index===firstVideoIndex)?'★ CAPA':(index+1))+'</span>'+(photo.kind==='saved'&&photo.ambiente?'<span class="photo-room-badge">'+roomLabel(photo.ambiente)+'</span>':'')+'<div class="photo-controls"><button type="button" data-photo-crop="'+index+'" '+(mediaIsVideo(photo)?'disabled':'')+'>✂ Corte</button><button type="button" data-photo-up="'+index+'" '+(index===0?'disabled':'')+' aria-label="Mover mídia para cima">↑</button><button type="button" data-photo-down="'+index+'" '+(index===photoItems.length-1?'disabled':'')+' aria-label="Mover mídia para baixo">↓</button><button type="button" class="remove-photo" data-photo-remove="'+index+'" aria-label="Remover mídia">×</button></div></div>').join('')+(!photoItems.length?'<div class="photo-empty">Nenhuma foto ou vídeo adicionado ainda.<br><span>Escolha imagens, envie um vídeo ou cole um link de vídeo.</span></div>':'')+'</div></div>'};
 const renderPhotos=()=>{const host=ov.querySelector('#photo-manager-slot');if(host)host.innerHTML=photoHtml();wirePhotos()};
 const openPhotoCrop=index=>{
  const photo=photoItems[index];if(!photo||mediaIsVideo(photo))return;
@@ -3301,7 +3397,7 @@ const openPhotoCrop=index=>{
  layer.querySelector('[data-crop-reset]').onclick=()=>{x.value=50;y.value=50;paint()};
  layer.querySelector('[data-crop-save]').onclick=()=>{photo.crop={zoom:Number(zoom.value),x:Number(x.value),y:Number(y.value),applied:true};close();renderPhotos()};
 };
-const wirePhotos=()=>{const orgBtn=ov.querySelector('[data-organize-rooms]');if(orgBtn)orgBtn.onclick=()=>openRoomOrganizer(p.id,null,renderPhotos);ov.querySelectorAll('[data-photo-crop]').forEach(btn=>btn.onclick=()=>openPhotoCrop(Number(btn.dataset.photoCrop)));ov.querySelectorAll('[data-photo-up]').forEach(btn=>btn.onclick=()=>movePhoto(Number(btn.dataset.photoUp),-1));ov.querySelectorAll('[data-photo-down]').forEach(btn=>btn.onclick=()=>movePhoto(Number(btn.dataset.photoDown),1));ov.querySelectorAll('[data-photo-remove]').forEach(btn=>btn.onclick=()=>removePhoto(Number(btn.dataset.photoRemove)));let dragging=null;ov.querySelectorAll('[data-photo-drag]').forEach(tile=>{tile.ondragstart=e=>{dragging=Number(tile.dataset.photoDrag);e.dataTransfer.effectAllowed='move';tile.classList.add('dragging')};tile.ondragend=()=>{dragging=null;tile.classList.remove('dragging')};tile.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move'};tile.ondrop=e=>{e.preventDefault();const target=Number(tile.dataset.photoDrag);if(dragging!==null&&dragging!==target){const moved=photoItems.splice(dragging,1)[0];photoItems.splice(target,0,moved);dragging=null;renderPhotos()}};let touchStart=null,touchMoved=false;tile.ontouchstart=e=>{dragging=Number(tile.dataset.photoDrag);tile.classList.add('dragging');const t=e.touches?.[0];touchStart=t?{x:t.clientX,y:t.clientY}:null;touchMoved=false};tile.ontouchmove=e=>{const t=e.touches?.[0];if(touchStart&&t&&Math.hypot(t.clientX-touchStart.x,t.clientY-touchStart.y)>12)touchMoved=true};tile.ontouchend=e=>{if(dragging===null)return;const wasDrag=touchMoved;const t=e.changedTouches?.[0],targetTile=t?document.elementFromPoint(t.clientX,t.clientY)?.closest('[data-photo-drag]'):null,target=Number(targetTile?.dataset.photoDrag);if(wasDrag&&targetTile&&Number.isInteger(target)&&target!==dragging){const moved=photoItems.splice(dragging,1)[0];photoItems.splice(target,0,moved)}dragging=null;tile.classList.remove('dragging');if(wasDrag)renderPhotos()};tile.onclick=e=>{if(e.target.closest('.photo-controls'))return;const item=photoItems[Number(tile.dataset.photoDrag)];if(p?.id&&item?.kind==='saved'&&item.id)openRoomOrganizer(p.id,item.id,renderPhotos)}})};
+const wirePhotos=()=>{const orgBtn=ov.querySelector('[data-organize-rooms]');if(orgBtn)orgBtn.onclick=()=>openRoomOrganizer(p.id,null,renderPhotos);const tagBtn=ov.querySelector('[data-tag-rooms-ia]');if(tagBtn)tagBtn.onclick=async()=>{const ids=photoItems.filter(x=>x.kind==='saved'&&!x.ambiente&&!mediaIsVideo(x)).map(x=>x.id);if(!ids.length){say('Todas as fotos deste imóvel já têm cômodo ✓');return}uxSetBusy(tagBtn,true,'Etiquetando…');await tagPhotosByIds(ids);photoItems.forEach(x=>{const sp=state.photos.find(f=>f.id===x.id);if(sp&&sp.ambiente)x.ambiente=sp.ambiente});renderPhotos()};const sortBtn=ov.querySelector('[data-sort-rooms]');if(sortBtn)sortBtn.onclick=()=>{const order=['fachada','piscina','sala','cozinha','suite','quarto','banheiro','varanda','churrasqueira','sauna','area-externa','garagem','vista','outros'];const before=[...photoItems];const rank=x=>{const i=order.indexOf(x.ambiente||'');return i<0?order.length:i};photoItems=[...photoItems].sort((a,b)=>rank(a)-rank(b));renderPhotos();sayUndo('Galeria ordenada por cômodo. Salva ao tocar em Salvar alterações.',()=>{photoItems=before;renderPhotos()})};ov.querySelectorAll('[data-photo-crop]').forEach(btn=>btn.onclick=()=>openPhotoCrop(Number(btn.dataset.photoCrop)));ov.querySelectorAll('[data-photo-up]').forEach(btn=>btn.onclick=()=>movePhoto(Number(btn.dataset.photoUp),-1));ov.querySelectorAll('[data-photo-down]').forEach(btn=>btn.onclick=()=>movePhoto(Number(btn.dataset.photoDown),1));ov.querySelectorAll('[data-photo-remove]').forEach(btn=>btn.onclick=()=>removePhoto(Number(btn.dataset.photoRemove)));let dragging=null;ov.querySelectorAll('[data-photo-drag]').forEach(tile=>{tile.ondragstart=e=>{dragging=Number(tile.dataset.photoDrag);e.dataTransfer.effectAllowed='move';tile.classList.add('dragging')};tile.ondragend=()=>{dragging=null;tile.classList.remove('dragging')};tile.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move'};tile.ondrop=e=>{e.preventDefault();const target=Number(tile.dataset.photoDrag);if(dragging!==null&&dragging!==target){const moved=photoItems.splice(dragging,1)[0];photoItems.splice(target,0,moved);dragging=null;renderPhotos()}};let touchStart=null,touchMoved=false;tile.ontouchstart=e=>{dragging=Number(tile.dataset.photoDrag);tile.classList.add('dragging');const t=e.touches?.[0];touchStart=t?{x:t.clientX,y:t.clientY}:null;touchMoved=false};tile.ontouchmove=e=>{const t=e.touches?.[0];if(touchStart&&t&&Math.hypot(t.clientX-touchStart.x,t.clientY-touchStart.y)>12)touchMoved=true};tile.ontouchend=e=>{if(dragging===null)return;const wasDrag=touchMoved;const t=e.changedTouches?.[0],targetTile=t?document.elementFromPoint(t.clientX,t.clientY)?.closest('[data-photo-drag]'):null,target=Number(targetTile?.dataset.photoDrag);if(wasDrag&&targetTile&&Number.isInteger(target)&&target!==dragging){const moved=photoItems.splice(dragging,1)[0];photoItems.splice(target,0,moved)}dragging=null;tile.classList.remove('dragging');if(wasDrag)renderPhotos()};tile.onclick=e=>{if(e.target.closest('.photo-controls'))return;const item=photoItems[Number(tile.dataset.photoDrag)];if(p?.id&&item?.kind==='saved'&&item.id)openRoomOrganizer(p.id,item.id,renderPhotos)}})};
 const movePhoto=(index,delta)=>{const target=index+delta;if(target<0||target>=photoItems.length)return;[photoItems[index],photoItems[target]]=[photoItems[target],photoItems[index]];renderPhotos()};
 const removePhoto=index=>{const photo=photoItems[index];if(!photo)return;if(photo.kind==='saved')removedPhotos.push(photo);else if(photo.kind==='new'||photo.kind==='new-video'){URL.revokeObjectURL(photo.preview);newFiles=newFiles.filter(file=>file!==photo.file)}photoItems.splice(index,1);renderPhotos()};
 ov.innerHTML=`<section class="modal"><div class="modal-head"><div><small class="kicker">IMÓVEIS</small><h2>${p?'Editar imóvel':'Novo imóvel'}</h2></div><button data-close aria-label="Fechar">×</button></div><form id="home-form" class="form"><div><label>Nome do anúncio</label><input name="titulo" value="${safe(p?.titulo||'')}" required placeholder="Casa Azul — Juquehy"></div><div><label>Apelido privado <small>(somente na área interna)</small></label><input name="apelido_privado" value="${safe(p?.apelido_privado||'')}" placeholder="Casa da esquina"><small class="field-help">Nunca será exibido no anúncio público ou no compartilhamento do imóvel.</small></div><div class="row"><div><label>Bairro</label><input name="bairro" value="${safe(p?.bairro||'')}"></div><div><label>Proprietário (interno)</label><input name="proprietario" list="owner-pick-list" value="${safe(p?.proprietario||'')}" placeholder="Nome do proprietário" autocomplete="off"><datalist id="owner-pick-list">${ownerOptionsHtml(p?.proprietario)}</datalist><small class="field-help">Escolha um proprietário cadastrado ou digite um novo nome.</small></div></div><div><label>Capacidade de hóspedes</label><input name="capacidade" type="number" min="1" value="${p?.capacidade||''}" required></div></div><div class="row"><div><label>Dormitórios</label><input name="dormitorios" type="number" min="0" value="${p?.dormitorios??''}" required></div><div><label>Suítes</label><input name="suites" type="number" min="0" value="${p?.suites??0}"></div></div><div><label>Distância da praia (m)</label><input name="distancia_praia" type="number" min="0" value="${p?.distancia_praia??''}"></div><section class="property-detail-editor"><h3>Características detalhadas</h3><div class="row"><div><label>Tipo de imóvel</label><select name="tipo_imovel"><option value="">Selecione</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(p?.detalhes?.tipo_imovel===v?'selected':'')+'>'+v+'</option>').join('')}</select></div><div><label>Banheiros</label><input name="banheiros" type="number" min="0" value="${p?.detalhes?.banheiros??''}"></div></div><div class="row"><div><label>Vagas de garagem</label><input name="vagas" type="number" min="0" value="${p?.detalhes?.vagas??''}"></div><div><label>Área útil (m²)</label><input name="area_m2" type="number" min="0" value="${p?.detalhes?.area_m2??''}"></div></div><div class="row"><div><label>Check-in</label><input name="checkin" value="${safe(p?.detalhes?.checkin||'')}" placeholder="Ex.: 16h"></div><div><label>Check-out</label><input name="checkout" value="${safe(p?.detalhes?.checkout||'')}" placeholder="Ex.: 13h"></div></div><label>Configuração das camas</label><textarea name="camas" rows="2" placeholder="Ex.: Suíte 1: cama de casal e solteiro; suíte 2: cama de casal">${safe(Array.isArray(p?.camas)?p.camas.join('\n'):p?.detalhes?.camas||'')}</textarea><label>Regras e observações</label><textarea name="regras" rows="2" placeholder="Ex.: Não permite festas; levar roupa de cama e banho">${safe(p?.detalhes?.regras||'')}</textarea><label>Informações adicionais</label><textarea name="observacoes" rows="2" placeholder="O que mais o hóspede precisa saber?">${safe(p?.detalhes?.observacoes||'')}</textarea></section><div class="amenity-editor"><label>Comodidades que valorizam o imóvel</label><div class="amenity-checks">${amenityOptions.map(name=>'<label><input type="checkbox" data-amenity="'+safe(name)+'" '+(amenityOrder.includes(name)?'checked':'')+'> '+safe(name)+'</label>').join('')}<label><input type="checkbox" name="ativo" ${p?.ativo!==false?'checked':''}> Ativo</label></div><p>Você pode mudar a ordem abaixo. As quatro primeiras ficam em destaque no anúncio.</p><div id="amenity-order-slot">${amenityOrderHtml()}</div></div><div class="description-ai-head"><label>Descrição do imóvel</label><button type="button" class="btn secondary" id="generate-description">✦ Gerar descrição com IA</button></div><textarea name="descricao" rows="5">${safe(p?.descricao||'')}</textarea><small class="field-help">A IA usa os dados cadastrados e o rascunho digitado como base. Revise o texto antes de salvar.</small><div id="photo-manager-slot">${photoHtml()}</div><label class="upload-zone" for="home-photos"><span class="upload-icon">＋</span><b>Adicionar fotos</b><small>Toque para escolher uma ou várias imagens</small><small>JPG, PNG ou WebP · até 25 MB por foto</small></label><input id="home-photos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><button type="button" id="add-video-link" class="btn secondary full">Adicionar link de vídeo</button><label class="upload-zone video-upload-zone" for="home-videos"><span class="upload-icon">▶</span><b>Enviar arquivo de vídeo</b><small>MP4, WebM ou MOV · a capa do vídeo é gerada automaticamente</small></label><input id="home-videos" type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden><div class="actions"><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" type="submit">${p?'Salvar alterações':'Cadastrar imóvel'}</button></div></form></section>`;
@@ -3368,7 +3464,10 @@ async function saveHomeInBackground(draft){
   return;
  }
  let sync=null;
- try{sync=await syncHomeMedia(savedId,photoItems,removedPhotos);}
+ try{sync=await syncHomeMedia(savedId,photoItems,removedPhotos);
+  const newIds=classifyAfterSync[savedId]||[];delete classifyAfterSync[savedId];
+  if(newIds.length)tagPhotosByIds(newIds).catch(()=>{});
+ }
  catch(error){sync=bgSync[savedId]||{total:photoItems.length+removedPhotos.length,done:0,failed:photoItems.length};}
  const failed=sync?sync.failed:0;
  if(bgSync[savedId]===sync)delete bgSync[savedId];
@@ -3402,6 +3501,7 @@ function rollbackOptimisticSave(draft){
  delete bgSync[tempId];if(isEdit)delete bgSync[realId];
  delete syncRemovedPhotoIds[tempId];if(isEdit)delete syncRemovedPhotoIds[realId];
 }
+const classifyAfterSync={};
 async function syncHomeMedia(homeId,items,removed){
  const sync=bgSync[homeId]||(bgSync[homeId]={total:items.length+removed.length,done:0,failed:0});
  sync.total=items.length+removed.length;
@@ -3464,6 +3564,7 @@ async function processHomeMediaItem(homeId,photo,i,isCover){
  const legenda=photo.kind==='new-video'?videoLegenda(await uploadVideoPoster(photo.preview||publicUrl,homeId)):file.name;
  const r=await dbOk(db.from('mare_fotos_imovel').insert({imovel_id:homeId,user_id:state.user.id,url:finalPhotoUrl,legenda,ordem:i,capa:isCover}).select('id,imovel_id,ordem,url,legenda,capa'));
  applySavedPhoto(homeId,photo,r.data);
+ (classifyAfterSync[homeId]=classifyAfterSync[homeId]||[]).push(r.data.id);
 }
 function applySavedPhoto(homeId,photo,row){
  const op=photo._optimistic;

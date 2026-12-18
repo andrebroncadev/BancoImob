@@ -254,7 +254,8 @@ function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = []
   const photos = allFotos.filter(isPublicImage).sort(byOrdem);
   const videos = allFotos.filter(isPublicVideo).sort(byOrdem);
   const cover = photos.find(photo => photo.capa) || photos[0] || null;
-  const ROOMS = [['sala','Sala'],['cozinha','Cozinha'],['quarto','Quarto'],['suite','Suíte'],['banheiro','Banheiro'],['piscina','Piscina'],['sauna','Sauna'],['varanda','Varanda'],['area-externa','Área externa'],['fachada','Fachada'],['outros','Outros']];
+  const ROOMS = [['fachada','Fachada'],['piscina','Piscina'],['sala','Sala'],['cozinha','Cozinha'],['suite','Suíte'],['quarto','Quarto'],['banheiro','Banheiro'],['varanda','Varanda'],['churrasqueira','Churrasqueira'],['sauna','Sauna'],['area-externa','Área externa'],['garagem','Garagem'],['vista','Vista'],['outros','Outros']];
+  const roomLabelOf = slug => (ROOMS.find(([r]) => r === slug) || [])[1] || '';
   const roomSlugs = new Set(ROOMS.map(([slug]) => slug));
   const roomOf = foto => roomSlugs.has(String(foto?.ambiente || '')) ? String(foto.ambiente) : '';
   const toItem = (foto, type) => type === 'video'
@@ -326,7 +327,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const hero = !heroItem
     ? '<div class="hero-placeholder">Fotos em breve</div>'
     : heroItem.type === 'image'
-      ? '<img class="hero-image" src="' + escapeHtml(heroItem.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async">'
+      ? '<img class="hero-image" src="' + escapeHtml(heroItem.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async">' + (heroItem.ambiente ? '<span class="room-tag room-tag-hero">' + roomLabelOf(heroItem.ambiente) + '</span>' : '')
       : heroItem.poster
         ? '<img class="hero-image" src="' + escapeHtml(heroItem.poster) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async"><span class="hero-play" aria-hidden="true">▶</span>'
         : heroItem.embed && !/\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(heroItem.embed)
@@ -340,8 +341,8 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       (item.poster
         ? '<img src="' + escapeHtml(item.poster) + '" alt="Vídeo do imóvel" loading="lazy" decoding="async">'
         : '<span class="video-thumb-placeholder">Vídeo do imóvel</span>') +
-      playBadge + '</figure>'
-    : '<figure data-lb="' + index + '"' + (item.ambiente ? ' data-ambiente="' + item.ambiente + '"' : '') + '><img src="' + escapeHtml(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async"></figure>';
+      playBadge + (item.ambiente ? '<span class="room-tag">' + roomLabelOf(item.ambiente) + '</span>' : '') + '</figure>'
+    : '<figure data-lb="' + index + '"' + (item.ambiente ? ' data-ambiente="' + item.ambiente + '"' : '') + '><img src="' + escapeHtml(item.url) + '" alt="Foto do imóvel" loading="lazy" decoding="async">' + (item.ambiente ? '<span class="room-tag">' + roomLabelOf(item.ambiente) + '</span>' : '') + '</figure>';
   const roomsPresent = ROOMS
     .map(([slug, label]) => ({ slug, label, count: ordered.filter(item => item.ambiente === slug).length }))
     .filter(room => room.count > 0);
@@ -349,10 +350,23 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     ? '<div class="room-chips"><button type="button" class="room-chip" data-room="__all">Todas · ' + ordered.length + '</button>' +
       roomsPresent.map(room => '<button type="button" class="room-chip" data-room="' + room.slug + '">' + room.label + ' · ' + room.count + '</button>').join('') + '</div>'
     : '';
+  const groupedGalleryHtml = roomsPresent.length
+    ? ROOMS.map(([slug, label]) => {
+        const group = rest.map((item, i) => ({ item, index: i + 1 })).filter(x => x.item.ambiente === slug);
+        if (!group.length) return '';
+        return '<h3 class="gallery-room-title">' + label + ' <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3>' +
+          '<div class="strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>';
+      }).join('') + (() => {
+        const group = rest.map((item, i) => ({ item, index: i + 1 })).filter(x => !x.item.ambiente);
+        return group.length
+          ? '<h3 class="gallery-room-title">Outras fotos <small>' + group.length + (group.length === 1 ? ' foto' : ' fotos') + '</small></h3><div class="strip">' + group.map(x => figureHtml(x.item, x.index)).join('') + '</div>'
+          : '';
+      })()
+    : '';
   const galleryHtml = rest.length
-    ? '<section class="section"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' + roomChipsHtml +
-      '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
-      '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
+    ? '<section class="section" data-track-section="fotos"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' + roomChipsHtml +
+      (groupedGalleryHtml || ('<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
+      '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>')) + '</section>'
     : '';
   /* Tela de avaliação (?avaliar=1): só hero + slider de fotos +
    * formulário. Slider com todas as fotos, deslize horizontal. */
@@ -362,12 +376,12 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       '</div><p class="photo-slider-hint">Deslize para ver as fotos · toque para ampliar</p></section>'
     : '';
   const factsHtml = facts.map((fact, i) => '<span class="fact assemble" style="--i:' + i + '">' + escapeHtml(fact) + '</span>').join('');
-  const amenityRoom = { 'piscina': 'piscina', 'piscina privativa': 'piscina', 'sauna': 'sauna', 'varanda': 'varanda', 'churrasqueira': 'area-externa' };
+  const amenityRoom = { 'piscina': 'piscina', 'piscina privativa': 'piscina', 'piscina aquecida': 'piscina', 'sauna': 'sauna', 'varanda': 'varanda', 'sacada': 'varanda', 'churrasqueira': 'churrasqueira', 'área gourmet': 'churrasqueira', 'ar-condicionado': 'suite', 'climatizada': 'suite', 'cozinha equipada': 'cozinha', 'vaga de garagem': 'garagem', 'vista para o mar': 'vista', 'pé na areia': 'vista', 'jacuzzi': 'area-externa', 'jardim': 'area-externa', 'ducha externa': 'area-externa', 'sala de jogos': 'sala', 'tv a cabo': 'sala', 'berço infantil': 'quarto', 'banheira infantil': 'banheiro' };
   const amenitiesHtml = amenities.length
-    ? '<section class="section"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map((item, i) => {
+    ? '<section class="section" data-track-section="comodidades"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map((item, i) => {
         const room = amenityRoom[String(item).toLowerCase()];
         return room && roomsPresent.some(r => r.slug === room)
-          ? '<button type="button" class="tag-btn assemble" style="--i:' + i + '" data-room="' + room + '">' + escapeHtml(item) + ' · ver fotos</button>'
+          ? '<button type="button" class="tag-btn assemble" style="--i:' + i + '" data-amenity-room="' + room + '" data-amenity="' + escapeHtml(item) + '">' + escapeHtml(item) + ' · ver foto</button>'
           : '<span class="assemble" style="--i:' + i + '">' + escapeHtml(item) + '</span>';
       }).join('') + '</div></section>'
     : '';
@@ -391,7 +405,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     } catch { return ''; }
   })();
   const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
-    ? '<section class="broker-contact"><div class="broker-contact-card">' +
+    ? '<section class="broker-contact" data-track-section="corretor"><div class="broker-contact-card">' +
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '" loading="lazy" decoding="async">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
       '<div class="broker-contact-details"><b>' + escapeHtml(broker.nome || 'Atendimento') + '</b>' +
       (broker.creci ? '<small>CRECI ' + escapeHtml(broker.creci) + '</small>' : '') +
@@ -405,7 +419,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const descriptionLong = description.length > 520;
   const descriptionParagraphs = description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</p>').join('');
   const descriptionHtml = description
-    ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description' + (descriptionLong ? ' description-long' : '') + '"' + (descriptionLong ? ' data-description' : '') + '>' +
+    ? '<section class="section" data-track-section="descricao"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description' + (descriptionLong ? ' description-long' : '') + '"' + (descriptionLong ? ' data-description' : '') + '>' +
       (descriptionLong
         ? '<div class="description-body is-collapsed">' + descriptionParagraphs + '</div><button type="button" class="description-toggle" aria-expanded="false">Ver mais</button>'
         : descriptionParagraphs) +
@@ -433,7 +447,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   /* Comentários/estrelas só com avaliação APROVADA (getReviews filtra
    * status=aprovado); pendente/recusada nunca aparece aqui. */
   const commentsHtml = !avaliar && reviews.length
-    ? '<section class="section" id="comentarios"><div class="section-head"><span class="kicker">Quem já ficou</span><h2>Comentários ' + starsHtml(avg) + ' <small class="review-avg">' + avg.toFixed(1).replace('.', ',') + ' de 10 · ' + reviews.length + (reviews.length === 1 ? ' avaliação' : ' avaliações') + '</small></h2></div>' +
+    ? '<section class="section" id="comentarios" data-track-section="avaliacoes"><div class="section-head"><span class="kicker">Quem já ficou</span><h2>Comentários ' + starsHtml(avg) + ' <small class="review-avg">' + avg.toFixed(1).replace('.', ',') + ' de 10 · ' + reviews.length + (reviews.length === 1 ? ' avaliação' : ' avaliações') + '</small></h2></div>' +
       reviews.map(r => '<article class="review-card">' + starsHtml(r.nota) +
         (r.comentario ? '<p>' + escapeHtml(r.comentario) + '</p>' : '') +
         '<small>' + escapeHtml(r.nome || 'Hóspede') + ' · nota ' + Number(r.nota) + ' de 10</small></article>').join('') +
@@ -559,7 +573,7 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
 .fact{font-size:12px;font-weight:600;padding:9px 13px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}
 .gallery-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
-.room-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.room-tag{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.66);color:#e8d6aa;border:1px solid #ffffff2e;border-radius:30px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;backdrop-filter:blur(4px)}.room-tag-hero{left:14px;bottom:14px}.gallery-room-title{margin:18px 2px 10px;font-size:16px;color:var(--navy)}.gallery-room-title small{opacity:.65;font-weight:600;font-size:12px}.room-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .room-chips::-webkit-scrollbar{display:none}
 .room-chip{flex:0 0 auto;border:1px solid var(--line);background:#fffefa;color:var(--navy);border-radius:30px;padding:9px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
 .room-chip:hover{border-color:var(--gold)}
@@ -748,7 +762,7 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 <body>
 ${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>'}
 <main class="container">
-<section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
+<section class="hero" id="hero" data-track-section="fotos">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
 ${avaliar?'':`<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>`}
 ${avaliar?sliderHtml:galleryHtml}
 ${avaliar?'':amenitiesHtml}
@@ -774,13 +788,13 @@ ${avaliar?'':reserveHtml}
 </div>
 <script>
 (function(){
-var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var ROOM_LABELS={sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',piscina:'Piscina',sauna:'Sauna',varanda:'Varanda','area-externa':'Área externa',fachada:'Fachada',outros:'Outros'};
+var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var ROOM_LABELS={fachada:'Fachada',piscina:'Piscina',sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',varanda:'Varanda',churrasqueira:'Churrasqueira',sauna:'Sauna','area-externa':'Área externa',garagem:'Garagem',vista:'Vista',outros:'Outros'};
 function stopMedia(){if(vid){vid.pause();vid.removeAttribute('src');vid.load();}if(frame)frame.removeAttribute('src');}
 function show(n){if(!view.length)return;i=(n+view.length)%view.length;var item=view[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
 if(item.type==='video'&&item.embed&&!/\\.(mp4|webm|mov|m4v)(?:$|\\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
 else if(item.type==='video'){vid.src=item.url;if(item.poster)vid.poster=item.poster;else vid.removeAttribute('poster');vid.hidden=false;}
 else{img.src=item.url;img.alt='Foto do imóvel';img.hidden=false;}
-cap.textContent=(i+1)+' / '+view.length;var ratio=view.length>1?(i/(view.length-1)):0;if(scrubFill)scrubFill.style.width=(ratio*100)+'%';if(scrubThumb)scrubThumb.style.left=(ratio*100)+'%';if(scrub)scrub.style.display=view.length>1?'':'none';if(hint)hint.hidden=hintSeen||view.length<2;box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
+cap.textContent=(i+1)+' / '+view.length+(item.ambiente&&ROOM_LABELS[item.ambiente]?' · '+ROOM_LABELS[item.ambiente]:'');var ratio=view.length>1?(i/(view.length-1)):0;if(scrubFill)scrubFill.style.width=(ratio*100)+'%';if(scrubThumb)scrubThumb.style.left=(ratio*100)+'%';if(scrub)scrub.style.display=view.length>1?'':'none';if(hint)hint.hidden=hintSeen||view.length<2;box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 function hide(){stopMedia();box.classList.remove('open');box.setAttribute('aria-hidden','true');document.body.style.overflow='';}
 var scrub=document.getElementById('lightbox-scrub');var scrubFill=document.getElementById('lightbox-scrub-fill');var scrubThumb=document.getElementById('lightbox-scrub-thumb');var hint=document.getElementById('lightbox-hint');var hintSeen=false;try{hintSeen=localStorage.getItem('bancoimob:lb-hint')==='1';}catch(e){}
 function dismissHint(){if(hint)hint.hidden=true;if(!hintSeen){hintSeen=true;try{localStorage.setItem('bancoimob:lb-hint','1');}catch(e){}}}
@@ -802,17 +816,18 @@ document.addEventListener('keydown',function(e){if(!box.classList.contains('open
 var grid=document.getElementById('photo-grid');var gridBody=document.getElementById('photo-grid-body');var gridTitle=document.getElementById('photo-grid-title');var gridY=0;
 if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
 function gridClose(restore){if(!grid)return;grid.classList.remove('open');grid.setAttribute('aria-hidden','true');document.body.style.overflow='';if(restore)window.scrollTo(0,gridY);}
-function gridFigure(item,n,pos){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'" data-grid-pos="'+pos+'"'+(item.ambiente?' data-grid-room="'+item.ambiente+'"':'')+'>'+thumb+'</figure>';}
+function gridFigure(item,n,pos){var thumb=item.type==='video'?(item.poster?'<img src="'+item.poster.replace(/"/g,'&quot;')+'" alt="Vídeo do imóvel" loading="lazy" decoding="async">':'<span class="video-thumb-placeholder">Vídeo do imóvel</span>')+'<span class="play-badge" aria-hidden="true">▶</span>':'<img src="'+item.url.replace(/"/g,'&quot;')+'" alt="Foto do imóvel" loading="lazy" decoding="async">';return '<figure data-grid-lb="'+n+'" data-grid-pos="'+pos+'"'+(item.ambiente?' data-grid-room="'+item.ambiente+'"':'')+'>'+thumb+(item.ambiente&&ROOM_LABELS[item.ambiente]?'<span class="room-tag">'+ROOM_LABELS[item.ambiente]+'</span>':'')+'</figure>';}
 function gridOpen(room){if(!grid||!gridBody||!LB.length)return;gridFilter=room||'';var entries=LB.map(function(item,n){return{item:item,n:n};});var html='';
 if(gridFilter){var filtered=entries.filter(function(x){return x.item.ambiente===gridFilter;});html='<div class="photo-grid-cols">'+filtered.map(function(x,pos){return gridFigure(x.item,x.n,pos);}).join('')+'</div>';if(gridTitle)gridTitle.textContent=(ROOM_LABELS[gridFilter]||'Galeria')+' · '+filtered.length+(filtered.length===1?' foto':' fotos');}
 else{var anyRoom=entries.some(function(x){return x.item.ambiente;});if(gridTitle)gridTitle.textContent='Galeria · '+LB.length+(LB.some(function(item){return item.type==='video';})?' itens':' fotos');
 if(!anyRoom){html='<div class="photo-grid-cols">'+entries.map(function(x){return gridFigure(x.item,x.n,x.n);}).join('')+'</div>';}
-else{var order=['sala','cozinha','quarto','suite','banheiro','piscina','sauna','varanda','area-externa','fachada','outros',''];html=order.map(function(slug){var group=entries.filter(function(x){return (x.item.ambiente||'')===slug;});if(!group.length)return '';return '<h3 class="photo-grid-room">'+(slug?(ROOM_LABELS[slug]||slug):'Outras fotos')+' · '+group.length+'</h3><div class="photo-grid-cols">'+group.map(function(x){return gridFigure(x.item,x.n,x.n);}).join('')+'</div>';}).join('');}}
+else{var order=['fachada','piscina','sala','cozinha','suite','quarto','banheiro','varanda','churrasqueira','sauna','area-externa','garagem','vista','outros',''];html=order.map(function(slug){var group=entries.filter(function(x){return (x.item.ambiente||'')===slug;});if(!group.length)return '';return '<h3 class="photo-grid-room">'+(slug?(ROOM_LABELS[slug]||slug):'Outras fotos')+' · '+group.length+'</h3><div class="photo-grid-cols">'+group.map(function(x){return gridFigure(x.item,x.n,x.n);}).join('')+'</div>';}).join('');}}
 gridBody.innerHTML=html;gridBody.scrollTop=0;
 gridBody.querySelectorAll('[data-grid-lb]').forEach(function(f){f.addEventListener('click',function(){gridClose(false);if(gridFilter){view=LB.filter(function(item){return item.ambiente===gridFilter;});show(Number(f.dataset.gridPos));}else{view=LB;show(Number(f.dataset.gridLb));}});});
 gridY=window.scrollY;grid.classList.add('open');grid.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 var go=document.getElementById('gallery-open');if(go)go.addEventListener('click',function(){gridOpen('');});
 document.querySelectorAll('[data-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.room;gridOpen(room==='__all'?'':room);});});
+document.querySelectorAll('[data-amenity-room]').forEach(function(b){b.addEventListener('click',function(){var room=b.dataset.amenityRoom;var filtered=LB.filter(function(item){return item.ambiente===room;});if(!filtered.length)return;view=filtered;show(0);});});
 var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('click',function(){gridClose(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
 })();
@@ -832,10 +847,10 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify']);
-const AMBIENTES = new Set(['sala', 'cozinha', 'quarto', 'suite', 'banheiro', 'piscina', 'sauna', 'varanda', 'area-externa', 'fachada', 'outros']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify', 'section_time', 'photo_view', 'amenity_click']);
+const AMBIENTES = new Set(['fachada', 'piscina', 'sala', 'cozinha', 'suite', 'quarto', 'banheiro', 'varanda', 'churrasqueira', 'sauna', 'area-externa', 'garagem', 'vista', 'outros']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
-const SECTIONS = new Set(['fotos', 'descricao', 'fim']);
+const SECTIONS = new Set(['fotos', 'descricao', 'comodidades', 'calendario', 'avaliacoes', 'corretor', 'fim']);
 const DEVICES = new Set(['celular', 'tablet', 'pc']);
 /* Atenção: "whatsapp" solto NÃO entra aqui. Quem abre o link dentro do
  * WhatsApp navega com um UA de navegador comum (Mozilla/5.0 ... WhatsApp/x)
@@ -895,7 +910,8 @@ function cleanEvent(raw) {
     max_photo_index: intIn(raw.max_photo_index, 0, 1000),
     photo_total: intIn(raw.photo_total, 0, 1000),
     photos_viewed: intIn(raw.photos_viewed, 0, 1000),
-    ambiente: (type === 'room_click' || type === 'slider_open' || type === 'slider_nav') && AMBIENTES.has(text(raw.ambiente, 30)) ? text(raw.ambiente, 30) : null,
+    ambiente: (type === 'room_click' || type === 'slider_open' || type === 'slider_nav' || type === 'photo_view' || type === 'amenity_click') && AMBIENTES.has(text(raw.ambiente, 30)) ? text(raw.ambiente, 30) : null,
+    detalhe: (type === 'section_time' || type === 'amenity_click') ? (text(raw.detalhe, 80) || null) : null,
     referrer: text(raw.referrer, 300) || null,
     origem: origemOf(raw),
     device_type: DEVICES.has(text(raw.device_type, 10)) ? text(raw.device_type, 10) : null,
@@ -977,11 +993,15 @@ async function handleTrackEvent(req, res) {
     });
     let response = await insert(rows);
     if (!response.ok) {
+      /* Coluna detalhe ainda não criada: grava sem ela. */
+      response = await insert(rows.map(({ detalhe, ...row }) => row));
+    }
+    if (!response.ok) {
       /* Migration nova ainda não aplicada: tenta gravar o núcleo antigo
        * (sem ref/fotos distintas/cliques novos) para não parar a medição. */
       const legacyRows = rows
         .filter(row => LEGACY_EVENT_TYPES.has(row.event_type))
-        .map(({ photos_viewed, ambiente, ...row }) => row);
+        .map(({ photos_viewed, ambiente, detalhe, ...row }) => row);
       if (legacyRows.length) response = await insert(legacyRows);
     }
     if (!response.ok) {

@@ -1516,3 +1516,16 @@ html[data-theme="dark"] .modal-head .logout-btn{color:#ff8a80}
 ::view-transition-new(root){z-index:2}
 .theme-veil{position:fixed;inset:0;z-index:200;pointer-events:none}
 .modal-head .theme-btn{color:var(--theme-text,#28292d)}
+
+/* Etiquetagem de fotos com IA: pílula de progresso sem travar a tela */
+.photo-tag-progress{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:90;display:flex;align-items:center;gap:10px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#17345b);border:1px solid var(--theme-line,#e8e1d3);border-radius:30px;padding:10px 14px;box-shadow:0 12px 32px rgba(10,20,34,.22);font-size:13px;font-weight:700;max-width:calc(100vw - 24px)}
+.photo-tag-progress-bar{width:90px;height:6px;border-radius:6px;background:var(--theme-line,#e8e1d3);overflow:hidden;flex:none}
+.photo-tag-progress-bar i{display:block;height:100%;background:var(--theme-gold,#b49350);border-radius:6px;transition:width .3s ease}
+.photo-tag-progress button{border:0;background:transparent;color:inherit;font:inherit;font-weight:800;cursor:pointer;padding:4px 2px}
+.photo-tag-progress button:disabled{opacity:.5}
+/* Atividade no anúncio (Acessos) */
+.analytics-activity h3{margin:16px 0 8px;font-size:14px}
+.analytics-activity-row{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:13px}
+.analytics-activity-row span:first-child{width:130px;flex:none}
+.analytics-activity-bar{flex:1;height:8px;border-radius:8px;background:var(--theme-line,#e8e1d3);overflow:hidden}
+.analytics-activity-bar i{display:block;height:100%;background:var(--theme-gold,#b49350);border-radius:8px}

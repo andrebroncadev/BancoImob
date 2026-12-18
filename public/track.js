@@ -405,13 +405,76 @@
     var sections = {};
     function sectionElements() {
       var out = [];
-      var gallery = document.querySelector('#gallery-open');
-      if (gallery) out.push(['fotos', gallery.closest('section') || gallery]);
-      var desc = document.querySelector('.description');
-      if (desc) out.push(['descricao', desc.closest('section') || desc]);
+      var seen = {};
+      document.querySelectorAll('[data-track-section]').forEach(function (el) {
+        var name = el.getAttribute('data-track-section');
+        if (name && !seen[name]) { seen[name] = true; out.push([name, el]); }
+      });
+      if (!seen.fotos) {
+        var gallery = document.querySelector('#gallery-open');
+        if (gallery) out.push(['fotos', gallery.closest('section') || gallery]);
+      }
+      if (!seen.descricao) {
+        var desc = document.querySelector('.description');
+        if (desc) out.push(['descricao', desc.closest('section') || desc]);
+      }
       var footer = document.querySelector('.footer, footer');
       if (footer) out.push(['fim', footer]);
       return out;
+    }
+    /* Atividade estilo Shopify: tempo visível por seção do anúncio
+     * (fotos, comodidades, descrição, avaliações, corretor). Só
+     * comportamento dentro do anúncio, sem dado pessoal novo. */
+    var sectionMs = {};
+    var sectionVisibleSince = {};
+    function sectionTick() {
+      var now = Date.now();
+      Object.keys(sectionVisibleSince).forEach(function (name) {
+        if (sectionVisibleSince[name]) {
+          sectionMs[name] = (sectionMs[name] || 0) + (now - sectionVisibleSince[name]);
+          sectionVisibleSince[name] = document.visibilityState === 'visible' ? now : null;
+        }
+      });
+    }
+    function flushActivity() {
+      sectionTick();
+      Object.keys(sectionMs).forEach(function (name) {
+        var seconds = Math.round(sectionMs[name] / 1000);
+        if (seconds >= 2) {
+          push('section_time', { detalhe: name, duration_seconds: seconds, sections: [name], scroll_pct: maxScroll });
+          sectionMs[name] = 0;
+        }
+      });
+      flushPhotoDwell(true);
+    }
+    if (window.IntersectionObserver) {
+      var sectionObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var name = entry.target.getAttribute('data-track-section');
+          if (!name) return;
+          sectionTick();
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.3) {
+            sections[name] = true;
+            if (!sectionVisibleSince[name] && document.visibilityState === 'visible') sectionVisibleSince[name] = Date.now();
+          } else {
+            sectionVisibleSince[name] = null;
+          }
+        });
+      }, { threshold: [0, 0.3, 0.6] });
+      document.querySelectorAll('[data-track-section]').forEach(function (el) { sectionObserver.observe(el); });
+    }
+    /* Foto onde a pessoa parou no slider + tempo nela. */
+    var photoDwell = null;
+    var ROOM_BY_LABEL = { 'Fachada': 'fachada', 'Piscina': 'piscina', 'Sala': 'sala', 'Cozinha': 'cozinha', 'Quarto': 'quarto', 'Suíte': 'suite', 'Banheiro': 'banheiro', 'Varanda': 'varanda', 'Churrasqueira': 'churrasqueira', 'Sauna': 'sauna', 'Área externa': 'area-externa', 'Garagem': 'garagem', 'Vista': 'vista', 'Outros': 'outros' };
+    function flushPhotoDwell(keepCurrent) {
+      if (!photoDwell) return;
+      var seconds = Math.round((Date.now() - photoDwell.since) / 1000);
+      if (seconds >= 2) {
+        var extra = { max_photo_index: photoDwell.index + 1, photo_total: photoDwell.total, duration_seconds: seconds };
+        if (photoDwell.ambiente) extra.ambiente = photoDwell.ambiente;
+        push('photo_view', extra);
+      }
+      photoDwell = keepCurrent ? { index: photoDwell.index, total: photoDwell.total, ambiente: photoDwell.ambiente, since: Date.now() } : null;
     }
     function measureScroll() {
       var doc = document.documentElement;
@@ -514,6 +577,12 @@
         flush();
         return;
       }
+      var amenityBtn = event.target.closest && event.target.closest('[data-amenity-room]');
+      if (amenityBtn) {
+        push('amenity_click', { detalhe: String(amenityBtn.dataset.amenity || '').slice(0, 80), ambiente: amenityBtn.dataset.amenityRoom, scroll_pct: maxScroll });
+        flush();
+        return;
+      }
       var roomBtn = event.target.closest && event.target.closest('[data-room]');
       if (roomBtn) {
         var room = roomBtn.dataset.room;
@@ -551,6 +620,15 @@
         var index = Number(m[1]) - 1;
         var total = Number(m[2]);
         notePhoto(index, total);
+        var roomMatch = String(caption.textContent || '').match(/·\s*(.+)$/);
+        var roomSlug = roomMatch ? (ROOM_BY_LABEL[roomMatch[1].trim()] || '') : '';
+        var boxOpenNow = Boolean(box && box.classList.contains('open'));
+        if (boxOpenNow && (!photoDwell || photoDwell.index !== index)) {
+          flushPhotoDwell(false);
+          photoDwell = { index: index, total: total, ambiente: roomSlug, since: Date.now() };
+        } else if (!boxOpenNow && photoDwell) {
+          flushPhotoDwell(false);
+        }
         var isOpen = Boolean(box && box.classList.contains('open'));
         if (!isOpen) { sliderCaptionIndex = -1; return; }
         if (sliderCaptionIndex >= 0 && index !== sliderCaptionIndex) {
@@ -1042,11 +1120,12 @@
     else setTimeout(flush, 300);
 
     setInterval(function () {
-      if (document.visibilityState === 'visible') { pushEngagement(false); flush(); }
+      if (document.visibilityState === 'visible') { flushActivity(); pushEngagement(false); flush(); }
     }, 30000);
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
         if (visibleSince) { activeMs += Date.now() - visibleSince; visibleSince = null; }
+        flushActivity();
         pushEngagement(true);
         flush();
       } else if (!visibleSince) {
@@ -1055,6 +1134,7 @@
     });
     window.addEventListener('pagehide', function () {
       if (visibleSince) { activeMs += Date.now() - visibleSince; visibleSince = null; }
+      flushActivity();
       pushEngagement(true);
       flush();
     });

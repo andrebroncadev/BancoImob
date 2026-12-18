@@ -108,7 +108,7 @@ function startOfDaySaoPaulo(now) {
   shifted.setUTCHours(0, 0, 0, 0);
   return shifted.getTime() + 3 * 3600000;
 }
-const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'phone_click', 'contact_click', 'availability_click'];
+const CLICK_TYPES = ['share_click', 'expand_click', 'location_click', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'phone_click', 'contact_click', 'availability_click', 'amenity_click'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function emptyStats() {
@@ -282,6 +282,7 @@ function visitorDetails(events, limit = 100) {
         acessos: 0, tempoSeg: 0, rolagem: 0, galeria: 0, slider: 0, reacao: null,
         fotos: 0, fotosDistintas: 0, fotoTotal: 0, secoes: [],
         cliques: Object.fromEntries(CLICK_TYPES.map(type => [type, 0])),
+        atividade: { secoesTempo: {}, fotosParadas: [], comodidades: {} },
         _sessions: new Set(), eventos: []
       };
       v._homes.set(e.imovel_id, home);
@@ -301,10 +302,23 @@ function visitorDetails(events, limit = 100) {
       v.reacao = reacao;
       home.reacao = reacao;
     }
-    const tempoKey = e.session_id + '|' + e.imovel_id;
-    const tempoSessao = v._tempoSessoes.get(tempoKey) || { imovel_id: e.imovel_id, duracao: 0 };
-    tempoSessao.duracao = Math.max(tempoSessao.duracao, Number(e.duration_seconds) || 0);
-    v._tempoSessoes.set(tempoKey, tempoSessao);
+    if (e.event_type !== 'section_time' && e.event_type !== 'photo_view') {
+      const tempoKey = e.session_id + '|' + e.imovel_id;
+      const tempoSessao = v._tempoSessoes.get(tempoKey) || { imovel_id: e.imovel_id, duracao: 0 };
+      tempoSessao.duracao = Math.max(tempoSessao.duracao, Number(e.duration_seconds) || 0);
+      v._tempoSessoes.set(tempoKey, tempoSessao);
+    }
+    /* Atividade no anúncio: tempo por seção, foto onde parou e
+     * comodidade tocada (eventos novos; sem eles, fica vazio). */
+    if (e.event_type === 'section_time' && e.detalhe) {
+      home.atividade.secoesTempo[e.detalhe] = (home.atividade.secoesTempo[e.detalhe] || 0) + (Number(e.duration_seconds) || 0);
+    }
+    if (e.event_type === 'photo_view') {
+      home.atividade.fotosParadas.push({ foto: Number(e.max_photo_index) || 0, ambiente: e.ambiente || null, segundos: Number(e.duration_seconds) || 0, t: e.created_at });
+    }
+    if (e.event_type === 'amenity_click' && e.detalhe) {
+      home.atividade.comodidades[e.detalhe] = (home.atividade.comodidades[e.detalhe] || 0) + 1;
+    }
     home.rolagem = Math.max(home.rolagem, Number(e.scroll_pct) || 0);
     home.fotos = Math.max(home.fotos, Number(e.max_photo_index) || 0);
     home.fotosDistintas = Math.max(home.fotosDistintas, Number(e.photos_viewed) || 0);
@@ -325,8 +339,8 @@ function visitorDetails(events, limit = 100) {
       entry.rolagem = Math.max(entry.rolagem, Number(e.scroll_pct) || 0);
       entry.fotosDistintas = Math.max(entry.fotosDistintas, Number(e.photos_viewed) || 0);
       entry.foto = Math.max(entry.foto, Number(e.max_photo_index) || 0);
-    } else if (e.event_type === 'pageview' || e.event_type === 'identify' || CLICK_TYPES.includes(e.event_type)) {
-      home.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id, ambiente: e.ambiente || null, foto: Number(e.max_photo_index) || 0, fotoTotal: Number(e.photo_total) || 0 });
+    } else if (e.event_type === 'pageview' || e.event_type === 'identify' || CLICK_TYPES.includes(e.event_type) || e.event_type === 'section_time' || e.event_type === 'photo_view') {
+      home.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id, ambiente: e.ambiente || null, detalhe: e.detalhe || null, duracao: Number(e.duration_seconds) || 0, foto: Number(e.max_photo_index) || 0, fotoTotal: Number(e.photo_total) || 0 });
     }
   }
   /* Código sequencial #1, #2, #3... pela ordem do primeiro acesso
@@ -390,7 +404,7 @@ async function handleAnalytics(cfg, res, user) {
      * colunas faltando, algum degrau lê o que existir e a leitura
      * atual nunca quebra — só a tela/idioma somem da assinatura. */
     const assinaturaSelect = ',screen_width,screen_height,language';
-    const fullBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ambiente,origem,device_type,browser,os';
+    const fullBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,ambiente,detalhe,origem,device_type,browser,os';
     const midBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,photos_viewed,origem,device_type,browser,os';
     const legacyBaseSelect = 'imovel_id,visitor_id,session_id,event_type,visitor_name,duration_seconds,scroll_pct,sections,max_photo_index,photo_total,origem,device_type,browser,os';
     const selectChain = [
@@ -407,7 +421,7 @@ async function handleAnalytics(cfg, res, user) {
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
       const missingTable = response.status === 404 || /mare_anuncio_eventos|PGRST205|42P01|does not exist|schema cache/i.test(detail);
-      const missingColumns = /photos_viewed|ambiente|screen_width|screen_height|language|PGRST204|42703|column/i.test(detail);
+      const missingColumns = /photos_viewed|ambiente|detalhe|screen_width|screen_height|language|PGRST204|42703|column/i.test(detail);
       if (missingColumns && !/relation .* does not exist/i.test(detail)) {
         for (const select of selectChain.slice(1)) {
           usedSelect = select;

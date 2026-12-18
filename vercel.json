@@ -31,6 +31,10 @@
     {
       "source": "/api/whatsapp-webhook",
       "destination": "/api/webhook-whatsapp?__route=waha"
+    },
+    {
+      "source": "/api/classify-photos",
+      "destination": "/api/generate-description?__route=classify-photos"
     }
   ],
   "headers": [
