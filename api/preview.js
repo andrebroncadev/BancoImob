@@ -1,3 +1,5 @@
+import { handlePushRoute, notifyImovelEvent, pushCooldownActive } from './_push.js';
+
 const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const origin = 'https://bancoimob-bronca.vercel.app';
@@ -212,7 +214,7 @@ async function handleReview(req, res) {
       const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel?id=eq.' + encodeURIComponent(pending.id) + '&status=eq.pendente', {
         method: 'PATCH', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(payload)
       }).catch(() => null);
-      if (r && r.ok) return res.status(200).json({ ok: true, status: 'pendente', editando: true });
+      if (r && r.ok) { await notifyImovelEvent({ imovelId, title: 'Avaliação pendente', body: 'Avaliação editada aguardando aprovação em {titulo}.', url: '/?push=avaliacoes', tag: 'bi-avaliacao-' + imovelId }); return res.status(200).json({ ok: true, status: 'pendente', editando: true }); }
       return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
     }
   }
@@ -232,6 +234,7 @@ async function handleReview(req, res) {
     }
     return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
   }
+  await notifyImovelEvent({ imovelId, title: 'Avaliação pendente', body: 'Nova avaliação (nota ' + nota + ') aguardando aprovação em {titulo}.', url: '/?push=avaliacoes', tag: 'bi-avaliacao-' + imovelId });
   return res.status(200).json({ ok: true, status: 'pendente', editando });
 }
 
@@ -1092,6 +1095,29 @@ async function handleTrackEvent(req, res) {
       const detail = await response.text().catch(() => '');
       console.error('[BancoImob track] insert HTTP ' + response.status, detail.slice(0, 300));
     }
+    if (response.ok) {
+      /* Push para o corretor dono + admin, com cooldown de 30 min por
+       * visitante+imóvel+tipo. Beacon não bloqueia a página. */
+      const PUSH_EVENTS = {
+        pageview: r => ({ title: 'Nova visita', body: (r.visitor_name ? r.visitor_name + ' abriu' : 'Alguém abriu') + ' o anúncio de {titulo}.' }),
+        like_click: r => ({ title: 'Gostei novo', body: (r.visitor_name || 'Um visitante') + ' gostou de {titulo}.' }),
+        contact_click: r => ({ title: 'Clique no WhatsApp', body: (r.visitor_name || 'Um visitante') + ' tocou para falar no WhatsApp sobre {titulo}.' }),
+        phone_click: r => ({ title: 'Clique para ligar', body: (r.visitor_name || 'Um visitante') + ' tocou para ligar sobre {titulo}.' })
+      };
+      const seen = new Set();
+      for (const row of rows) {
+        const make = PUSH_EVENTS[row.event_type];
+        if (!make) continue;
+        const combo = row.imovel_id + '|' + row.visitor_id + '|' + row.event_type;
+        if (seen.has(combo)) continue;
+        seen.add(combo);
+        const batchCount = rows.filter(r => r.imovel_id === row.imovel_id && r.visitor_id === row.visitor_id && r.event_type === row.event_type).length;
+        const cooling = await pushCooldownActive({ imovelId: row.imovel_id, visitorId: row.visitor_id, eventType: row.event_type, batchCount }).catch(() => false);
+        if (cooling) continue;
+        const msg = make(row);
+        await notifyImovelEvent({ imovelId: row.imovel_id, title: msg.title, body: msg.body, url: '/?push=acessos', tag: 'bi-' + row.event_type + '-' + row.imovel_id });
+      }
+    }
   } catch (error) {
     console.error('[BancoImob track]', error?.message || error);
   }
@@ -1259,6 +1285,7 @@ async function handleCreciPage(req, res) {
 }
 
 export default async function handler(req, res) {
+  if (String(req.query?.__route || '').startsWith('push-')) return handlePushRoute(req, res);
   if (req.method === 'POST' && req.query?.__route === 'review') return handleReview(req, res);
   if (req.method === 'GET' && req.query?.__route === 'review-mine') return handleReviewMine(req, res);
   if (req.method === 'POST') return handleTrackEvent(req, res);
