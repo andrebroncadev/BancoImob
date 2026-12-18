@@ -117,6 +117,74 @@ function mergeFotos(listing, extraFotos) {
 // Sem nomes nas fotos: nenhuma legenda ou nome de arquivo é exibido na
 // galeria ou no lightbox. O alt é genérico; o progresso é "N / total".
 
+
+/* Localização aproximada (Andre/Érica 18/12): círculo azul de 600m de
+ * diâmetro, centro deslocado pra terra, sorteado UMA vez por imóvel e
+ * gravado no servidor (mare_localizacao_aproximada); sem a tabela, o
+ * mesmo centro sai de semente determinística do id — nunca muda por
+ * visita/dispositivo. Sem distância em metros dos lugares próximos:
+ * nada que permita triangular e achar a casa no Maps. */
+const LUGARES_JUQUEHY = [
+  ['Praia de Juquehy','Praia','Areia clara, um canto mais manso e outro de surf, com o rio encontrando o mar.','https://seja.tripmundao.com/juquehy/guia-completo/','https://2a4fobeglese6rqa.public.blob.vercel-storage.com/juquehy-rio-encontra-o-mar-1200x900.webp'],
+  ['Portal da praia','Acesso à areia','O arco de madeira com o letreiro da praia, clássico pra foto de chegada.','http://roamingabout.com/the-brazilian-coast-driving-north-from-bertioga-to-rio-de-janeiro/','https://roamingabout.com/wp-content/uploads/2025/08/PXL_20250731_1543563242-768x1025.jpg'],
+  ["Surf's Up Club",'Surf','Clube de pranchas com sede em Juquehy: aluguel e variedade enorme de modelos.','https://surfsupclub.com/local/surfs-up-house-juquehy','https://surfsupclub-prod.nyc3.cdn.digitaloceanspaces.com/public/franchises/1793817336_6aeb7af860285_house.webp'],
+  ['CIT Juquehy','Informações turísticas','Posto oficial de turismo com orientações de passeios, restaurantes e serviços.','https://saosebastiao.interatur.com.br/listagem/centro-de-informacoes-turisticas-cit-juquehy/','https://saosebastiao.interatur.com.br/wp-content/uploads/2022/10/unnamed-19.webp'],
+  ['Juquehy Shopping','Shopping','Restaurantes, cafés, moda praia, gelateria e farmácia num lugar só.','https://www.juquehyshopping.com.br/','https://dynamic-media.tacdn.com/media/photo-o/10/bf/03/0a/segundo-piso-juquehy.jpg'],
+  ['Shopping Monjolo','Shopping','Centro comercial tradicional: lojas, restaurantes, farmácia e serviços.','https://www.instagram.com/shoppingmonjolo_oficial','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857956_27873912908968448_5670438861701641620_n.jpg'],
+  ['Badauê','Restaurante','Tradicional de frente pro mar: pescados, frutos do mar e sushi.','http://www.restaurantebadaue.com.br/','https://dynamic-media.tacdn.com/media/photo-o/0e/8f/98/97/photo0jpg.jpg'],
+  ['Chapéu de Sol','Restaurante e pizzaria','Casa rústica sob a árvore chapéu-de-sol, peixes e pizza de forno a lenha.','https://www.restaurantechapeudesol.com.br/','https://dynamic-media.tacdn.com/media/photo-o/04/bf/9b/3e/chapeu-de-sol.jpg'],
+  ['Gulero','Restaurante','Casarão histórico com jardim, grelhados e frutos do mar pra jantar especial.','https://www.instagram.com/restaurantegulero','https://dynamic-media.tacdn.com/media/photo-o/11/c4/6e/9f/20180113-132440-largejpg.jpg'],
+  ['Freijó Pizza Bar e Arte','Pizzaria','Pizzas artesanais pra comer com a mão, ambiente de bar com arte.','https://www.instagram.com/freijopizza','https://dynamic-media.tacdn.com/media/photo-o/05/84/fb/a8/freijo-pizza-bar-e-arte.jpg'],
+  ['Feito à Mão','Padaria artesanal','Pães de fermentação natural, croissants e café nascidos em Juquehy.','https://padariafeitoamao.com.br/','https://padariafeitoamao.com.br/img/padaria-juquehy-patio-01-768.webp'],
+  ['Café Amarula','Café e confeitaria','Cafés, croissants e tortas pra manhã ou pausa da tarde.','https://www.instagram.com/amarula.br','https://dynamic-media.tacdn.com/media/photo-o/13/90/28/86/photo1jpg.jpg'],
+  ['Gelateria Originale','Gelateria','Gelato pra sobremesa depois da praia ou do jantar.','https://www.instagram.com/originalegelato','https://dynamic-media.tacdn.com/media/photo-o/11/85/a1/ff/juquehy-shopping-gelateria.jpg'],
+  ['Costa Azul Supermercado','Mercado','Supermercado completo: hortifruti, açougue, padaria e bebidas.','https://www.smcostaazul.com.br/','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857958_27873910702302002_8260156624261037422_n.jpg'],
+  ['Feira de Artesanato','Artesanato','Peças locais e lembranças da região, no fim da tarde.','https://turismosaosebastiao.com.br/compras-e-artesanatos','https://sfo3.digitaloceanspaces.com/pmss/geral/images/tourism/portal-pages/capa-artesanato-5-1774290390.jpg']
+];
+function centroAproximadoSeed(id) {
+  let h = 2166136261;
+  for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  const rnd = n => { h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h >>> 0) % 10000) / 10000; };
+  /* Faixa de terra de Juquehy, afastada da areia: o círculo de 600m
+   * pega o mínimo de mar e engloba muitas casas. */
+  return { lat: -23.7695 + (rnd() - 0.5) * 0.004, lng: -45.7320 + (rnd() - 0.5) * 0.009 };
+}
+async function centroAproximado(id) {
+  const seed = centroAproximadoSeed(id);
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!base || !key) return seed;
+  const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+  try {
+    const r = await fetch(base + '/rest/v1/mare_localizacao_aproximada?select=lat,lng&imovel_id=eq.' + encodeURIComponent(id), { headers });
+    if (r.ok) {
+      const rows = await r.json().catch(() => []);
+      if (rows?.[0]?.lat != null) return { lat: Number(rows[0].lat), lng: Number(rows[0].lng) };
+      /* Primeira vez: grava o centro sorteado; depois nunca muda. */
+      await fetch(base + '/rest/v1/mare_localizacao_aproximada', {
+        method: 'POST', headers: { ...headers, Prefer: 'resolution=ignore-duplicates' },
+        body: JSON.stringify({ imovel_id: id, lat: seed.lat, lng: seed.lng })
+      });
+    }
+  } catch {}
+  return seed;
+}
+function localizacaoHtml(centro) {
+  /* Caixa de ~1300m ao redor do centro; círculo de 600m = 46% dela. */
+  const dLat = 650 / 111320, dLng = 650 / (111320 * Math.cos(centro.lat * Math.PI / 180));
+  const bbox = [centro.lng - dLng, centro.lat - dLat, centro.lng + dLng, centro.lat + dLat].map(n => n.toFixed(6)).join(',');
+  const mapa = 'https://www.openstreetmap.org/export/embed.html?bbox=' + bbox + '&layer=mapnik';
+  const lugares = LUGARES_JUQUEHY.map(([nome, cat, desc, link, foto]) =>
+    '<a class="place-card" href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' +
+    '<img src="' + escapeHtml(foto) + '" alt="' + escapeHtml(nome) + '" loading="lazy" decoding="async">' +
+    '<span class="place-body"><small>' + escapeHtml(cat) + '</small><b>' + escapeHtml(nome) + '</b><span>' + escapeHtml(desc) + '</span></span></a>').join('');
+  return '<section class="section location-section" data-track-section="localizacao">' +
+    '<div class="section-head"><div class="section-kicker">Onde fica</div><h2>Localização aproximada</h2></div>' +
+    '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true"></span></div>' +
+    '<p class="location-note">O círculo mostra a região do imóvel em Juquehy, sem o endereço exato — ele fica em algum lugar dentro dessa área. O endereço completo é passado na reserva.</p>' +
+    '<h3 class="places-title">Perto daqui, pra aproveitar</h3><div class="places">' + lugares + '</div></section>';
+}
+
 function starsHtml(nota10) {
   const stars = Math.max(0, Math.min(5, Math.round(Number(nota10) / 2)));
   return '<span class="review-stars" aria-label="' + stars + ' de 5 estrelas">' +
@@ -255,7 +323,7 @@ async function handleReviewMine(req, res) {
   return res.status(200).json({ review: pick });
 }
 
-function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [], avaliar = false }) {
+function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [], avaliar = false, centro = null }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -423,6 +491,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
     } catch { return ''; }
   })();
+  const locationSectionHtml = centro ? localizacaoHtml(centro) : '';
   const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
     ? '<section class="broker-contact" data-track-section="corretor"><div class="broker-contact-card">' +
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '" loading="lazy" decoding="async">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
@@ -797,6 +866,23 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 .video-player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .video-sound-hint{position:absolute;left:12px;bottom:12px;z-index:2;padding:8px 12px;border-radius:999px;background:rgba(16,24,38,.72);color:#fff;font-size:13px;font-weight:700;pointer-events:none}
 @media(max-width:700px){.video-player{border-radius:12px}}
+
+.location-map{position:relative;aspect-ratio:1/1;max-height:520px;border-radius:16px;overflow:hidden;box-shadow:var(--shadow-layered-sm);background:#e8e2d4}
+.location-map iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.location-circle{position:absolute;left:50%;top:50%;width:46%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(26,115,232,.18);border:2px solid rgba(26,115,232,.85);pointer-events:none}
+.location-note{margin:14px 2px 0;line-height:1.55;opacity:.85}
+.places-title{margin:26px 0 12px;font-size:19px}
+.places{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.place-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;text-decoration:none;color:inherit;background:var(--card,#fffefa);box-shadow:var(--shadow-layered-sm);transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.place-card:active{transform:scale(.98)}
+@media(hover:hover){.place-card:hover{transform:translateY(-3px)}}
+.place-card img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+.place-body{display:flex;flex-direction:column;gap:3px;padding:12px 14px 14px}
+.place-body small{text-transform:uppercase;letter-spacing:.08em;font-size:11px;font-weight:800;color:#b49350}
+.place-body b{font-size:16px}
+.place-body span{font-size:14px;line-height:1.45;opacity:.82}
+@media(max-width:700px){.places{grid-template-columns:1fr 1fr;gap:10px}.place-body{padding:10px}.place-body span{display:none}}
+@media (prefers-color-scheme:dark){.place-card{background:#182230}}
 </style>
 </head>
 <body>
@@ -812,6 +898,7 @@ ${avaliar?'':descriptionScript}
 ${avaliar?'':brokerContactHtml}
 ${commentsHtml}
 ${reviewFormHtml}
+${avaliar?'':locationSectionHtml}
 ${avaliar?'':'<footer class="footer"><b>BancoImob</b><small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small></footer>'}
 ${avaliar?'':reserveHtml}
 </main>
@@ -1347,5 +1434,6 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews, avaliar }));
+  const centro = avaliar ? null : await centroAproximado(id);
+  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews, avaliar, centro }));
 }
