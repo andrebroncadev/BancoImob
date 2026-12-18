@@ -540,6 +540,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#17345b">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101820">
 <title>${escapeHtml(title)}</title>
 <meta name="description" content="${escapeHtml(summary)}">
@@ -1178,6 +1179,7 @@ function creciPageHtml(profile) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#17345b">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <title>CRECI — segurança na sua reserva | BancoImob</title>
 <meta name="description" content="Entenda o que é o CRECI, por que o registro do corretor importa e como ele protege a sua locação ou transação imobiliária.">
 <style>
