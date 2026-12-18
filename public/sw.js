@@ -1,28 +1,86 @@
-/* BancoImob — service worker (offline + push)
+/* BancoImob — service worker (offline de verdade + push)
  *
- * Regras:
- * - HTML/navegação: network-first (nunca prende em versão velha);
- *   sem rede, cai para o HTML salvo.
- * - Assets do app (/assets/*, fontes, ícones): cache-first.
- * - Capas/fotos: cache-first com teto de ~140, e SÓ as que o app
- *   mandou guardar (mensagem CACHE_COVERS, até 5 por imóvel) ou as
- *   já vistas na tela. Logout/troca de conta manda CLEAR_COVERS.
+ * Correção 2026-12-18 (Andre testou offline e nada carregava):
+ * - INSTALAÇÃO baixa o precache-manifest.json do build e guarda
+ *   HTML + JS/CSS com hash + ícones/manifest, AGUARDANDO cada
+ *   gravação. Antes só o HTML era guardado: sem rede a casca
+ *   abria sem JS/CSS e nada funcionava.
+ * - TODA gravação em cache é aguardada (cache.put com await dentro
+ *   do respondWith/waitUntil). Sem await o Android encerra o SW
+ *   antes de gravar e o cache fica vazio.
+ * - Capas/fotos: teto 600 (29 imóveis × 5 fotos = 145, com folga),
+ *   só as que o app mandou guardar (CACHE_COVERS, com confirmação
+ *   de quantas ficaram salvas de verdade) ou as já vistas na tela.
+ *   Logout/troca de conta manual manda CLEAR_COVERS.
  * - /api/* e Supabase (auth/rest/realtime) NUNCA são cacheados.
  *   A única exceção são os arquivos públicos de foto do Storage
  *   (/storage/v1/object/public/...), que são as capas acima —
  *   nenhum dado de conta/cliente passa por cache.
+ * - Navegação sem rede cai para a casca salva: /anuncio.html para o
+ *   anúncio interno, index para o resto (inclusive /imovel/:id, que
+ *   o app renderiza a partir do snapshot salvo no aparelho).
  */
-const VERSION = 'v1';
-const SHELL_CACHE = 'bi-shell-' + VERSION;
-const ASSET_CACHE = 'bi-assets-' + VERSION;
-const COVER_CACHE = 'bi-covers-' + VERSION;
+const SHELL_CACHE = 'bi-shell-v2';
+const ASSET_CACHE = 'bi-assets-v2';
+const COVER_CACHE = 'bi-covers-v1'; /* mantém as capas já baixadas */
 const KNOWN_CACHES = [SHELL_CACHE, ASSET_CACHE, COVER_CACHE];
-const COVER_LIMIT = 140;
+const COVER_LIMIT = 600;
+const FONT_CSS = [
+  'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap',
+  'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap'
+];
+
+async function precacheAll() {
+  const shell = await caches.open(SHELL_CACHE);
+  const assets = await caches.open(ASSET_CACHE);
+  let files = ['/', '/index.html', '/anuncio.html', '/manifest.webmanifest', '/favicon.svg'];
+  try {
+    const res = await fetch('/precache-manifest.json', { cache: 'no-store' });
+    if (res && res.ok) {
+      const manifest = await res.json();
+      if (Array.isArray(manifest.files) && manifest.files.length) files = manifest.files;
+    }
+  } catch (e) { /* sem manifesto (dev): guarda o mínimo acima */ }
+  const wanted = new Set();
+  await Promise.all(files.map(async file => {
+    try {
+      const url = new URL(file, self.location.origin);
+      wanted.add(url.href);
+      const cache = /\.html$/i.test(url.pathname) || url.pathname === '/' ? shell : assets;
+      const response = await fetch(url.href, { cache: 'no-store', credentials: 'same-origin' });
+      if (response && response.ok) await cache.put(url.href, response.clone());
+    } catch (e) { /* arquivo que falhou entra no cache na 1ª visita online */ }
+  }));
+  /* Limpa assets de builds antigos (hash velho não serve mais). */
+  try {
+    const keys = await assets.keys();
+    await Promise.all(keys
+      .filter(req => !wanted.has(req.url) && !/fonts\.(googleapis|gstatic)\.com/.test(req.url))
+      .map(req => assets.delete(req)));
+  } catch (e) { /* limpeza é bônus */ }
+  /* Fontes: guarda o CSS e os woff2 que ele referencia (best-effort;
+   * sem fonte o app cai para a fonte do sistema, nunca quebra). */
+  await Promise.all(FONT_CSS.map(async cssUrl => {
+    try {
+      const res = await fetch(cssUrl, { mode: 'cors', credentials: 'omit' });
+      if (!res || !res.ok) return;
+      const text = await res.clone().text();
+      await assets.put(cssUrl, res.clone());
+      const fontUrls = [...new Set([...text.matchAll(/url\((https:[^)]+)\)/g)].map(m => m[1]))];
+      await Promise.all(fontUrls.map(async fontUrl => {
+        try {
+          if (await assets.match(fontUrl)) return;
+          const fontRes = await fetch(fontUrl, { mode: 'cors', credentials: 'omit' });
+          if (fontRes && (fontRes.ok || fontRes.type === 'opaque')) await assets.put(fontUrl, fontRes.clone());
+        } catch (e) { /* fonte que falhou só não fica salva */ }
+      }));
+    } catch (e) { /* idem */ }
+  }));
+}
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    const cache = await caches.open(SHELL_CACHE);
-    try { await cache.add('/'); } catch (e) { /* sem rede na instalação: segue */ }
+    await precacheAll();
     await self.skipWaiting();
   })());
 });
@@ -34,6 +92,9 @@ self.addEventListener('activate', event => {
       .filter(name => name === 'bancoimob-v1' || (name.startsWith('bi-') && !KNOWN_CACHES.includes(name)))
       .map(name => caches.delete(name)));
     await self.clients.claim();
+    /* Garante a casca completa também quando o SW atualiza sem
+     * passar por uma instalação nova com rede boa. */
+    try { await precacheAll(); } catch (e) { /* segue com o que tem */ }
   })());
 });
 
@@ -44,26 +105,49 @@ async function trimCovers(cache) {
   }
 }
 
+/* Baixa capas com concorrência limitada e CONFERE no cache o que
+ * ficou salvo: a resposta diz quantas estão de verdade no aparelho. */
+async function cacheCoversVerified(urls) {
+  const cache = await caches.open(COVER_CACHE);
+  const unique = [...new Set(urls.filter(u => typeof u === 'string' && /^https?:\/\//.test(u)))].slice(0, COVER_LIMIT);
+  let index = 0;
+  const worker = async () => {
+    while (index < unique.length) {
+      const url = unique[index++];
+      try {
+        if (await cache.match(url)) continue;
+        const response = await fetch(url, { mode: 'cors', credentials: 'omit' });
+        if (response && (response.ok || response.type === 'opaque')) await cache.put(url, response.clone());
+      } catch (e) { /* capa que falhou é contada como faltando */ }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  await trimCovers(cache);
+  let cached = 0;
+  for (const url of unique) {
+    if (await cache.match(url)) cached++;
+  }
+  return { total: unique.length, cached, failed: unique.length - cached };
+}
+
 self.addEventListener('message', event => {
   const data = event.data || {};
+  const reply = payload => {
+    if (event.ports && event.ports[0]) event.ports[0].postMessage(payload);
+  };
   if (data.type === 'SKIP_WAITING') { self.skipWaiting(); return; }
+  if (data.type === 'PRECACHE') {
+    event.waitUntil(precacheAll().then(() => reply({ ok: true })).catch(() => reply({ ok: false })));
+    return;
+  }
   if (data.type === 'CLEAR_COVERS') {
-    event.waitUntil(caches.delete(COVER_CACHE));
+    event.waitUntil(caches.delete(COVER_CACHE).then(() => reply({ ok: true })).catch(() => reply({ ok: false })));
     return;
   }
   if (data.type === 'CACHE_COVERS' && Array.isArray(data.urls)) {
-    event.waitUntil((async () => {
-      const cache = await caches.open(COVER_CACHE);
-      const urls = [...new Set(data.urls.filter(u => typeof u === 'string' && /^https?:\/\//.test(u)))].slice(0, COVER_LIMIT);
-      await Promise.all(urls.map(async url => {
-        try {
-          if (await cache.match(url)) return;
-          const response = await fetch(url, { mode: 'cors', credentials: 'omit' });
-          if (response && (response.ok || response.type === 'opaque')) await cache.put(url, response.clone());
-        } catch (e) { /* capa que falhou só não fica salva */ }
-      }));
-      await trimCovers(cache);
-    })());
+    event.waitUntil(cacheCoversVerified(data.urls)
+      .then(result => reply({ ok: true, ...result }))
+      .catch(() => reply({ ok: false, total: data.urls.length, cached: 0, failed: data.urls.length })));
   }
 });
 
@@ -89,18 +173,24 @@ self.addEventListener('fetch', event => {
   if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) return;
   if (isSupabaseData(url)) return;
 
-  // HTML / navegação: network-first.
+  // HTML / navegação: network-first, gravação aguardada; sem rede,
+  // a casca salva (anúncio interno ou index, que lê o snapshot).
   if (request.mode === 'navigate' || request.destination === 'document' ||
       (url.origin === self.location.origin && /\.html$/i.test(url.pathname))) {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL_CACHE);
       try {
         const response = await fetch(request);
-        if (response && response.ok) cache.put(request, response.clone());
+        if (response && response.ok &&
+            (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/anuncio.html')) {
+          await cache.put(url.pathname, response.clone());
+        }
         return response;
       } catch (e) {
-        const saved = await cache.match(request, { ignoreSearch: true }) ||
-          await cache.match('/') || await cache.match('/index.html');
+        const saved = await cache.match(url.pathname, { ignoreSearch: true }) ||
+          (url.pathname === '/anuncio.html'
+            ? await cache.match('/anuncio.html')
+            : await cache.match('/') || await cache.match('/index.html'));
         if (saved) return saved;
         throw e;
       }
@@ -108,7 +198,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Fotos/capas: cache-first com teto.
+  // Fotos/capas: cache-first com teto, gravação aguardada.
   if (isImageRequest(request, url)) {
     event.respondWith((async () => {
       const cache = await caches.open(COVER_CACHE);
@@ -117,14 +207,15 @@ self.addEventListener('fetch', event => {
       const response = await fetch(request);
       if (response && (response.ok || response.type === 'opaque')) {
         await cache.put(request, response.clone());
-        trimCovers(cache);
+        await trimCovers(cache);
       }
       return response;
     })());
     return;
   }
 
-  // Assets do app e fontes: cache-first (arquivos com hash no nome).
+  // Assets do app e fontes: cache-first (arquivos com hash no nome),
+  // gravação aguardada para o Android não matar o SW no meio.
   const isAsset = (url.origin === self.location.origin &&
       (url.pathname.startsWith('/assets/') ||
        /\.(?:js|css|woff2?|ttf|ico|webmanifest)$/i.test(url.pathname))) ||
@@ -137,7 +228,7 @@ self.addEventListener('fetch', event => {
       if (saved) return saved;
       const response = await fetch(request);
       if (response && (response.ok || response.type === 'opaque')) {
-        cache.put(request, response.clone());
+        await cache.put(request, response.clone());
       }
       return response;
     })());

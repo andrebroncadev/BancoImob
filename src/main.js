@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
 import { installElastic, enhanceFields, installFocusReturn, biHaptic } from './elastic.js';
-import { registerServiceWorker as registerOfflineSW, cacheCovers, clearCovers, saveSnapshot, loadSnapshot, clearSnapshot, enqueueAction, getQueuedAction, listQueue, removeQueuedAction, pendingCount, showOfflinePill, isOnline, isNetworkError } from './offline.js';
+import { registerServiceWorker as registerOfflineSW, cacheCoversVerified, clearCovers, saveSnapshot, loadSnapshot, clearSnapshot, enqueueAction, getQueuedAction, listQueue, removeQueuedAction, pendingCount, showOfflinePill, isOnline, isNetworkError, rememberLastAccount, lastAccountId, requestPersistentStorage } from './offline.js';
 import { registerServiceWorker, pushState, enablePush, disablePush } from './push.js';
 
 const url = import.meta.env.VITE_SUPABASE_URL || '';
@@ -142,40 +142,112 @@ const say = (s,bad=false) => { const t=toastEl();t.textContent=s;t.classList.tog
  * desfazer e continua sem fingir que tem. */
 const sayUndo=(s,onUndo)=>{const t=toastEl();t.classList.remove('bad');t.textContent='';const span=document.createElement('span');span.textContent=s;const btn=document.createElement('button');btn.type='button';btn.className='toast-undo';btn.textContent='Desfazer';btn.onclick=async()=>{clearTimeout(say.t);uxClose(t);biHaptic(10);await onUndo()};t.append(span,btn);clearTimeout(say.t);say.t=setTimeout(()=>uxClose(t),6000);biHaptic(10);};
 
-/* ===== OFFLINE + TERMOS (2026-12-18) =====
- * Snapshot por conta (IndexedDB) + fila idempotente de arquivar/
- * desarquivar, aprovar/recusar avaliação e editar diária-base.
- * O resto que precisa de servidor avisa claro em vez de falhar seco. */
+/* ===== OFFLINE + TERMOS (2026-12-18, corrigido na mesma noite) =====
+ * Snapshot por conta (IndexedDB) com TODOS os imóveis + até 5 fotos
+ * cada, baixados e VERIFICADOS após o login online, independente de
+ * termos aceitos. Boot local-first: sem rede (ou com token vencido)
+ * abre a lista e qualquer anúncio do snapshot — internet só para
+ * sincronizar. Edição offline enfileirada e idempotente: arquivar,
+ * diária-base, campos do imóvel, preço do período, bloquear/liberar
+ * datas, registrar/editar/excluir período e aprovar avaliação.
+ * Conflito: servidor vence, com aviso. Foto nova exige internet. */
 let offlinePending=0,syncingQueue=false,termsUploading=false;
+let sessionValid=false; /* sessão de verdade (auth respondeu) vs snapshot local */
+let manualLeave=false; /* logout/troca manual: só isso apaga snapshot */
+let downloadingOffline=null,offlineCoversSignature='';
 const requireOnline=what=>{if(isOnline())return true;say('Sem internet: '+what+' precisa de conexão. Quando ela voltar, tenta de novo.',true);return false;};
 async function updatePendingCount(){
  offlinePending=state.user?await pendingCount(state.user.id):0;
  if(!isOnline()){if(state.user)showOfflinePill('offline',offlinePending);else showOfflinePill('hidden');}
  return offlinePending;
 }
-function snapshotNow(force=false){
- if(!state.user)return;
- if(!force&&!state.homes.length)return; /* não apaga snapshot bom com lista vazia de uma falha parcial */
- const perHome={},photos=[],covers=[];
+const deepNorm=v=>{
+ if(Array.isArray(v))return v.map(deepNorm);
+ if(v&&typeof v==='object'){const o={};for(const k of Object.keys(v).sort()){if(v[k]!==undefined)o[k]=deepNorm(v[k]);}return o;}
+ return v===undefined?null:v;
+};
+const deepEqual=(a,b)=>JSON.stringify(deepNorm(a))===JSON.stringify(deepNorm(b));
+/* Até 5 fotos por imóvel (capa primeiro) + poster de vídeo: é o que
+ * fica salvo no aparelho para abrir QUALQUER anúncio offline. */
+function offlinePhotosAndCovers(){
+ const byHome=new Map();
  for(const f of state.photos){
   if(!f||String(f.id).startsWith('tmp-')||!/^https?:\/\//.test(String(f.url||'')))continue;
-  perHome[f.imovel_id]=(perHome[f.imovel_id]||0)+1;
-  if(perHome[f.imovel_id]>5)continue;
-  photos.push(f);
-  if(!mediaIsVideo(f)&&covers.length<140)covers.push(String(f.url).split('#')[0]);
+  if(!byHome.has(f.imovel_id))byHome.set(f.imovel_id,[]);
+  byHome.get(f.imovel_id).push(f);
  }
- saveSnapshot(state.user.id,{
+ const photos=[],covers=[];
+ for(const home of state.homes){
+  const media=(byHome.get(home.id)||[]).slice()
+   .sort((a,b)=>Number(Boolean(b.capa))-Number(Boolean(a.capa))||Number(a.ordem||0)-Number(b.ordem||0));
+  const pics=media.filter(f=>!mediaIsVideo(f)).slice(0,5);
+  photos.push(...pics);
+  for(const f of pics)covers.push(String(f.url).split('#')[0]);
+  const video=media.find(f=>mediaIsVideo(f));
+  const poster=video?mediaPosterUrl(video):'';
+  if(poster)covers.push(poster);
+ }
+ return {photos,covers:[...new Set(covers)]};
+}
+async function snapshotNow(){
+ if(!state.user)return false;
+ /* NUNCA grava lista vazia por cima de snapshot bom: falha de auth/
+  * refresh offline devolve vazio e era isso que apagava tudo. */
+ if(!state.homes.length)return false;
+ const {photos}=offlinePhotosAndCovers();
+ const meta=state.user.user_metadata||{};
+ const saved=await saveSnapshot(state.user.id,{
+  user:{id:state.user.id,email:state.user.email||'',user_metadata:{full_name:meta.full_name||'',name:meta.name||'',termos_aceite:meta.termos_aceite||null}},
   homes:state.homes.filter(h=>h&&!String(h.id).startsWith('tmp-')),
   photos,reservations:state.reservations,prices:state.prices,
-  brokerProfile:state.brokerProfile,reviewDismissals:state.reviewDismissals,
+  brokerProfile:state.brokerProfile,ownerProfiles:state.ownerProfiles||[],
+  reviewDismissals:state.reviewDismissals,
   pendingReviewCounts:state.pendingReviewCounts,pendingReviews:state.pendingReviews||[]
  });
- cacheCovers(covers);
+ if(saved&&isOnline()&&sessionValid)downloadAllForOffline();
+ return saved;
+}
+/* Download proativo e verificado de TODOS os anúncios (5 fotos cada)
+ * logo após carregar online. Progresso discreto na pílula só se
+ * demorar; no fim confirma quantos anúncios estão salvos. */
+function downloadAllForOffline(){
+ if(downloadingOffline)return downloadingOffline;
+ if(!state.user||!isOnline()||!state.homes.length)return Promise.resolve(null);
+ const accountId=state.user.id;
+ const {covers}=offlinePhotosAndCovers();
+ const signature=accountId+':'+state.homes.length+':'+covers.join('|');
+ if(signature===offlineCoversSignature)return Promise.resolve(null);
+ downloadingOffline=(async()=>{
+  let pillShown=false;
+  const pillTimer=setTimeout(()=>{pillShown=true;showOfflinePill('downloading',0,'baixando anúncios p/ offline…');},700);
+  try{
+   const result=await cacheCoversVerified(covers,(done,total)=>{
+    if(pillShown)showOfflinePill('downloading',0,'baixando anúncios p/ offline · '+done+'/'+total+' fotos');
+   });
+   clearTimeout(pillTimer);
+   if(state.user?.id!==accountId)return result;
+   if(result.failed){
+    showOfflinePill('ready',0,'offline quase pronto · '+result.failed+(result.failed===1?' foto não baixou':' fotos não baixaram'));
+    say('Quase tudo salvo para offline, mas '+result.failed+(result.failed===1?' foto não baixou':' fotos não baixaram')+'. Tento de novo na próxima abertura com internet.',true);
+   }else{
+    offlineCoversSignature=signature;
+    let firstTime=false;
+    try{firstTime=localStorage.getItem('bi:offline-ready:'+accountId)!==signature;localStorage.setItem('bi:offline-ready:'+accountId,signature);}catch(e){}
+    if(pillShown||firstTime)showOfflinePill('ready',0,'offline pronto · '+state.homes.length+(state.homes.length===1?' anúncio salvo':' anúncios salvos'));
+    else if(!isOnline())updatePendingCount();
+    else showOfflinePill('hidden');
+   }
+   return result;
+  }catch(e){clearTimeout(pillTimer);return null;}
+  finally{downloadingOffline=null;}
+ })();
+ return downloadingOffline;
 }
 function applySnapshot(snap){
  state.homes=snap.homes||[];state.photos=snap.photos||[];
  state.reservations=snap.reservations||[];state.prices=snap.prices||[];
  state.brokerProfile=snap.brokerProfile||state.brokerProfile;
+ if(Array.isArray(snap.ownerProfiles)&&snap.ownerProfiles.length){state.ownerProfiles=snap.ownerProfiles;ownerProfilesLoaded=true;}
  state.reviewDismissals=snap.reviewDismissals||[];
  state.pendingReviewCounts=snap.pendingReviewCounts||{};
  state.pendingReviews=snap.pendingReviews||[];
@@ -195,8 +267,63 @@ async function enqueueBasePrice(home,value,current){
  if(baseValor!==null&&Number(value)===Number(baseValor)){if(existing)await removeQueuedAction(existing.id);return;}
  await enqueueAction({accountId:state.user.id,type:'base-price',targetId:home.id,homeId:home.id,valor:Number(value),baseValor,label:home.apelido_privado||home.titulo||''});
 }
+/* Edição dos campos do imóvel offline: guarda os campos novos e a
+ * base (como estava no servidor) para detectar conflito campo a
+ * campo na sincronização. Editar de novo mescla na mesma entrada. */
+async function enqueueHomeEdit(home,fields){
+ const existing=await getQueuedAction(state.user.id,'home-edit',home.id);
+ const base=existing?existing.base:{};
+ const merged=existing?{...existing.fields,...fields}:{...fields};
+ for(const key of Object.keys(merged)){
+  if(!(key in base))base[key]=home[key]===undefined?null:home[key];
+ }
+ const changed={};
+ for(const key of Object.keys(merged)){
+  if(!deepEqual(merged[key],base[key]))changed[key]=merged[key];
+ }
+ if(!Object.keys(changed).length){if(existing)await removeQueuedAction(existing.id);return;}
+ await enqueueAction({accountId:state.user.id,type:'home-edit',targetId:home.id,homeId:home.id,fields:changed,base,label:home.apelido_privado||home.titulo||''});
+}
+const priceRowSignature=rows=>(rows||[]).map(r=>[r.id,r.tipo,r.data_inicio,r.data_fim,Number(r.valor)].join(':')).sort().join('|');
+async function enqueueCalPrice(homeId,row,baseRows){
+ await enqueueAction({accountId:state.user.id,type:'cal-price',targetId:homeId+':'+row.data_inicio+':'+row.data_fim,homeId,row,baseSignature:priceRowSignature(baseRows),label:''});
+}
+async function enqueueCalBlock(homeId,start,end,block,baseIds){
+ await enqueueAction({accountId:state.user.id,type:'cal-block',targetId:homeId+':'+start+':'+end,homeId,start,end,block,baseIds:baseIds||[],label:''});
+}
+async function enqueueReservation(row,base,deleted){
+ await enqueueAction({accountId:state.user.id,type:'reservation',targetId:row.id,homeId:row.imovel_id,row,base:base||null,deleted:Boolean(deleted),label:''});
+}
+/* Depois de carregar do servidor, reaplica a fila por cima da tela e
+ * do snapshot: edição offline pendente nunca some da vista nem é
+ * sobrescrita por um load antes da sincronização. */
+function applyQueueOverlay(queue){
+ for(const action of queue||[]){
+  const home=state.homes.find(h=>h.id===action.homeId);
+  if(action.type==='archive'&&home)home.ativo=action.ativo;
+  else if(action.type==='home-edit'&&home)Object.assign(home,action.fields);
+  else if(action.type==='base-price'){
+   const current=state.prices.find(x=>x.imovel_id===action.homeId&&x.tipo==='diaria'&&!x.data_inicio&&!x.data_fim&&normalizeSearchText(x.nome_periodo)==='diaria base');
+   if(current)current.valor=action.valor;
+   else state.prices.push({id:'offline-base-'+action.homeId,imovel_id:action.homeId,user_id:action.accountId,tipo:'diaria',nome_periodo:'Diária base',data_inicio:null,data_fim:null,valor:action.valor,noites_minimas:1});
+  }else if(action.type==='cal-price'&&action.row){
+   state.prices=state.prices.filter(r=>!(r.imovel_id===action.homeId&&['diaria','pacote'].includes(r.tipo)&&r.data_inicio&&r.data_fim&&r.data_inicio<action.row.data_fim&&r.data_fim>action.row.data_inicio));
+   state.prices.push({...action.row,id:'offline-calprice-'+action.targetId});
+  }else if(action.type==='cal-block'){
+   if(action.block){
+    if(!state.reservations.some(r=>r.imovel_id===action.homeId&&r.status==='bloqueado'&&r.data_inicio===action.start&&r.data_fim===action.end))
+     state.reservations.push({id:'offline-block-'+action.targetId,imovel_id:action.homeId,user_id:action.accountId,data_inicio:action.start,data_fim:action.end,status:'bloqueado'});
+   }else{
+    state.reservations=state.reservations.filter(r=>!(r.imovel_id===action.homeId&&r.status==='bloqueado'&&r.data_inicio<action.end&&r.data_fim>action.start));
+   }
+  }else if(action.type==='reservation'&&action.row){
+   state.reservations=state.reservations.filter(r=>r.id!==action.row.id);
+   if(!action.deleted)state.reservations.push({...action.row});
+  }
+ }
+}
 async function syncQueue(){
- if(syncingQueue||!state.user||!isOnline())return;
+ if(syncingQueue||!state.user||!isOnline()||!sessionValid)return;
  const accountId=state.user.id;
  const queue=await listQueue(accountId);
  if(!queue.length){offlinePending=0;return;}
@@ -215,6 +342,70 @@ async function syncQueue(){
       const upd=await db.from('mare_imoveis').update({ativo:action.ativo}).eq('id',action.homeId);
       if(upd.error)throw upd.error;
      }
+     done++;await removeQueuedAction(action.id);
+    }else if(action.type==='home-edit'){
+     const cur=await db.from('mare_imoveis').select('*').eq('id',action.homeId).maybeSingle();
+     if(cur.error)throw cur.error;
+     if(!cur.data){conflicts++;await removeQueuedAction(action.id);continue;}
+     const apply={},base=action.base||{};
+     let fieldConflict=false;
+     for(const key of Object.keys(action.fields||{})){
+      const serverVal=cur.data[key]===undefined?null:cur.data[key];
+      if(deepEqual(serverVal,action.fields[key]))continue; /* já está assim */
+      if(key in base&&!deepEqual(serverVal,base[key])){fieldConflict=true;continue;} /* servidor mudou: ele vence */
+      apply[key]=action.fields[key];
+     }
+     if(Object.keys(apply).length){
+      const upd=await db.from('mare_imoveis').update({...apply,updated_at:new Date().toISOString()}).eq('id',action.homeId);
+      if(upd.error)throw upd.error;
+     }
+     if(fieldConflict)conflicts++;else done++;
+     await removeQueuedAction(action.id);
+    }else if(action.type==='cal-price'){
+     const rows=await db.from('mare_precos_imovel').select('*').eq('imovel_id',action.homeId).in('tipo',['diaria','pacote']).not('data_inicio','is',null).lt('data_inicio',action.row.data_fim).gt('data_fim',action.row.data_inicio);
+     if(rows.error)throw rows.error;
+     const already=(rows.data||[]).some(r=>r.tipo===action.row.tipo&&r.data_inicio===action.row.data_inicio&&r.data_fim===action.row.data_fim&&Number(r.valor)===Number(action.row.valor));
+     if(already){done++;await removeQueuedAction(action.id);continue;}
+     if(priceRowSignature(rows.data)!==action.baseSignature){conflicts++;await removeQueuedAction(action.id);continue;}
+     const del=await db.from('mare_precos_imovel').delete().eq('imovel_id',action.homeId).in('tipo',['diaria','pacote']).not('data_inicio','is',null).lt('data_inicio',action.row.data_fim).gt('data_fim',action.row.data_inicio);
+     if(del.error)throw del.error;
+     const ins=await db.from('mare_precos_imovel').insert({...action.row,user_id:accountId});
+     if(ins.error)throw ins.error;
+     await stampPricesDatesUpdated(action.homeId);
+     done++;await removeQueuedAction(action.id);
+    }else if(action.type==='cal-block'){
+     const rows=await db.from('mare_reservas').select('*').eq('imovel_id',action.homeId).lt('data_inicio',action.end).gt('data_fim',action.start);
+     if(rows.error)throw rows.error;
+     if(action.block){
+      const exact=(rows.data||[]).some(r=>r.status==='bloqueado'&&r.data_inicio===action.start&&r.data_fim===action.end);
+      const clash=(rows.data||[]).some(r=>['reservado','confirmado'].includes(r.status)&&!(action.baseIds||[]).includes(r.id));
+      if(clash&&!exact){conflicts++;await removeQueuedAction(action.id);continue;}
+      if(!exact){
+       const ins=await db.from('mare_reservas').insert({imovel_id:action.homeId,user_id:accountId,data_inicio:action.start,data_fim:action.end,status:'bloqueado'});
+       if(ins.error)throw ins.error;
+      }
+     }else{
+      const del=await db.from('mare_reservas').delete().eq('imovel_id',action.homeId).eq('status','bloqueado').lt('data_inicio',action.end).gt('data_fim',action.start);
+      if(del.error)throw del.error;
+     }
+     await stampPricesDatesUpdated(action.homeId);
+     done++;await removeQueuedAction(action.id);
+    }else if(action.type==='reservation'){
+     if(action.deleted){
+      const del=await db.from('mare_reservas').delete().eq('id',action.row.id);
+      if(del.error)throw del.error;
+     }else{
+      const cur=await db.from('mare_reservas').select('*').eq('id',action.row.id).maybeSingle();
+      if(cur.error)throw cur.error;
+      const fields=['imovel_id','data_inicio','data_fim','status','cliente_nome','observacao'];
+      const sameAs=row=>row&&fields.every(k=>deepEqual(row[k]??null,action.row[k]??null));
+      if(sameAs(cur.data)){done++;await removeQueuedAction(action.id);continue;}
+      if(cur.data&&action.base&&!fields.every(k=>deepEqual(cur.data[k]??null,action.base[k]??null))){conflicts++;await removeQueuedAction(action.id);continue;}
+      const row={...action.row,user_id:accountId};
+      const res=cur.data?await db.from('mare_reservas').update(row).eq('id',action.row.id):await db.from('mare_reservas').insert(row);
+      if(res.error)throw res.error;
+     }
+     await stampPricesDatesUpdated(action.homeId);
      done++;await removeQueuedAction(action.id);
     }else if(action.type==='review'){
      try{
@@ -235,6 +426,7 @@ async function syncQueue(){
      const row={imovel_id:action.homeId,user_id:accountId,tipo:'diaria',nome_periodo:'Diária base',data_inicio:null,data_fim:null,valor:Number(action.valor),noites_minimas:1,observacao:'Estimativa inicial; valor revisável manualmente.'};
      const res=current?await db.from('mare_precos_imovel').update(row).eq('id',current.id):await db.from('mare_precos_imovel').insert(row);
      if(res.error)throw res.error;
+     await stampPricesDatesUpdated(action.homeId);
      done++;await removeQueuedAction(action.id);
     }else{await removeQueuedAction(action.id);}
    }catch(e){
@@ -252,21 +444,28 @@ async function syncQueue(){
  else showOfflinePill('hidden');
  if((done||conflicts)&&state.user?.id===accountId)await load();
 }
-/* Sair/trocar de conta: apaga snapshot e capas da conta anterior;
- * com fila pendente pede confirmação (a fila fica dormente). */
+/* Sair/trocar de conta MANUAL: apaga snapshot e capas da conta
+ * anterior; com fila pendente pede confirmação (a fila fica
+ * dormente). Falha de auth/refresh nunca passa por aqui. */
 async function confirmLeaveAccount(verb){
  if(!state.user)return true;
  const accountId=state.user.id;
  const pending=await pendingCount(accountId);
  if(pending&&!confirm('Você tem '+pending+(pending===1?' alteração feita':' alterações feitas')+' offline ainda não sincronizada'+(pending===1?'':'s')+'. Ela'+(pending===1?' fica guardada':'s ficam guardadas')+' nesta conta e sincroniza'+(pending===1?'':'m')+' quando você entrar nela com internet. Quer '+verb+' mesmo assim?'))return false;
+ manualLeave=true;
  await clearSnapshot(accountId);
- clearCovers();
+ await clearCovers();
+ rememberLastAccount(null);
+ offlineCoversSignature='';
  return true;
 }
 async function doLogout(){
  if(!await confirmLeaveAccount('sair'))return false;
  try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}
  try{await db.auth.signOut();}catch(e){}
+ /* Sem rede o signOut pode não disparar o evento: sai na mão mesmo
+  * assim (o snapshot já foi limpo acima, com confirmação). */
+ if(state.user){state.user=null;sessionValid=false;state.homes=[];state.photos=[];login();}
  return true;
 }
 /* TERMOS v1: modal bloqueante no 1º login de cada conta. Aceite em
@@ -2931,6 +3130,22 @@ async function saveCalPrice(mode){
  if(!Number.isFinite(value)||value<=0){say('Informe um valor válido para o período.',true);return}
  const isPackage=mode==='pacote';
  const btn=document.querySelector('[data-cal-save-price]');if(btn){uxSetBusy(btn,true,'Salvando…')}
+ if(!isOnline()||!sessionValid){
+  /* Preço do período offline: enfileira com a base (linhas atuais
+   * que se sobrepõem) para conflito servidor-vence na sincronização. */
+  const holidayPack=calHolidayForRange(range.start,range.end);
+  const row=isPackage
+   ?{imovel_id:cal.homeId,user_id:state.user.id,tipo:'pacote',nome_periodo:holidayPack?holidayPack.name:'Pacote',data_inicio:range.start,data_fim:range.end,valor:value,noites_minimas:nights,observacao:'Pacote completo de '+nights+' diárias. Total: '+brlFormat(value)+' ('+brlFormat(value/nights)+' por noite).'}
+   :{imovel_id:cal.homeId,user_id:state.user.id,tipo:'diaria',nome_periodo:'Tarifa do período',data_inicio:range.start,data_fim:range.end,valor:value,noites_minimas:1,observacao:'Definida no calendário de preços e datas como valor por diária.'};
+  const baseRows=state.prices.filter(r=>r.imovel_id===cal.homeId&&['diaria','pacote'].includes(r.tipo)&&r.data_inicio&&r.data_fim&&r.data_inicio<range.end&&r.data_fim>range.start&&!String(r.id).startsWith('offline-'));
+  await enqueueCalPrice(cal.homeId,row,baseRows);
+  state.prices=state.prices.filter(r=>!(r.imovel_id===cal.homeId&&['diaria','pacote'].includes(r.tipo)&&r.data_inicio&&r.data_fim&&r.data_inicio<range.end&&r.data_fim>range.start));
+  state.prices.push({...row,id:'offline-calprice-'+cal.homeId+':'+range.start+':'+range.end});
+  cal.selStart=null;cal.selEnd=null;
+  await snapshotNow();await updatePendingCount();shell();
+  say('Preço guardado (offline — sincroniza quando a conexão voltar).');
+  return;
+ }
  const del=await db.from('mare_precos_imovel').delete().eq('imovel_id',cal.homeId).in('tipo',['diaria','pacote']).not('data_inicio','is',null).lt('data_inicio',range.end).gt('data_fim',range.start);
  if(del.error){say('Não foi possível atualizar o preço: '+del.error.message,true);if(btn){uxSetBusy(btn,false);btn.textContent='Salvar preço do período'}return}
  let rows=[];
@@ -2949,6 +3164,20 @@ async function saveCalPrice(mode){
 }
 async function setCalBlock(block){
  const range=calSelRange();if(!range)return;
+ if(!isOnline()||!sessionValid){
+  const baseIds=state.reservations.filter(r=>r.imovel_id===cal.homeId&&r.data_inicio<range.end&&r.data_fim>range.start&&!String(r.id).startsWith('offline-')).map(r=>r.id);
+  await enqueueCalBlock(cal.homeId,range.start,range.end,block,baseIds);
+  if(block){
+   if(!state.reservations.some(r=>r.imovel_id===cal.homeId&&r.status==='bloqueado'&&r.data_inicio===range.start&&r.data_fim===range.end))
+    state.reservations.push({id:'offline-block-'+cal.homeId+':'+range.start+':'+range.end,imovel_id:cal.homeId,user_id:state.user.id,data_inicio:range.start,data_fim:range.end,status:'bloqueado'});
+  }else{
+   state.reservations=state.reservations.filter(r=>!(r.imovel_id===cal.homeId&&r.status==='bloqueado'&&r.data_inicio<range.end&&r.data_fim>range.start));
+  }
+  cal.selStart=null;cal.selEnd=null;
+  await snapshotNow();await updatePendingCount();shell();
+  say((block?'Período bloqueado':'Bloqueios removidos')+' (offline — sincroniza quando a conexão voltar).');
+  return;
+ }
  if(block){
   const {error}=await db.from('mare_reservas').insert({imovel_id:cal.homeId,user_id:state.user.id,data_inicio:range.start,data_fim:range.end,status:'bloqueado'}).select().single();
   if(error){say(error.message.includes('sobrepõe')?error.message:'Não foi possível bloquear: '+error.message,true);return}
@@ -3231,7 +3460,7 @@ async function toggleHomeArchive(id,ativo,button,fromUndo=false){
   if(fromUndo)say((ativo?'Arquivamento desfeito':'Desarquivamento desfeito')+' (offline — sincroniza quando a conexão voltar).');
   else sayUndo((ativo?'Imóvel desarquivado':'Imóvel arquivado')+' (offline — sincroniza quando a conexão voltar).',()=>toggleHomeArchive(id,!ativo,null,true));
  };
- if(!isOnline()){await queueIt();return;}
+ if(!isOnline()||!sessionValid){await queueIt();return;}
  if(button)uxSetBusy(button,true,ativo?'Desarquivando…':'Arquivando…');
  const result=await db.from('mare_imoveis').update({ativo}).eq('id',id);
  if(result.error){
@@ -3585,7 +3814,7 @@ function openPriceManager(imovelId){
    uxClose(overlay);page();
    say('Diária guardada (offline — sincroniza quando a conexão voltar).');
   };
-  if(!isOnline()){await queueIt();return;}
+  if(!isOnline()||!sessionValid){await queueIt();return;}
   const button=e.currentTarget.querySelector('button[type="submit"]');uxSetBusy(button,true,'Salvando…');
   const result=current?await db.from('mare_precos_imovel').update(row).eq('id',current.id).select().single():await db.from('mare_precos_imovel').insert(row).select().single();
   uxSetBusy(button,false);button.textContent='Salvar diária';
@@ -3649,14 +3878,14 @@ function openReservationCalendar(imovelId){
    ()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);render()});
   overlay.querySelectorAll('[data-res-day]').forEach(b=>b.onclick=()=>{sel=nextRangeSelection(sel,b.dataset.resDay);syncFormFromSel();paintSel()});
   overlay.querySelectorAll('[data-res-edit]').forEach(b=>b.onclick=()=>{const r=rows.find(x=>x.id===b.dataset.resEdit);if(!r)return;formState={id:r.id,data_inicio:r.data_inicio,data_fim:r.data_fim,status:r.status,cliente_nome:r.cliente_nome||'',observacao:r.observacao||'',title:'Editar período'};sel={start:r.data_inicio,end:r.data_fim};month=new Date(Number(r.data_inicio.slice(0,4)),Number(r.data_inicio.slice(5,7))-1,1);render(false);const f=overlay.querySelector('#reservation-form');if(f)f.scrollIntoView({behavior:'smooth',block:'center'})});
-  overlay.querySelectorAll('[data-res-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.resDelete);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say('Período excluído.')});
+  overlay.querySelectorAll('[data-res-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const target=state.reservations.find(x=>x.id===b.dataset.resDelete);if(!isOnline()||!sessionValid){if(target)await enqueueReservation({...target},target,true);state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await snapshotNow();await updatePendingCount();render();say('Período excluído (offline — sincroniza quando a conexão voltar).');return}const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.resDelete);if(error){if(isNetworkError(error)&&target){await enqueueReservation({...target},target,true);state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await snapshotNow();await updatePendingCount();render();say('Conexão caiu — exclusão guardada offline.',true);return}say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await stampPricesDatesUpdated(imovelId);snapshotNow();const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say('Período excluído.')});
   const form=overlay.querySelector('#reservation-form');
   if(form){
    ['data_inicio','data_fim'].forEach(name=>form.elements[name].addEventListener('change',()=>{
     const a=form.elements.data_inicio.value||null,b=form.elements.data_fim.value||null;
     sel={start:a,end:b&&a&&b>a?b:null};formState.data_inicio=a||'';formState.data_fim=b||'';paintSel();
    }));
-   form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');uxSetBusy(save,true,'Salvando…');const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});sel={start:null,end:null};formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};render(false);say(id?'Período atualizado.':'Período registrado.')};
+   form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const queueReservation=async()=>{const base=id?state.reservations.find(x=>x.id===id)||null:null;const fullRow={...row,id:id||crypto.randomUUID()};await enqueueReservation(fullRow,base?{...base}:null,false);state.reservations=state.reservations.filter(x=>x.id!==fullRow.id);state.reservations.push(fullRow);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await snapshotNow();await updatePendingCount();sel={start:null,end:null};formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};render(false);say((id?'Período atualizado':'Período registrado')+' (offline — sincroniza quando a conexão voltar).');};if(!isOnline()||!sessionValid){await queueReservation();return}const save=form.querySelector('button[type="submit"]');uxSetBusy(save,true,'Salvando…');const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){if(isNetworkError(result.error)){await queueReservation();return}say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});sel={start:null,end:null};formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};render(false);say(id?'Período atualizado.':'Período registrado.')};
    overlay.querySelector('[data-res-reset]').onclick=()=>{sel={start:null,end:null};formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};render(false)};
   }
   paintSel();
@@ -3802,7 +4031,7 @@ document.querySelectorAll('[data-analytics-link-lead]').forEach(b=>b.onclick=()=
 document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclick=()=>openAnalyticsAssignSheet([b.dataset.analyticsAssignVisitor]));
 document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});
 document.querySelectorAll('[data-analytics-group-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsGroupMenuSheet(b.dataset.analyticsGroupMenu)});
-document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('.cal-grid').forEach(g=>attachMonthSwipe(g,()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()},()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()}));document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.copyPublicLink);if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link público copiado!')}else prompt('Copie o link público:',url)});document.querySelectorAll('[data-ask-review]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.askReview)+'&avaliar=1#avaliar';if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link de avaliação copiado! Manda pro hóspede 🙂')}else prompt('Copie o link para pedir avaliação:',url)});document.querySelectorAll('[data-pending-reviews]').forEach(b=>b.onclick=()=>openPendingReviews(b.dataset.pendingReviews));document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
+document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('.cal-grid').forEach(g=>attachMonthSwipe(g,()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()},()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()}));document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const target=state.reservations.find(x=>x.id===b.dataset.calDelPeriod);if(!isOnline()||!sessionValid){if(target)await enqueueReservation({...target},target,true);state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await snapshotNow();await updatePendingCount();page();say('Período excluído (offline — sincroniza quando a conexão voltar).');return}const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);snapshotNow();page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.copyPublicLink);if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link público copiado!')}else prompt('Copie o link público:',url)});document.querySelectorAll('[data-ask-review]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.askReview)+'&avaliar=1#avaliar';if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link de avaliação copiado! Manda pro hóspede 🙂')}else prompt('Copie o link para pedir avaliação:',url)});document.querySelectorAll('[data-pending-reviews]').forEach(b=>b.onclick=()=>openPendingReviews(b.dataset.pendingReviews));document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
 document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const openMenu=document.querySelector('.menu.menu-portal.open');if(openMenu&&openMenu._uxAnchor===b){uxCloseCardMenus();return}const menu=b.parentElement.querySelector('.menu');if(menu)uxOpenCardMenu(menu,b)});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});
@@ -4193,11 +4422,31 @@ const removePhoto=index=>{const photo=photoItems[index];if(!photo)return;if(phot
 ov.innerHTML=`<section class="modal"><div class="modal-head"><div><small class="kicker">IMÓVEIS</small><h2>${p?'Editar imóvel':'Novo imóvel'}</h2></div><button data-close aria-label="Fechar">×</button></div><form id="home-form" class="form"><div><label>Nome do anúncio</label><input name="titulo" value="${safe(p?.titulo||'')}" required placeholder="Casa Azul — Juquehy"></div><div><label>Apelido privado <small>(somente na área interna)</small></label><input name="apelido_privado" value="${safe(p?.apelido_privado||'')}" placeholder="Casa da esquina"><small class="field-help">Nunca será exibido no anúncio público ou no compartilhamento do imóvel.</small></div><div class="row"><div><label>Bairro</label><input name="bairro" value="${safe(p?.bairro||'')}"></div><div><label>Proprietário (interno)</label><input name="proprietario" list="owner-pick-list" value="${safe(p?.proprietario||'')}" placeholder="Nome do proprietário" autocomplete="off"><datalist id="owner-pick-list">${ownerOptionsHtml(p?.proprietario)}</datalist><small class="field-help">Escolha um proprietário cadastrado ou digite um novo nome.</small></div></div><div><label>Capacidade de hóspedes</label><input name="capacidade" type="number" min="1" value="${p?.capacidade||''}" required></div></div><div class="row"><div><label>Dormitórios</label><input name="dormitorios" type="number" min="0" value="${p?.dormitorios??''}" required></div><div><label>Suítes</label><input name="suites" type="number" min="0" value="${p?.suites??0}"></div></div><div><label>Distância da praia (m)</label><input name="distancia_praia" type="number" min="0" value="${p?.distancia_praia??''}"></div><section class="property-detail-editor"><h3>Características detalhadas</h3><div class="row"><div><label>Tipo de imóvel</label><select name="tipo_imovel"><option value="">Selecione</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(p?.detalhes?.tipo_imovel===v?'selected':'')+'>'+v+'</option>').join('')}</select></div><div><label>Banheiros</label><input name="banheiros" type="number" min="0" value="${p?.detalhes?.banheiros??''}"></div></div><div class="row"><div><label>Vagas de garagem</label><input name="vagas" type="number" min="0" value="${p?.detalhes?.vagas??''}"></div><div><label>Área útil (m²)</label><input name="area_m2" type="number" min="0" value="${p?.detalhes?.area_m2??''}"></div></div><div class="row"><div><label>Check-in</label><input name="checkin" value="${safe(p?.detalhes?.checkin||'')}" placeholder="Ex.: 16h"></div><div><label>Check-out</label><input name="checkout" value="${safe(p?.detalhes?.checkout||'')}" placeholder="Ex.: 13h"></div></div><label>Configuração das camas</label><textarea name="camas" rows="2" placeholder="Ex.: Suíte 1: cama de casal e solteiro; suíte 2: cama de casal">${safe(Array.isArray(p?.camas)?p.camas.join('\n'):p?.detalhes?.camas||'')}</textarea><label>Regras e observações</label><textarea name="regras" rows="2" placeholder="Ex.: Não permite festas; levar roupa de cama e banho">${safe(p?.detalhes?.regras||'')}</textarea><label>Informações adicionais</label><textarea name="observacoes" rows="2" placeholder="O que mais o hóspede precisa saber?">${safe(p?.detalhes?.observacoes||'')}</textarea></section><div class="amenity-editor"><label>Comodidades que valorizam o imóvel</label><div class="amenity-checks">${amenityOptions.map(name=>'<label><input type="checkbox" data-amenity="'+safe(name)+'" '+(amenityOrder.includes(name)?'checked':'')+'> '+safe(name)+'</label>').join('')}<label><input type="checkbox" name="ativo" ${p?.ativo!==false?'checked':''}> Ativo</label></div><p>Você pode mudar a ordem abaixo. As quatro primeiras ficam em destaque no anúncio.</p><div id="amenity-order-slot">${amenityOrderHtml()}</div></div><div class="description-ai-head"><label>Descrição do imóvel</label><button type="button" class="btn secondary" id="generate-description">✦ Gerar descrição com IA</button></div><textarea name="descricao" rows="5">${safe(p?.descricao||'')}</textarea><small class="field-help">A IA usa os dados cadastrados e o rascunho digitado como base. Revise o texto antes de salvar.</small><div id="photo-manager-slot">${photoHtml()}</div><label class="upload-zone" for="home-photos"><span class="upload-icon">＋</span><b>Adicionar fotos</b><small>Toque para escolher uma ou várias imagens</small><small>JPG, PNG ou WebP · até 25 MB por foto</small></label><input id="home-photos" name="fotos" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden><button type="button" id="add-video-link" class="btn secondary full">Adicionar link de vídeo</button><label class="upload-zone video-upload-zone" for="home-videos"><span class="upload-icon">▶</span><b>Enviar arquivo de vídeo</b><small>MP4, WebM ou MOV · a capa do vídeo é gerada automaticamente</small></label><input id="home-videos" type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden><div class="actions"><button type="button" class="btn secondary" data-close>Cancelar</button><button class="btn primary" type="submit">${p?'Salvar alterações':'Cadastrar imóvel'}</button></div></form></section>`;
 document.body.append(ov);ensureOwnerProfiles().then(()=>{const dl=ov.querySelector('#owner-pick-list');if(dl)dl.innerHTML=ownerOptionsHtml(ov.querySelector('[name="proprietario"]')?.value||'');});const descField=ov.querySelector('[name="descricao"]');if(descField)descField.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();const start=descField.selectionStart,end=descField.selectionEnd,selected=descField.value.slice(start,end);if(selected){descField.setRangeText('**'+selected+'**',start,end,'select')}else{descField.setRangeText('****',start,end,'end');descField.setSelectionRange(start+2,start+2)}}});const aiButton=ov.querySelector('#generate-description');if(aiButton)aiButton.onclick=()=>{if(!requireOnline('gerar descrição com IA'))return;const form=ov.querySelector('#home-form'),fd=new FormData(form),draft=String(fd.get('descricao')||'').trim(),details={titulo:fd.get('titulo'),bairro:fd.get('bairro'),capacidade:fd.get('capacidade'),dormitorios:fd.get('dormitorios'),suites:fd.get('suites'),distancia_praia:fd.get('distancia_praia'),comodidades:amenityOrder,tipo_imovel:fd.get('tipo_imovel'),banheiros:fd.get('banheiros'),vagas:fd.get('vagas'),area_m2:fd.get('area_m2'),camas:fd.get('camas'),checkin:fd.get('checkin'),checkout:fd.get('checkout'),regras:fd.get('regras'),observacoes:draft?('Rascunho da descrição, escrito pelo corretor — use como base e melhore: '+draft+(String(fd.get('observacoes')||'').trim()?'\nInformações adicionais: '+String(fd.get('observacoes')||'').trim():'')):fd.get('observacoes'),ar_condicionado:amenityOrder.includes('Ar-condicionado'),wifi:amenityOrder.includes('Wi-Fi'),pet_friendly:amenityOrder.includes('Pet friendly'),piscina_privativa:amenityOrder.includes('Piscina privativa'),cozinha_equipada:amenityOrder.includes('Cozinha equipada'),maquina_lavar:amenityOrder.includes('Máquina de lavar'),sala_jogos:amenityOrder.includes('Sala de jogos'),berco_infantil:amenityOrder.includes('Berço infantil'),varanda:amenityOrder.includes('Varanda')||amenityOrder.includes('Sacada'),vista_mar:amenityOrder.includes('Vista para o mar')};if(!details.titulo&&!draft&&!details.comodidades.length){say('Preencha alguns dados do imóvel (ou escreva um rascunho da descrição) antes de gerar.',true);return}if(descGen){say('A descrição já está sendo gerada em segundo plano.',true);return}uxSetBusy(aiButton,true,'Gerando em segundo plano…');const gen={draft};descGen=gen;(async()=>{try{const session=await db.auth.getSession();const response=await fetch('/api/generate-description',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({property:details})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível gerar a descrição.');const text=String(result.description||'').trim();if(!text)throw new Error('A IA não devolveu uma descrição.');if(descGen!==gen)return;if(document.body.contains(ov)){const ta=form.elements.descricao;if(ta&&ta.value.trim()===draft){ta.value=text;say('Descrição gerada. Revise antes de salvar.')}else say('Descrição gerada, mas o texto foi alterado — toque em Gerar novamente para aplicar.',true)}else if(savedWhileGenerating){const swg=savedWhileGenerating;if(String(swg.descricao||'').trim()===draft){const realId=swg.tempId?resolvedHomeIds[swg.tempId]:swg.homeId;if(realId)applyGeneratedDescription(realId,{text:text,draft:draft});else if(swg.tempId)pendingDescByTempId[swg.tempId]={text:text,draft:draft}}}}catch(error){if(document.body.contains(ov))say(error.message||'Falha ao gerar descrição.',true)}finally{if(descGen===gen)descGen=null;uxSetBusy(aiButton,false)}})();};ov.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>{uxClose(ov,()=>newFiles.forEach(file=>URL.revokeObjectURL(file.preview)))});wirePhotos();ov.querySelectorAll('[data-amenity]').forEach(input=>input.onchange=()=>{const name=input.dataset.amenity;if(input.checked&&!amenityOrder.includes(name))amenityOrder.push(name);else if(!input.checked)amenityOrder=amenityOrder.filter(x=>x!==name);renderAmenities()});renderAmenities();
 ov.querySelector('#add-video-link').onclick=()=>{const raw=prompt('Cole o link público do vídeo (YouTube, Vimeo ou arquivo MP4/WebM/MOV).');if(!raw)return;const videoUrl=raw.trim();if(!videoEmbedUrl(videoUrl)){say('Use um link público do YouTube, Vimeo ou arquivo MP4/WebM/MOV.',true);return}photoItems.push({kind:'video',url:videoUrl,legenda:'VIDEO'});renderPhotos()};
-ov.querySelector('[name="fotos"]').onchange=e=>{const files=Array.from(e.target.files||[]);if(files.some(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>25*1024*1024)){say('Use fotos JPG, PNG ou WebP de até 25 MB cada.',true);e.target.value='';return}for(const file of files){file.preview=URL.createObjectURL(file);newFiles.push(file);photoItems.push({kind:'new',file,preview:file.preview})}e.target.value='';renderPhotos()};ov.querySelector('#home-videos').onchange=e=>{const files=Array.from(e.target.files||[]);if(files.some(file=>!['video/mp4','video/webm','video/quicktime'].includes(file.type))){say('Use vídeos MP4, WebM ou MOV.',true);e.target.value='';return}for(const file of files){file.preview=URL.createObjectURL(file);newFiles.push(file);photoItems.push({kind:'new-video',file,preview:file.preview,legenda:'VIDEO'})}e.target.value='';renderPhotos()};
-ov.querySelector('#home-form').onsubmit=e=>{
+ov.querySelector('[name="fotos"]').onchange=e=>{const files=Array.from(e.target.files||[]);if(files.some(file=>!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>25*1024*1024)){say('Use fotos JPG, PNG ou WebP de até 25 MB cada.',true);e.target.value='';return}for(const file of files){file.preview=URL.createObjectURL(file);newFiles.push(file);photoItems.push({kind:'new',file,preview:file.preview})}e.target.value='';renderPhotos();if(!isOnline())say('Foto nova só sobe com internet. Os campos do imóvel salvam offline normalmente.',true)};ov.querySelector('#home-videos').onchange=e=>{const files=Array.from(e.target.files||[]);if(files.some(file=>!['video/mp4','video/webm','video/quicktime'].includes(file.type))){say('Use vídeos MP4, WebM ou MOV.',true);e.target.value='';return}for(const file of files){file.preview=URL.createObjectURL(file);newFiles.push(file);photoItems.push({kind:'new-video',file,preview:file.preview,legenda:'VIDEO'})}e.target.value='';renderPhotos()};
+ov.querySelector('#home-form').onsubmit=async e=>{
  e.preventDefault();
- if(!isOnline()){say(newFiles.length?'Sem internet: salvar imóvel com fotos/vídeos precisa de conexão. O que você preencheu continua aqui na tela — tenta de novo quando ela voltar.':'Sem internet: salvar imóvel precisa de conexão. Offline, só arquivar/desarquivar, aprovar avaliação e diária-base ficam na fila.',true);return;}
  const f=new FormData(e.target),d={titulo:f.get('titulo').trim(),apelido_privado:String(f.get('apelido_privado')||'').trim()||null,bairro:f.get('bairro').trim()||null,proprietario:f.get('proprietario').trim()||null,updated_at:new Date().toISOString(),capacidade:Number(f.get('capacidade')),dormitorios:Number(f.get('dormitorios')),suites:Number(f.get('suites')||0),distancia_praia:f.get('distancia_praia')?Number(f.get('distancia_praia')):null,comodidades:amenityOrder,camas:String(f.get('camas')||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean),detalhes:{tipo_imovel:String(f.get('tipo_imovel')||''),banheiros:Number(f.get('banheiros')||0),vagas:Number(f.get('vagas')||0),area_m2:Number(f.get('area_m2')||0),checkin:String(f.get('checkin')||''),checkout:String(f.get('checkout')||''),camas:String(f.get('camas')||''),regras:String(f.get('regras')||''),observacoes:String(f.get('observacoes')||''),ar_condicionado:amenityOrder.includes('Ar-condicionado'),wifi:amenityOrder.includes('Wi-Fi'),pet_friendly:amenityOrder.includes('Pet friendly'),piscina_privativa:amenityOrder.includes('Piscina privativa'),vaga_garagem:amenityOrder.includes('Vaga de garagem'),cozinha_equipada:amenityOrder.includes('Cozinha equipada'),maquina_lavar:amenityOrder.includes('Máquina de lavar'),sala_jogos:amenityOrder.includes('Sala de jogos'),berco_infantil:amenityOrder.includes('Berço infantil'),varanda:amenityOrder.includes('Varanda')||amenityOrder.includes('Sacada'),vista_mar:amenityOrder.includes('Vista para o mar')},piscina:amenityOrder.includes('Piscina'),churrasqueira:amenityOrder.includes('Churrasqueira'),area_gourmet:amenityOrder.includes('Área gourmet'),servico_praia:amenityOrder.includes('Serviço de praia'),ativo:f.has('ativo'),descricao:f.get('descricao').trim()||null};
+ if(!isOnline()||!sessionValid){
+  /* Edição offline permitida e enfileirada (Andre, 2026-12-18):
+   * texto, capacidade, comodidades, status etc. salvam sem internet
+   * e sincronizam quando ela voltar. Foto nova/remover/reordenar e
+   * imóvel novo precisam de conexão, com aviso claro. */
+  if(!p?.id||String(p.id).startsWith('tmp-')){say('Sem internet: cadastrar imóvel novo precisa de conexão. Editar os que já estão salvos funciona offline.',true);return;}
+  const savedOrder=state.photos.filter(x=>x.imovel_id===p.id).slice().sort((a,b)=>Number(a.ordem||0)-Number(b.ordem||0)).map(x=>x.id).join('|');
+  const currentOrder=photoItems.filter(x=>x.kind==='saved').map(x=>x.id).join('|');
+  const photoChanged=newFiles.length>0||removedPhotos.length>0||savedOrder!==currentOrder||photoItems.some(x=>x.crop&&x.crop.applied);
+  if(photoChanged&&!confirm('Sem internet: foto nova, remover ou reordenar fotos precisa de conexão e NÃO vai salvar agora.\n\nSalvar só os campos do imóvel (texto, capacidade, comodidades…) na fila offline?'))return;
+  const home=state.homes.find(h=>h.id===p.id)||p;
+  const fields={...d};delete fields.updated_at;
+  await enqueueHomeEdit(home,fields);
+  Object.assign(home,fields);
+  await snapshotNow();
+  await updatePendingCount();
+  uxClose(ov);
+  shell();
+  say('Alterações guardadas (offline — sincroniza quando a conexão voltar).');
+  return;
+ }
  const submit=e.target.querySelector('button[type="submit"]');
  uxSetBusy(submit,true,'Salvando…');
  const tempId=p?.id||('tmp-'+crypto.randomUUID());
@@ -4247,6 +4496,20 @@ async function saveHomeInBackground(draft){
   }
   const home=state.homes.find(h=>h.id===savedId);if(home)delete home._syncing;
  }catch(error){
+  /* Rede caiu no meio do salvamento de uma EDIÇÃO: os campos vão
+   * para a fila offline (nada se perde); foto nova continua
+   * precisando de internet e fica pendente para tentar de novo. */
+  if(isEdit&&draft.p&&isNetworkError(error)){
+   const fields={...d};delete fields.updated_at;
+   await enqueueHomeEdit(draft.p,fields);
+   const home=state.homes.find(h=>h.id===realId);
+   if(home){Object.assign(home,fields);delete home._syncing;}
+   delete bgSync[tempId];delete bgSync[realId];
+   await snapshotNow();await updatePendingCount();
+   if(state.page==='imoveis')shell();
+   say('Conexão caiu — alterações guardadas offline e sincronizam quando ela voltar.',true);
+   return;
+  }
   rollbackOptimisticSave(draft);
   restoreDraft=draft;
   if(state.page==='imoveis')shell();
@@ -4272,6 +4535,7 @@ async function saveHomeInBackground(draft){
  }else{
   say((isEdit?'Imóvel atualizado.':'Imóvel cadastrado.')+(photoItems.length?' Mídias organizadas e capa definida.':''));
  }
+ snapshotNow();
 }
 function rollbackOptimisticSave(draft){
  const {tempId,isEdit,realId,photoItems,removedPhotos}=draft;
@@ -4387,13 +4651,31 @@ function refreshCardCover(homeId){
 /* DATA LOADER: consulta o Supabase sem alterar registros existentes.
  * Nunca deixa a tela em branco: mostra "carregando" e, se falhar, mostra
  * o erro com botão de tentar de novo. */
+let loadRunning=false,loadQueued=false;
 async function load(){
- if(state.user&&gateTerms())return;
- if(state.user&&!isOnline()){
-  const snap=await loadSnapshot(state.user.id);
-  if(snap){applySnapshot(snap);state.loading=false;state.loadError=null;shell();updatePendingCount();return;}
+ if(!state.user)return;
+ if(loadRunning){loadQueued=true;return;}
+ loadRunning=true;
+ try{await loadInner();}finally{loadRunning=false;if(loadQueued){loadQueued=false;load();}}
+}
+async function loadInner(){
+ /* Sem rede ou sem sessão válida (token vencido offline): mostra o
+  * snapshot salvo e NÃO tenta rede nem apaga nada. Termos v1 seguem
+  * valendo, mas o download do snapshot não depende deles. */
+ if(!isOnline()||!sessionValid){
+  if(!state.homes.length){
+   const snap=await loadSnapshot(state.user.id);
+   if(snap)applySnapshot(snap);
+  }
+  state.loading=false;state.loadError=null;
+  shell();updatePendingCount();
+  if(sessionValid)gateTerms();
+  return;
  }
- state.loading=true;state.loadError=null;uxProgressStart();
+ /* Local-first também online: se já há snapshot na tela, ele fica
+  * visível enquanto o servidor responde (sem skeleton por cima). */
+ const hadLocal=state.homes.length>0;
+ state.loading=!hadLocal;state.loadError=null;uxProgressStart();
  if(state.user)shell();
  try{
   /* Fotos paginadas: o PostgREST corta a consulta em 1000 linhas, e o
@@ -4401,24 +4683,36 @@ async function load(){
   const fetchAllPhotos=async()=>{const all=[];for(let from=0;;from+=1000){const page=await db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}).order('id',{ascending:true}).range(from,from+999);if(page.error)return{data:all,error:page.error};all.push(...(page.data||[]));if(!page.data||page.data.length<1000)break;}return{data:all,error:null};};
   const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),fetchAllPhotos(),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
   if(h.error)throw new Error(h.error.message);
+  /* Servidor devolveu vazio mas há snapshot cheio: é falha de
+   * auth/RLS, não "apagaram tudo" — mantém o salvo, nunca sobrescreve. */
+  if(!(h.data||[]).length&&hadLocal)throw new Error('resposta vazia do servidor');
   {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
   try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
   if(reservations.error)say('Não foi possível carregar o calendário: '+reservations.error.message,true);
   if(prices.error)say('Não foi possível carregar os preços: '+prices.error.message,true);
   state.offlineSnapshot=false;
-  snapshotNow(true);
+  /* Fila pendente reaplicada por cima + snapshot gravado (aguardado)
+   * + download verificado de todos os anúncios, tudo ANTES dos
+   * termos: snapshot independe de termos aceitos. */
+  applyQueueOverlay(await listQueue(state.user.id));
+  await snapshotNow();
   state.loading=false;
  }catch(error){
   state.loading=false;
-  const snap=state.user?await loadSnapshot(state.user.id):null;
-  if(snap){applySnapshot(snap);state.loadError=null;say('Sem conexão com o servidor — mostrando os dados salvos neste aparelho.',true);}
-  else{
-   state.loadError=error?.message||'Falha de conexão';
-   say('Não foi possível carregar os imóveis: '+state.loadError,true);
+  if(!state.homes.length){
+   const snap=state.user?await loadSnapshot(state.user.id):null;
+   if(snap){applySnapshot(snap);state.loadError=null;say('Sem conexão com o servidor — mostrando os dados salvos neste aparelho.',true);}
+   else{
+    state.loadError=error?.message||'Falha de conexão';
+    say('Não foi possível carregar os imóveis: '+state.loadError,true);
+   }
+  }else{
+   state.loadError=null;
+   if(!isOnline())updatePendingCount();
   }
  }
  uxProgressStop();
- if(state.user){await refreshAccountSwitchStatus();shell();refreshPendingReviewCounts();registerServiceWorker();const pushTarget=new URLSearchParams(location.search).get('push');if(pushTarget){history.replaceState(null,'',location.pathname);if(pushTarget==='acessos'){state.page='acessos';shell()}else if(pushTarget==='avaliacoes'){openPendingReviews()}}updatePendingCount();if(isOnline())syncQueue();}
+ if(state.user){await refreshAccountSwitchStatus();shell();refreshPendingReviewCounts();registerServiceWorker();const pushTarget=new URLSearchParams(location.search).get('push');if(pushTarget){history.replaceState(null,'',location.pathname);if(pushTarget==='acessos'){state.page='acessos';shell()}else if(pushTarget==='avaliacoes'){openPendingReviews()}}updatePendingCount();if(isOnline()&&sessionValid)syncQueue();gateTerms();}
 }
 /* Skeleton de Imóveis na MESMA forma da tela real: mesmo cabeçalho,
  * busca, Lista/Grade, filtro de situação, painel de filtros fechado e
@@ -4484,8 +4778,25 @@ function wireDescriptionExpand(root){
 }
 async function publicListingPage(id){
  app.innerHTML='<main class="public-listing" aria-busy="true" aria-label="Carregando anúncio"><div class="skeleton skeleton-hero"></div><div class="skeleton skeleton-line skeleton-line-wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line skeleton-line-short"></div></main>';
- const {data,error}=await db.rpc('mare_public_listing',{p_imovel_id:id}),p=data;
- if(error||!p){app.innerHTML='<main class="public-listing"><a href="/">BancoImob</a><h1>Anúncio indisponível</h1><p>Este link pode estar incorreto ou o imóvel não está mais publicado.</p></main>';return}
+ let p=null,offlineNote=false;
+ if(isOnline()){
+  try{
+   const {data,error}=await db.rpc('mare_public_listing',{p_imovel_id:id});
+   if(!error&&data)p=data;
+  }catch(e){/* sem rede de verdade: cai para o snapshot abaixo */}
+ }
+ if(!p){
+  /* Offline: abre QUALQUER anúncio salvo no aparelho (snapshot da
+   * última conta, até 5 fotos) em vez de "indisponível". */
+  const accountId=lastAccountId();
+  const snap=accountId?await loadSnapshot(accountId):null;
+  const home=snap?(snap.homes||[]).find(h=>h.id===id):null;
+  if(home){
+   offlineNote=true;
+   p={...home,fotos:(snap.photos||[]).filter(f=>f.imovel_id===id)};
+  }
+ }
+ if(!p){app.innerHTML='<main class="public-listing"><a href="/">BancoImob</a><h1>Anúncio indisponível</h1><p>Este link pode estar incorreto ou o imóvel não está mais publicado.</p></main>';return}
  const media=(Array.isArray(p.fotos)?p.fotos:[]).filter(f=>f.url);
  const photos=media.filter(f=>!mediaIsVideo(f));
  const videos=media.filter(f=>mediaIsVideo(f));
@@ -4499,7 +4810,7 @@ async function publicListingPage(id){
  const amenityItems=[...(Array.isArray(p.comodidades)?p.comodidades:[]),p.piscina?'Piscina':'',p.churrasqueira?'Churrasqueira':'',p.area_gourmet?'Área gourmet':'',p.servico_praia?'Serviço de praia':'',d.ar_condicionado?'Ar-condicionado':'',d.wifi?'Wi-Fi':'',d.pet_friendly?'Pet friendly':'',d.piscina_privativa?'Piscina privativa':'',d.cozinha_equipada?'Cozinha equipada':'',d.maquina_lavar?'Máquina de lavar':'',d.sala_jogos?'Sala de jogos':'',d.berco_infantil?'Berço infantil':'',d.varanda?'Varanda / sacada':'',d.vista_mar?'Vista para o mar':''].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i);
  const amenitiesHtml=amenityItems.length?'<section class="public-amenities-section"><h2>Comodidades</h2><div class="public-amenities">'+amenityItems.map(a=>'<span>'+safe(a)+'</span>').join('')+'</div></section>':'';const extraFacts=[d.tipo_imovel,d.checkin?'Check-in '+d.checkin:'',d.checkout?'Check-out '+d.checkout:''].filter(Boolean);const extraFactsHtml=extraFacts.length?'<section class="public-description"><h2>Outras informações</h2><p>'+extraFacts.map(safe).join(' · ')+'</p></section>':'';const beds=Array.isArray(p.camas)?p.camas:[];const bedsHtml=beds.length?'<section class="public-description"><h2>Configuração das camas</h2><p>'+beds.map(safe).join('<br>')+'</p></section>':'';const rulesText=[d.regras,d.observacoes].filter(Boolean).join('\n\n');const rulesHtml=rulesText?'<section class="public-description"><h2>Regras e observações</h2><p>'+safe(rulesText).replace(/\n/g,'<br>')+'</p></section>':'';
  const galleryTitle=(otherPhotos.length||videos.length)?'<h2 class="public-gallery-title">Fotos e vídeos do imóvel</h2>':'';
- app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description'+(String(p.descricao).length>520?' description-long':'')+'"'+(String(p.descricao).length>520?' data-description':'')+'><h2>Sobre o imóvel</h2>'+(String(p.descricao).length>520?'<div class="description-body is-collapsed"><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></div><button type="button" class="description-toggle" aria-expanded="false">Ver mais</button>':'<p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p>')+'</section>':'')+rulesHtml+'<p class="public-note">Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
+ app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description'+(String(p.descricao).length>520?' description-long':'')+'"'+(String(p.descricao).length>520?' data-description':'')+'><h2>Sobre o imóvel</h2>'+(String(p.descricao).length>520?'<div class="description-body is-collapsed"><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></div><button type="button" class="description-toggle" aria-expanded="false">Ver mais</button>':'<p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p>')+'</section>':'')+rulesHtml+'<p class="public-note">'+(offlineNote?'Você está offline — mostrando o anúncio salvo neste aparelho. ':'')+'Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
  wireDescriptionExpand(app);
 }
 /* Elástico abençoado nas listas/modais/anúncio + puxe-para-atualizar
@@ -4522,11 +4833,87 @@ registerOfflineSW();
 window.addEventListener('offline',()=>{updatePendingCount();});
 window.addEventListener('online',async()=>{
  uploadTermosAceite();
+ if(state.user&&!sessionValid){
+  /* Voltou a internet com token vencido: tenta renovar a sessão.
+   * Se não der, o snapshot continua na tela e nada é apagado —
+   * a pessoa entra de novo pelo Perfil quando quiser. */
+  try{
+   const {data}=await db.auth.getSession();
+   if(data.session?.user){state.user=data.session.user;sessionValid=true;rememberLastAccount(state.user.id);await load();return;}
+   say('Sessão expirada — mostrando os dados salvos. Entre de novo (Perfil → Logout → entrar) para sincronizar.',true);
+  }catch(e){/* segue no snapshot */}
+ }
  const pending=await updatePendingCount();
- if(pending){syncQueue();return;}
+ if(pending&&sessionValid){syncQueue();return;}
  if(state.user)showOfflinePill('synced');
  const typing=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('input,textarea,select');
- if(state.user&&!typing&&!document.querySelector('.backdrop,.crop-backdrop,.room-backdrop'))load();
+ if(state.user&&sessionValid&&!typing&&!document.querySelector('.backdrop,.crop-backdrop,.room-backdrop'))load();
 });
-if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{db.auth.onAuthStateChange((event,s)=>{const previousId=state.user?.id||null;state.user=s?.user||null;if(previousId!==(state.user?.id||null)){state.accountSwitch=null;state.brokerProfile=null;analyticsState.loaded=false;analyticsState.data=null;analyticsState.novos=0;if(previousId){clearSnapshot(previousId);clearCovers();}updatePendingCount();}if(event==='PASSWORD_RECOVERY'){changePassword();return}if(!state.user)login();else load()});(async()=>{try{const sso=new URLSearchParams(location.search).get('sso');if(sso){history.replaceState(null,'',location.pathname);const {error:ssoError}=await db.auth.verifyOtp({token_hash:sso,type:'magiclink'});if(ssoError)say('Esse passe de entrada expirou. Entre com e-mail e senha.',true)}}catch{}db.auth.getSession().then(({data})=>{state.user=data.session?.user||null;if(state.user)load();else login()}).catch(error=>renderPageError(error))})()}
-
+if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname)){publicListingPage(location.pathname.split('/').pop())}else{
+ /* BOOT LOCAL-FIRST: renderiza o snapshot da última conta ANTES de
+  * auth/rede responder — offline (ou token vencido) abre a lista e
+  * qualquer anúncio salvo; a sessão reconcilia em segundo plano.
+  * Falha de auth/refresh NUNCA apaga snapshot/capas: só logout ou
+  * troca de conta MANUAL (confirmLeaveAccount) limpa. */
+ let bootSnapshotShown=false;
+ const showSnapshotBoot=async()=>{
+  const accountId=lastAccountId();
+  if(!accountId)return false;
+  const snap=await loadSnapshot(accountId);
+  if(!snap||!(snap.homes||[]).length)return false;
+  state.user=snap.user||{id:accountId,email:'',user_metadata:{}};
+  applySnapshot(snap);
+  bootSnapshotShown=true;
+  state.loading=false;state.loadError=null;
+  shell();updatePendingCount();
+  return true;
+ };
+ db.auth.onAuthStateChange((event,session)=>{
+  if(event==='PASSWORD_RECOVERY'){changePassword();return;}
+  if(session?.user){
+   const previousId=state.user?.id||null;
+   state.user=session.user;sessionValid=true;manualLeave=false;
+   rememberLastAccount(state.user.id);requestPersistentStorage();
+   if(previousId&&previousId!==state.user.id){
+    state.accountSwitch=null;state.brokerProfile=null;
+    analyticsState.loaded=false;analyticsState.data=null;analyticsState.novos=0;
+    state.homes=[];state.photos=[];state.reservations=[];state.prices=[];
+   }
+   load();
+   return;
+  }
+  /* Sem sessão: pode ser token vencido offline, refresh que falhou
+   * ou logout. Só o logout manual sai da tela; o resto fica no
+   * snapshot, sem apagar nada. */
+  sessionValid=false;
+  if(manualLeave){manualLeave=false;state.user=null;login();return;}
+  if(bootSnapshotShown||state.homes.length){updatePendingCount();return;}
+  showSnapshotBoot().then(shown=>{if(!shown)login();});
+ });
+ (async()=>{
+  const shown=await showSnapshotBoot();
+  try{
+   const sso=new URLSearchParams(location.search).get('sso');
+   if(sso){
+    history.replaceState(null,'',location.pathname);
+    const {error:ssoError}=await db.auth.verifyOtp({token_hash:sso,type:'magiclink'});
+    if(ssoError)say('Esse passe de entrada expirou. Entre com e-mail e senha.',true);
+   }
+  }catch(e){/* passe inválido: segue para a sessão normal */}
+  try{
+   const {data}=await db.auth.getSession();
+   if(data.session?.user){
+    state.user=data.session.user;sessionValid=true;
+    rememberLastAccount(state.user.id);requestPersistentStorage();
+    load();
+   }else if(!shown&&!bootSnapshotShown){
+    login();
+   }else{
+    updatePendingCount();
+   }
+  }catch(error){
+   if(!shown&&!bootSnapshotShown)renderPageError(error);
+   else updatePendingCount();
+  }
+ })();
+}

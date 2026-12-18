@@ -7,8 +7,10 @@
  *   a mesma ação sobrescreve a entrada em vez de duplicar. A fila de
  *   uma conta só sincroniza na sessão daquela conta; nas outras fica
  *   dormente.
- * - Logout/troca de conta apaga snapshot e capas da conta anterior
- *   (a fila fica guardada, dormente, para quando ela voltar).
+ * - Logout/troca de conta MANUAL apaga snapshot e capas da conta
+ *   anterior (a fila fica guardada, dormente). Falha de auth/refresh
+ *   offline NUNCA apaga nada: o boot local-first mostra o snapshot
+ *   da última conta antes de a rede/auth responder qualquer coisa.
  */
 
 const DB_NAME = 'bancoimob-offline';
@@ -44,36 +46,85 @@ function tx(store, mode, run) {
 /* ---------- Service worker + capas ---------- */
 
 export function registerServiceWorker() {
-  if (!('serviceWorker' in navigator)) return;
+  if (!('serviceWorker' in navigator)) return Promise.resolve(null);
   // Não registra em dev local (Vite) para não prender versão velha.
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return;
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => { /* offline é bônus, não trava o app */ });
-  });
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return Promise.resolve(null);
+  /* Registro IMEDIATO (antes era no window load — tarde demais: quem
+   * fechava o app rápido ficava sem SW e sem cache nenhum). */
+  return navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    .then(reg => { reg.update().catch(() => {}); return reg; })
+    .catch(() => null);
 }
 
 function swMessage(message) {
-  if (!('serviceWorker' in navigator)) return;
-  navigator.serviceWorker.ready
-    .then(reg => { const sw = reg.active || navigator.serviceWorker.controller; if (sw) sw.postMessage(message); })
-    .catch(() => {});
+  if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+  return navigator.serviceWorker.ready.then(reg => new Promise(resolve => {
+    const sw = reg.active || navigator.serviceWorker.controller;
+    if (!sw) { resolve(null); return; }
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(null), 120000);
+    channel.port1.onmessage = event => { clearTimeout(timer); resolve(event.data || null); };
+    try { sw.postMessage(message, [channel.port2]); }
+    catch (e) { clearTimeout(timer); resolve(null); }
+  })).catch(() => null);
 }
 
 export function cacheCovers(urls) {
-  if (Array.isArray(urls) && urls.length) swMessage({ type: 'CACHE_COVERS', urls });
+  if (Array.isArray(urls) && urls.length) return swMessage({ type: 'CACHE_COVERS', urls });
+  return Promise.resolve(null);
+}
+
+/* Download proativo VERIFICADO: manda em lotes, aguarda a confirmação
+ * do SW de quantas fotos ficaram salvas de verdade e avisa o
+ * progresso. Retorna {total, cached, failed}. */
+export async function cacheCoversVerified(urls, onProgress) {
+  const unique = [...new Set((urls || []).filter(u => typeof u === 'string' && /^https?:\/\//.test(u)))];
+  let cached = 0;
+  const batchSize = 15;
+  for (let i = 0; i < unique.length; i += batchSize) {
+    const batch = unique.slice(i, i + batchSize);
+    const result = await swMessage({ type: 'CACHE_COVERS', urls: batch });
+    cached += result && typeof result.cached === 'number' ? result.cached : 0;
+    if (onProgress) onProgress(Math.min(i + batch.length, unique.length), unique.length, cached);
+  }
+  return { total: unique.length, cached, failed: unique.length - cached };
 }
 
 export function clearCovers() {
-  swMessage({ type: 'CLEAR_COVERS' });
+  return swMessage({ type: 'CLEAR_COVERS' });
+}
+
+/* Pede ao navegador para não apagar o armazenamento deste app
+ * (Android pode limpar cache de app pouco usado). Best-effort. */
+export function requestPersistentStorage() {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch (e) { /* sem suporte: segue */ }
+}
+
+/* Última conta que entrou neste aparelho: é ela que o boot
+ * local-first mostra sem rede, antes de qualquer auth responder. */
+const LAST_ACCOUNT_KEY = 'bi:last-account';
+export function rememberLastAccount(accountId) {
+  try {
+    if (accountId) localStorage.setItem(LAST_ACCOUNT_KEY, accountId);
+    else localStorage.removeItem(LAST_ACCOUNT_KEY);
+  } catch (e) { /* sem localStorage: boot cai para o login */ }
+}
+export function lastAccountId() {
+  try { return localStorage.getItem(LAST_ACCOUNT_KEY) || null; } catch (e) { return null; }
 }
 
 /* ---------- Snapshot por conta ---------- */
 
 export async function saveSnapshot(accountId, data) {
-  if (!accountId) return;
+  if (!accountId) return false;
   try {
     await tx('snapshots', 'readwrite', store => store.put({ ...data, accountId, savedAt: new Date().toISOString() }, accountId));
-  } catch (e) { /* sem espaço/sem IDB: o app segue online normalmente */ }
+    return true;
+  } catch (e) { return false; /* sem espaço/sem IDB: o app segue online normalmente */ }
 }
 
 export async function loadSnapshot(accountId) {
@@ -148,8 +199,10 @@ function ensurePill() {
 }
 
 /* Estados: 'offline' (com contagem de pendências), 'syncing',
- * 'synced' (confirmação breve e some), 'hidden'. */
-export function showOfflinePill(state, pending = 0) {
+ * 'synced' (confirmação breve e some), 'downloading' (baixando os
+ * anúncios para o offline, com progresso), 'ready' (offline pronto,
+ * breve), 'hidden'. */
+export function showOfflinePill(state, pending = 0, text = '') {
   const pill = ensurePill();
   clearTimeout(pillTimer);
   if (state === 'hidden') { pill.hidden = true; pill.className = 'bi-offline-pill'; return; }
@@ -166,6 +219,13 @@ export function showOfflinePill(state, pending = 0) {
     pill.className = 'bi-offline-pill is-synced';
     pill.innerHTML = WIFI_ON_SVG + '<span>online · tudo sincronizado</span>';
     pillTimer = setTimeout(() => { pill.hidden = true; }, 3200);
+  } else if (state === 'downloading') {
+    pill.className = 'bi-offline-pill is-syncing';
+    pill.innerHTML = WIFI_ON_SVG + '<span>' + (text || 'baixando anúncios p/ offline…') + '</span>';
+  } else if (state === 'ready') {
+    pill.className = 'bi-offline-pill is-synced';
+    pill.innerHTML = WIFI_ON_SVG + '<span>' + (text || 'offline pronto') + '</span>';
+    pillTimer = setTimeout(() => { pill.hidden = true; }, 4200);
   }
 }
 

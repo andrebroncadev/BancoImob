@@ -148,19 +148,64 @@ function wireDescriptionExpand(root) {
   });
 }
 
+/* Snapshot offline (mesmo IndexedDB do app): sem rede ou sem sessão
+ * válida, o anúncio interno abre a partir do que foi baixado no
+ * aparelho — qualquer imóvel, até 5 fotos. */
+function loadSnapshotHome(homeId) {
+  return new Promise(resolve => {
+    try {
+      const accountId = localStorage.getItem('bi:last-account');
+      if (!accountId || !('indexedDB' in window)) return resolve(null);
+      const req = indexedDB.open('bancoimob-offline', 1);
+      req.onerror = () => resolve(null);
+      req.onsuccess = () => {
+        try {
+          const get = req.result.transaction('snapshots', 'readonly').objectStore('snapshots').get(accountId);
+          get.onerror = () => resolve(null);
+          get.onsuccess = () => {
+            const snap = get.result;
+            const home = snap && (snap.homes || []).find(h => h.id === homeId);
+            resolve(home ? { home, media: (snap.photos || []).filter(f => f.imovel_id === homeId) } : null);
+          };
+        } catch (e) { resolve(null); }
+      };
+    } catch (e) { resolve(null); }
+  });
+}
+
 async function render() {
   if (!id) return unavailable('Não foi informado um imóvel para apresentar.');
-  if (!db) return unavailable('A configuração do BancoImob não está disponível.');
-  const { data: sessionData } = await db.auth.getSession();
-  if (!sessionData.session) return unavailable('Entre no BancoImob para visualizar este anúncio interno.');
+  const fromSnapshot = async () => {
+    const saved = await loadSnapshotHome(id);
+    if (saved) { renderListing(saved.home, saved.media); return true; }
+    return false;
+  };
+  if (!db || navigator.onLine === false) {
+    if (await fromSnapshot()) return;
+    return unavailable('Sem internet e este anúncio ainda não foi salvo neste aparelho. Abra o BancoImob com internet uma vez para baixar todos os anúncios.');
+  }
+  let sessionData = null;
+  try { sessionData = (await db.auth.getSession()).data; } catch (e) { /* segue p/ snapshot */ }
+  if (!sessionData || !sessionData.session) {
+    if (await fromSnapshot()) return;
+    return unavailable('Entre no BancoImob para visualizar este anúncio interno.');
+  }
   // Segurança: a página pública/interna só recebe as colunas que realmente exibe.
   // Nada de proprietário, apelido privado, link de origem ou notas internas.
   const [{ data: home, error: homeError }, { data: media, error: mediaError }] = await Promise.all([
     db.from('mare_imoveis').select('id,nome_anuncio,titulo,descricao,bairro,dormitorios,suites,capacidade,distancia_praia,comodidades,piscina,churrasqueira,area_gourmet,servico_praia,detalhes').eq('id', id).single(),
     db.from('mare_fotos_imovel').select('*').eq('imovel_id', id).order('ordem', { ascending: true })
   ]);
-  if (homeError || !home) return unavailable('O imóvel não foi encontrado ou sua conta não tem acesso a ele.');
-  if (mediaError) return unavailable('Não foi possível carregar as fotos deste imóvel.');
+  if (homeError || !home || mediaError) {
+    if (await fromSnapshot()) return;
+    return unavailable(homeError || !home
+      ? 'O imóvel não foi encontrado ou sua conta não tem acesso a ele.'
+      : 'Não foi possível carregar as fotos deste imóvel.');
+  }
+  renderListing(home, media);
+}
+
+function renderListing(home, media) {
   const photos = (media || []).filter(item => item.url);
   const images = photos.filter(item => !isVideo(item));
   const videos = photos.filter(isVideo);
