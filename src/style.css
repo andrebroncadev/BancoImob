@@ -1174,3 +1174,38 @@ html[data-theme="dark"] .home-swipe-bg-cal{color:var(--theme-gold)}
 .nav-indicator.is-on{opacity:1}
 html[data-theme="dark"] .nav-indicator{background:#3a3423;box-shadow:inset 0 0 0 1px #6b5a2e}
 @media (prefers-reduced-motion:reduce){.nav-indicator{transition:none!important}}
+
+/* ===== 60/30/10 + squash/origin (2026-12-17, pedido do Andre) =====
+ * 60% creme/fundo neutro, 30% navy em estrutura e texto forte,
+ * 10% dourado só no que importa (CTA de destaque, selo, estrela,
+ * sublinhado ativo, anel da pílula). Paleta aprovada intacta:
+ * navy #17345b, dourado #b49350, creme #f7f5ef. No escuro, o fundo
+ * neutro vira navy bem fechado e o dourado continua só no acento. */
+:root{--theme-bg:#f7f5ef;--theme-surface:#fffefa;--theme-surface-2:#f1ebdd;--theme-surface-3:#e2d8c2;--theme-line:#e6ddcb;--theme-text:#22303f;--theme-navy:#17345b;--theme-ink:#17345b}
+html[data-theme="dark"]{--theme-bg:#131b26;--theme-surface:#1c2735;--theme-surface-2:#263447;--theme-surface-3:#33445c;--theme-line:#3a4c66;--theme-muted:#a9b4c2;--theme-navy:#33567f;--theme-ink:#33567f}
+/* CTA primário/FAB/chips ativos eram preto (#1a1a1a): viram navy (30%). */
+.btn.primary:hover{background:#244a76}
+html[data-theme="dark"] .btn.primary:hover{background:#3d6494}
+/* Sublinhado do filtro ativo: dourado, é o "importa" da tela (10%). */
+.status-filter button[aria-pressed="true"]{border-bottom-color:var(--theme-gold)}
+/* Escuro: inputs e login acompanham o fundo navy, sem cinza solto. */
+html[data-theme="dark"] .form input,html[data-theme="dark"] .form select,html[data-theme="dark"] .form textarea,html[data-theme="dark"] .toolbar input,html[data-theme="dark"] .toolbar select{background:#16202e}
+html[data-theme="dark"] .auth-login-shell,html[data-theme="dark"] .auth-shell{background:radial-gradient(ellipse at 80% 0%,#263447,transparent 42%),#131b26}
+html[data-theme="dark"] .auth-login-card,html[data-theme="dark"] .auth-card{background:#1c2735;border-color:#3a4c66}
+html[data-theme="dark"] .auth-form input{background:#16202e;border-color:#3a4c66}
+/* Pílula da ilha no escuro: era marrom-dourado cheio; recua pra navy
+ * com anel dourado, igual ao claro. */
+html[data-theme="dark"] .nav-indicator{background:color-mix(in srgb,var(--theme-gold) 16%,var(--theme-surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--theme-gold) 55%,transparent)}
+/* Menu ••• em portal: quem anima é o WAAPI com origem no botão
+ * (main.js); a animação CSS genérica sai pra não brigar. */
+.menu.menu-portal{animation:none;will-change:transform,opacity}
+.menu.menu-portal.menu-closing{pointer-events:none}
+/* Chavinha I/O: track creme/navy, knob que estica ao trocar de lado
+ * (squash via uxSquash no main.js). Pronta pra uso onde houver switch;
+ * no BI de hoje os toggles são segmentados/chips/checkboxes. */
+.ux-switch{position:relative;display:inline-flex;align-items:center;width:52px;height:30px;border-radius:999px;border:1px solid var(--theme-line);background:var(--theme-surface-2);cursor:pointer;padding:0;transition:background-color .25s ease,border-color .25s ease}
+.ux-switch .ux-switch-knob{position:absolute;left:3px;width:22px;height:22px;border-radius:999px;background:var(--theme-surface);box-shadow:0 1px 4px rgba(8,19,34,.28);transition:transform .32s cubic-bezier(.22,1.36,.36,1),background-color .25s ease}
+.ux-switch[aria-checked="true"],.ux-switch.is-on{background:var(--theme-navy);border-color:var(--theme-navy)}
+.ux-switch[aria-checked="true"] .ux-switch-knob,.ux-switch.is-on .ux-switch-knob{transform:translateX(22px);background:#fffefa}
+.ux-switch:active .ux-switch-knob{scale:1.25 .82}
+@media (prefers-reduced-motion:reduce){.ux-switch .ux-switch-knob{transition:none}.menu.menu-portal{will-change:auto}}

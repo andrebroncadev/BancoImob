@@ -185,6 +185,9 @@
       return '';
     }
     document.addEventListener('click', function (event) {
+      /* Double tap pra curtir segura o primeiro toque na foto por
+       * 280ms; se vier o segundo, curte sem abrir o slider. */
+      if (handlePhotoTap(event)) return;
       /* Tocar numa foto (mosaico, faixa ou grade da galeria) abre o
        * slider: registra a abertura, com o cômodo quando a foto é de
        * um cômodo ou a grade está filtrada por cômodo. */
@@ -211,7 +214,8 @@
       }
       /* Tocar no hero/capa também abre o slider. */
       if (event.target.closest && event.target.closest('#hero') &&
-          !event.target.closest('[data-reactions]')) {
+          !event.target.closest('[data-reactions]') &&
+          !event.target.closest('.bi-heart-btn')) {
         notePhoto(0, 0);
         var heroExtra = snapshot();
         heroExtra.max_photo_index = 1;
@@ -327,42 +331,211 @@
       push('engagement', snap);
     }
 
-    /* Like/dislike: mutuamente exclusivos, removíveis, persistem por
-     * visitante+imóvel; cada gesto vira evento distinto. */
+    /* Like/dislike + coração: mutuamente exclusivos, removíveis,
+     * persistem por visitante+imóvel no localStorage (mesma chave de
+     * sempre); cada gesto vira evento distinto na mesma tabela de
+     * acessos (like_click/dislike_click/reaction_remove) — sem SQL
+     * novo. O coração pequeno e o double tap na foto mexem no mesmo
+     * estado dos botões Gostei/Não gostei. */
+    var reactionKey = 'bancoimob:reaction:' + imovelId;
+    var reactionCurrent = store('localStorage', reactionKey);
+    if (reactionCurrent !== 'like' && reactionCurrent !== 'dislike') reactionCurrent = '';
+    var HEART_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+    function paintReactions() {
+      document.querySelectorAll('[data-reaction]').forEach(function (b) {
+        var on = b.dataset.reaction === reactionCurrent;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      document.querySelectorAll('.bi-heart-btn').forEach(function (b) {
+        var on = reactionCurrent === 'like';
+        b.classList.toggle('is-liked', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-label', on ? 'Descurtir este imóvel' : 'Curtir este imóvel');
+      });
+    }
+    function setReaction(value) {
+      var type;
+      if (reactionCurrent === value) { reactionCurrent = ''; type = 'reaction_remove'; }
+      else { reactionCurrent = value; type = value === 'like' ? 'like_click' : 'dislike_click'; }
+      try {
+        if (reactionCurrent) localStorage.setItem(reactionKey, reactionCurrent);
+        else localStorage.removeItem(reactionKey);
+      } catch (e) {}
+      paintReactions();
+      push(type, snapshot());
+      flush();
+    }
     function wireReactions() {
       var wrap = document.querySelector('[data-reactions]');
       if (!wrap || wrap.dataset.wired) return;
       wrap.dataset.wired = '1';
-      var key = 'bancoimob:reaction:' + imovelId;
-      var current = store('localStorage', key);
-      if (current !== 'like' && current !== 'dislike') current = '';
-      function paint() {
-        wrap.querySelectorAll('[data-reaction]').forEach(function (b) {
-          var on = b.dataset.reaction === current;
-          b.classList.toggle('is-active', on);
-          b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        });
-      }
-      paint();
+      paintReactions();
       wrap.addEventListener('click', function (event) {
         var btn = event.target.closest && event.target.closest('[data-reaction]');
         if (!btn) return;
         event.stopPropagation();
-        var value = btn.dataset.reaction;
-        var type;
-        if (current === value) { current = ''; type = 'reaction_remove'; }
-        else { current = value; type = value === 'like' ? 'like_click' : 'dislike_click'; }
-        try {
-          if (current) localStorage.setItem(key, current);
-          else localStorage.removeItem(key);
-        } catch (e) {}
-        paint();
-        push(type, snapshot());
-        flush();
+        setReaction(btn.dataset.reaction);
       });
+    }
+    /* Coração pequeno tocável: no canto da capa e no slider. Curte e
+     * descurte (o double tap, não: ele só curte). */
+    function heartCss() {
+      if (document.querySelector('#bi-heart-css')) return;
+      var style = document.createElement('style');
+      style.id = 'bi-heart-css';
+      style.textContent =
+        '#hero,[data-lb],[data-grid-lb],#lightbox-img{touch-action:manipulation}' +
+        '.bi-heart-btn{position:absolute;z-index:5;top:14px;right:14px;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.55);background:rgba(10,20,34,.45);backdrop-filter:blur(8px);display:grid;place-items:center;cursor:pointer;padding:0;-webkit-tap-highlight-color:transparent;transition:transform .15s ease,background-color .2s ease}' +
+        '.bi-heart-btn svg{width:23px;height:23px;fill:none;stroke:#fff;stroke-width:1.9;stroke-linejoin:round;transition:fill .2s ease,stroke .2s ease}' +
+        '.bi-heart-btn:active{transform:scale(.9)}' +
+        '.bi-heart-btn.is-liked{background:rgba(247,245,239,.92);border-color:#b49350}' +
+        '.bi-heart-btn.is-liked svg{fill:#b49350;stroke:#b49350}' +
+        '.bi-heart-btn.bi-heart-lb{position:absolute;top:14px;left:14px;right:auto;z-index:10}' +
+        '.bi-heart-burst{position:fixed;z-index:220;width:96px;height:96px;margin:-48px 0 0 -48px;pointer-events:none}' +
+        '.bi-heart-burst>svg{width:100%;height:100%;fill:#fff;filter:drop-shadow(0 10px 26px rgba(8,19,34,.5));animation:bi-heart-pop .85s cubic-bezier(.22,1.36,.36,1) forwards}' +
+        '.bi-heart-burst i{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#e8d6aa;animation:bi-heart-particle .7s ease-out forwards}' +
+        '@keyframes bi-heart-pop{0%{opacity:0;transform:scale(.2) rotate(-14deg)}28%{opacity:1;transform:scale(1.18) rotate(4deg)}45%{transform:scale(1) rotate(0)}72%{opacity:1;transform:scale(1.04) translateY(-6px)}100%{opacity:0;transform:scale(1.12) translateY(-26px)}}' +
+        '@keyframes bi-heart-particle{0%{opacity:1;transform:translate(0,0) scale(1)}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.35)}}' +
+        '@media (prefers-reduced-motion:reduce){.bi-heart-burst>svg{animation:bi-heart-fade .3s ease forwards}.bi-heart-burst i{display:none}@keyframes bi-heart-fade{from{opacity:0}to{opacity:0}}}';
+      document.head.appendChild(style);
+    }
+    function makeHeartBtn(extraClass) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bi-heart-btn' + (extraClass ? ' ' + extraClass : '');
+      b.innerHTML = HEART_SVG;
+      b.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        setReaction('like');
+        if (reactionCurrent === 'like' && b.animate &&
+            !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+          b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22,.86)', offset: .4 }, { transform: 'scale(1)' }],
+            { duration: 320, easing: 'cubic-bezier(.22,1.36,.36,1)' });
+        }
+      });
+      return b;
+    }
+    function wireHeart() {
+      heartCss();
+      var hero = document.querySelector('#hero');
+      if (hero && !hero.querySelector('.bi-heart-btn')) hero.appendChild(makeHeartBtn(''));
+      var lb = document.querySelector('#lightbox');
+      if (lb && !lb.querySelector('.bi-heart-btn')) lb.appendChild(makeHeartBtn('bi-heart-lb'));
+      paintReactions();
+    }
+    /* Coração grande explodindo no ponto do toque, estilo Instagram. */
+    function heartBurst(x, y) {
+      var el = document.createElement('div');
+      el.className = 'bi-heart-burst';
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      var particles = '';
+      for (var k = 0; k < 6; k++) {
+        var angle = (Math.PI * 2 * k) / 6 + 0.4;
+        particles += '<i style="--dx:' + Math.round(Math.cos(angle) * 64) + 'px;--dy:' +
+          Math.round(Math.sin(angle) * 64) + 'px"></i>';
+      }
+      el.innerHTML = HEART_SVG + particles;
+      document.body.appendChild(el);
+      setTimeout(function () { el.remove(); }, 900);
+    }
+    function likeFromDoubleTap(x, y) {
+      heartBurst(x, y);
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+      /* Double tap só curte, nunca descurte; já curtido, só o efeito. */
+      if (reactionCurrent !== 'like') setReaction('like');
+      else paintReactions();
+    }
+    /* Double tap sem brigar com swipe/scroll: o clique que abre o
+     * slider é segurado 280ms. Segundo toque na mesma foto = curte e
+     * não abre. Sem segundo toque, o clique é refeito e abre como
+     * sempre (single tap igual, só 280ms depois). Deslizar (passar
+     * foto na faixa ou rolar a página) cancela o toque segurado. No
+     * slider aberto, toque simples na foto não faz nada hoje, então
+     * não segura: só detecta o segundo toque. */
+    var pendingTap = null;
+    var replayingTap = false;
+    var lastLbTap = null;
+    var lastPointerDown = null;
+    document.addEventListener('pointerdown', function (event) {
+      lastPointerDown = { x: event.clientX, y: event.clientY };
+    }, true);
+    document.addEventListener('touchmove', function (event) {
+      if (!pendingTap || !event.touches.length) return;
+      var dx = event.touches[0].clientX - pendingTap.x;
+      var dy = event.touches[0].clientY - pendingTap.y;
+      if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+        clearTimeout(pendingTap.timer);
+        pendingTap = null;
+      }
+    }, { passive: true });
+    function replayTap(el) {
+      if (!el || !el.isConnected) return;
+      replayingTap = true;
+      try {
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      } finally { replayingTap = false; }
+    }
+    function photoSurface(event) {
+      var t = event.target;
+      if (!t.closest) return null;
+      if (t.closest('[data-reactions],.bi-heart-btn,button,a,video,iframe,#photo-count,#gallery-open,.lb-scrub,.lightbox-bar,.photo-grid-head')) return null;
+      var fig = t.closest('[data-lb],[data-grid-lb]');
+      if (fig) return { el: fig, hold: true };
+      var lbImg = t.closest('#lightbox-img');
+      if (lbImg) return { el: lbImg, hold: false };
+      var hero = t.closest('#hero');
+      if (hero) return { el: hero, hold: true };
+      return null;
+    }
+    function handlePhotoTap(event) {
+      if (replayingTap) return false;
+      var surf = photoSurface(event);
+      if (!surf) return false;
+      var x = event.clientX, y = event.clientY;
+      /* Clique depois de arrastar (swipe/scroll) não é toque. */
+      if (lastPointerDown && Math.hypot(x - lastPointerDown.x, y - lastPointerDown.y) > 24) {
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+      }
+      if (!surf.hold) {
+        var now = Date.now();
+        if (lastLbTap && now - lastLbTap.t < 350 &&
+            Math.hypot(x - lastLbTap.x, y - lastLbTap.y) < 70) {
+          lastLbTap = null;
+          event.preventDefault();
+          event.stopPropagation();
+          likeFromDoubleTap(x, y);
+          return true;
+        }
+        lastLbTap = { t: now, x: x, y: y };
+        return false;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (pendingTap && pendingTap.el === surf.el) {
+        clearTimeout(pendingTap.timer);
+        pendingTap = null;
+        likeFromDoubleTap(x, y);
+        return true;
+      }
+      if (pendingTap) { clearTimeout(pendingTap.timer); pendingTap = null; }
+      pendingTap = {
+        el: surf.el, x: x, y: y,
+        timer: setTimeout(function () {
+          var p = pendingTap;
+          pendingTap = null;
+          if (p) replayTap(p.el);
+        }, 280)
+      };
+      return true;
     }
     function wire() {
       wireReactions();
+      wireHeart();
       watchCaption();
       measureScroll();
       if (document.querySelector('#hero img, #hero video, .hero-photo, .hero-video')) notePhoto(0, 0);

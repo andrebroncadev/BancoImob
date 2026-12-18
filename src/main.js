@@ -93,6 +93,38 @@ const say = (s,bad=false) => { let t=document.querySelector('.toast');if(!t){t=d
  * origem do modal a partir do cartão tocado e scrim dos menus. */
 const uxPulse=el=>{if(!el)return;el.classList.remove('ux-pulse');void el.offsetWidth;el.classList.add('ux-pulse');setTimeout(()=>el.classList.remove('ux-pulse'),450)};
 const uxIconSwap=(el,tempText)=>{if(!el||el.dataset.uxBusy)return;el.dataset.uxBusy='1';const original=el.textContent;el.classList.add('ux-icon-swap','ux-blur');setTimeout(()=>{el.textContent=tempText;el.classList.remove('ux-blur');uxPulse(el);setTimeout(()=>{el.classList.add('ux-blur');setTimeout(()=>{el.textContent=original;el.classList.remove('ux-blur');delete el.dataset.uxBusy},170)},1600)},170)};
+/* Squash and stretch dos toggles: ao trocar de lado/opção o controle
+ * estica na direção da troca, amassa um pouco e assenta com spring.
+ * WAAPI: tocar de novo no meio cancela a animação anterior e recomeça
+ * do estado atual, sem salto. Reduced-motion: nada anima. */
+const uxReducedMotion=()=>!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+const uxSquash=(el,dir=0,base='')=>{if(!el||uxReducedMotion()||!el.animate)return;if(el._uxSquashAnim)el._uxSquashAnim.cancel();const prevOrigin=el.style.transformOrigin;el.style.transformOrigin=dir>0?'left center':dir<0?'right center':'center';el._uxSquashAnim=el.animate([{transform:base+'scale(1,1)'},{transform:base+'scale(1.16,.84)',offset:.38},{transform:base+'scale(.96,1.05)',offset:.72},{transform:base+'scale(1,1)'}],{duration:340,easing:'cubic-bezier(.22,1.36,.36,1)'});el._uxSquashAnim.onfinish=()=>{el.style.transformOrigin=prevOrigin;el._uxSquashAnim=null}};
+const UX_TOGGLE_GROUPS=['.tabs','.view-switch','.status-filter','.analytics-periods','.distance-chips>div'];
+document.addEventListener('click',e=>{
+ const btn=e.target.closest&&e.target.closest('button');if(!btn||btn.disabled)return;
+ /* Chavinha I/O (role=switch/.ux-switch): o knob estica pro lado novo. */
+ const sw=btn.closest('[role="switch"],.ux-switch');
+ if(sw){const knob=sw.querySelector('.ux-switch-knob');const on=sw.getAttribute('aria-checked')==='true'||sw.classList.contains('is-on');uxSquash(knob||sw,on?1:-1,knob&&on?'translateX(22px) ':'');return}
+ const groupSel=UX_TOGGLE_GROUPS.find(sel=>btn.closest(sel));
+ if(!groupSel)return;
+ const group=btn.closest(groupSel),btns=[...group.querySelectorAll('button')];
+ const idx=btns.indexOf(btn);
+ const prevIdx=btns.findIndex(b=>b.getAttribute('aria-pressed')==='true'||b.classList.contains('active')||b.classList.contains('selected')||b.classList.contains('chip-active'));
+ const dir=prevIdx<0||prevIdx===idx?0:Math.sign(idx-prevIdx);
+ /* Vários toggles remontam a tela no clique (page()): o botão tocado
+  * some. No frame seguinte, amassa o equivalente já remontado — o que
+  * ficou ativo no grupo, ou o de mesmo índice. */
+ requestAnimationFrame(()=>{
+   const g2=document.querySelector(groupSel);if(!g2)return;
+   const list=[...g2.querySelectorAll('button')];
+   const target=list.find(b=>b.getAttribute('aria-pressed')==='true'||b.classList.contains('active')||b.classList.contains('selected')||b.classList.contains('chip-active'))||list[idx];
+   uxSquash(target,dir);
+ });
+});
+document.addEventListener('change',e=>{
+ const box=e.target.closest&&e.target.closest('input[type="checkbox"]');
+ if(box)uxSquash(box,box.checked?1:-1);
+});
 document.addEventListener('pointerdown',e=>{const card=e.target.closest&&e.target.closest('[data-home-card],.owner-card,.analytics-person,.review-card');if(card){const r=card.getBoundingClientRect();document.documentElement.style.setProperty('--ux-ox',Math.round(((r.left+r.width/2)/innerWidth)*100)+'%');document.documentElement.style.setProperty('--ux-oy',Math.round(((r.top+r.height/2)/innerHeight)*100)+'%')}},{passive:true,capture:true});
 /* Copiar texto de verdade: Clipboard API e, se ela falhar (permissão,
  * contexto, navegador), textarea temporário + execCommand. Devolve
@@ -107,10 +139,22 @@ const copyTextToClipboard=async text=>{try{if(navigator.clipboard&&window.isSecu
  * menu fica acima da lista e do scrim, inteiro na tela: abre para
  * baixo se couber, senão para cima, e rola por dentro se não couber
  * de nenhum lado. Fechar devolve o menu ao lugar original. */
-function uxCloseCardMenus(except){document.querySelectorAll('.menu.open,.menu.menu-portal').forEach(menu=>{if(menu===except)return;menu.classList.remove('open','menu-ctx','menu-portal','menu-up','menu-down');menu.style.cssText='';if(menu._uxAnchor)menu._uxAnchor.setAttribute('aria-expanded','false');menu._uxAnchor=null;const ph=menu._uxPlaceholder;if(ph&&ph.parentNode)ph.parentNode.replaceChild(menu,ph);else if(menu.parentNode===document.body)menu.remove();menu._uxPlaceholder=null})}
+function uxMenuCleanup(menu){menu.classList.remove('open','menu-ctx','menu-portal','menu-up','menu-down','menu-closing');menu.style.cssText='';if(menu._uxAnchor)menu._uxAnchor.setAttribute('aria-expanded','false');menu._uxAnchor=null;const ph=menu._uxPlaceholder;if(ph&&ph.parentNode)ph.parentNode.replaceChild(menu,ph);else if(menu.parentNode===document.body)menu.remove();menu._uxPlaceholder=null;menu._uxCloseTimer=null}
+function uxCloseCardMenus(except){document.querySelectorAll('.menu.open,.menu.menu-portal').forEach(menu=>{if(menu===except||menu.classList.contains('menu-closing'))return;
+ /* Fechar reverte o nascimento: encolhe de volta pro botão (mesma
+  * transform-origin da abertura) e só então volta pro lugar. Se a
+  * tela remontou (placeholder solto) ou reduced-motion, fecha direto. */
+ const orphan=menu._uxPlaceholder&&!menu._uxPlaceholder.isConnected;
+ if(orphan||uxReducedMotion()||!menu.animate){uxMenuCleanup(menu);return}
+ menu.classList.remove('open');menu.classList.add('menu-closing');menu.style.pointerEvents='none';
+ if(menu._uxAnchor)menu._uxAnchor.setAttribute('aria-expanded','false');
+ const anim=menu.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.55)'}],{duration:170,easing:'cubic-bezier(.5,0,.75,0)',fill:'forwards'});
+ menu._uxCloseTimer=setTimeout(()=>{anim.cancel();uxMenuCleanup(menu)},190);
+})}
 function uxOpenCardMenu(menu,anchor,point){
  if(!menu)return;
  uxCloseCardMenus(menu);
+ if(menu.classList.contains('menu-closing')){clearTimeout(menu._uxCloseTimer);menu.getAnimations&&menu.getAnimations().forEach(a=>a.cancel());menu.classList.remove('menu-closing');menu.style.pointerEvents='';menu.style.opacity='';menu.style.transform=''}
  menu._uxAnchor=anchor||menu._uxAnchor||null;
  if(menu.parentNode!==document.body){const ph=document.createComment('menu');menu.parentNode.insertBefore(ph,menu);menu._uxPlaceholder=ph;document.body.append(menu)}
  menu.classList.add('open','menu-portal');if(point)menu.classList.add('menu-ctx');
@@ -125,6 +169,13 @@ function uxOpenCardMenu(menu,anchor,point){
  left=Math.max(8,Math.min(left,vw-w-8));top=Math.max(8,Math.min(top,vh-8-Math.min(h,vh-16)));
  menu.style.left=left+'px';menu.style.top=top+'px';menu.style.visibility='';
  menu.classList.toggle('menu-up',up);menu.classList.toggle('menu-down',!up);
+ /* Origin-aware: o menu nasce crescendo a partir do botão tocado
+  * (ou do ponto do clique direito) — transform-origin no centro do
+  * botão, mesmo que ele fique fora da caixa do menu. */
+ const origin=point?{x:point.x,y:point.y}:anchor?(()=>{const a=anchor.getBoundingClientRect();return{x:a.left+a.width/2,y:a.top+a.height/2}})():{x:left+w,y:top};
+ const ox=Math.max(-48,Math.min(w+48,origin.x-left)),oy=Math.max(-48,Math.min(h+48,origin.y-top));
+ menu.style.transformOrigin=ox+'px '+oy+'px';
+ if(!uxReducedMotion()&&menu.animate)menu.animate([{opacity:0,transform:'scale(.55)'},{opacity:1,transform:'scale(1)'}],{duration:250,easing:'cubic-bezier(.22,1.36,.36,1)'});
 }
 const uxSyncScrim=()=>{document.querySelectorAll('.menu.menu-portal.open').forEach(m=>{if(m._uxPlaceholder&&!m._uxPlaceholder.isConnected)uxCloseCardMenus()});const open=document.querySelector('.menu.open')||document.querySelector('.analytics-fab-wrap.open')||(()=>{const pm=document.querySelector('#profileMenu');return pm&&!pm.hidden?pm:null})();let scrim=document.querySelector('.menu-scrim');if(open&&!scrim){scrim=document.createElement('button');scrim.type='button';scrim.className='menu-scrim';scrim.setAttribute('aria-label','Fechar menu');document.body.append(scrim)}else if(!open&&scrim)scrim.remove()};
 new MutationObserver(()=>uxSyncScrim()).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden']});
@@ -201,7 +252,22 @@ function bottomNavHtml(){
  * já nasce no item ativo, sem animar. */
 let navIndicatorFrom=null;
 function captureNavIndicator(){const navEl=document.querySelector('.bottom-nav'),ind=navEl&&navEl.querySelector('.nav-indicator');if(!navEl||!ind||!ind.classList.contains('is-on'))return;const nr=navEl.getBoundingClientRect(),ir=ind.getBoundingClientRect();navIndicatorFrom={left:ir.left-nr.left,width:ir.width}}
-function positionNavIndicator(animate=true){const navEl=document.querySelector('.bottom-nav');if(!navEl)return;const ind=navEl.querySelector('.nav-indicator'),active=navEl.querySelector('.nav.active');if(!ind||!active)return;const nr=navEl.getBoundingClientRect(),ar=active.getBoundingClientRect();const target={left:ar.left-nr.left+6,width:Math.max(0,ar.width-12)};const from=navIndicatorFrom;navIndicatorFrom=null;const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;if(!animate||reduced||!from||Math.abs(from.left-target.left)<1){ind.style.transition='none';ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';ind.classList.add('is-on');requestAnimationFrame(()=>{ind.style.transition=''});return}ind.style.transition='none';ind.style.transform='translateX('+from.left+'px)';ind.style.width=from.width+'px';ind.classList.add('is-on');void ind.offsetWidth;ind.style.transition='transform .45s cubic-bezier(.22,1.36,.36,1),width .45s cubic-bezier(.22,1.36,.36,1)';ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px'}
+function positionNavIndicator(animate=true){const navEl=document.querySelector('.bottom-nav');if(!navEl)return;const ind=navEl.querySelector('.nav-indicator'),active=navEl.querySelector('.nav.active');if(!ind||!active)return;const nr=navEl.getBoundingClientRect(),ar=active.getBoundingClientRect();const target={left:ar.left-nr.left+6,width:Math.max(0,ar.width-12)};const from=navIndicatorFrom;navIndicatorFrom=null;const reduced=uxReducedMotion();if(!animate||reduced||!from||Math.abs(from.left-target.left)<1){ind.style.transition='none';ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';ind.classList.add('is-on');requestAnimationFrame(()=>{ind.style.transition=''});return}
+ /* Glide com stretch: a pílula estica (scaleX) e amassa (scaleY) no
+  * caminho, proporcional à distância, e assenta com spring. A tela
+  * remonta a cada troca, então `from` é o rect visual capturado antes
+  * de remontar — mesmo no meio do deslize, com o stretch aplicado —
+  * e a animação nova parte dele: interromper não dá salto. */
+ const dist=target.left-from.left,stretch=Math.min(.3,Math.abs(dist)/Math.max(1,nr.width)*.55);
+ ind.style.transition='none';ind.style.width=from.width+'px';ind.classList.add('is-on');
+ const midLeft=from.left+dist*.55;
+ const anim=ind.animate([
+  {transform:'translateX('+from.left+'px) scale(1,1)',width:from.width+'px'},
+  {transform:'translateX('+midLeft+'px) scale('+(1+stretch)+','+(1-stretch*.45)+')',width:((from.width+target.width)/2)+'px',offset:.45},
+  {transform:'translateX('+target.left+'px) scale(1,1)',width:target.width+'px'}
+ ],{duration:Math.round(360+Math.min(240,Math.abs(dist)*.5)),easing:'cubic-bezier(.22,1.36,.36,1)',fill:'forwards'});
+ anim.onfinish=()=>{ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';anim.cancel()};
+}
 window.addEventListener('resize',()=>positionNavIndicator(false));
 function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
