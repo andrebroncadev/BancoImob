@@ -383,7 +383,23 @@ function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
- return accountAction+'<button type="button" id="profile-settings">♙ Meu perfil</button><button type="button" id="profile-about">ⓘ Info</button><button type="button" id="profile-theme">☾ Modo escuro</button>'+'<button type="button" data-page="acessos">◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button><button type="button" data-page="importar">⇧ Importar anúncio</button>'+(isAdmin()?'<button type="button" data-page="equipe">♙ Equipe</button>':'')+ '<button type="button" data-page="proprietarios">♟ Proprietários</button>'+'<button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+ /* Central de ferramentas (menu Perfil): Hick — grupos por frequência,
+  * principal primeiro, destrutivo (Sair) isolado no fim. */
+ const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
+ return accountAction
+  +'<div class="tools-group" role="presentation">Ferramentas</div>'
+  +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
+  +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
+  +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
+  +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'')
+  +'<div class="tools-group" role="presentation">Outros sistemas</div>'
+  +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
+  +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
+  +'<div class="tools-group" role="presentation">Conta</div>'
+  +'<button type="button" id="profile-settings">♙ Meu perfil</button>'
+  +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
+  +'<button type="button" id="profile-about">ⓘ Info</button>'
+  +'<hr class="tools-sep"><button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
 }
 
 const ACCOUNT_SWITCH_FLAG='bi:conta-acessada-pelo-admin';
@@ -2260,6 +2276,7 @@ async function startContractHandoff(imovelId,button,dates){
    ['ⓘ Info',()=>openAboutModal()]
   ];
   generalMenu=document.createElement('div');generalMenu.className='ctx-menu';generalMenu.setAttribute('role','menu');
+  const head=document.createElement('div');head.className='tools-group';head.textContent='Ferramentas';generalMenu.append(head);
   items.forEach(([label,fn],i)=>{
    if(i===1||i===items.length-2){const hr=document.createElement('hr');generalMenu.append(hr)}
    const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.textContent=label;
