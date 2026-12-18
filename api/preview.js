@@ -214,10 +214,11 @@ function localizacaoHtml(centro, id) {
     return '<li>' + escapeHtml(nome) + ' — ' + escapeHtml(host) + '</li>';
   }).join('');
   return '<section class="section location-section" data-track-section="localizacao">' +
-    '<div class="section-head"><div class="section-kicker">Onde fica</div><h2>Localização aproximada</h2></div>' +
+    '<div class="section-head"><h2>Localização aproximada</h2></div>' +
     '<p class="location-note">Localização aproximada. O círculo mostra a região da casa, não o endereço. O endereço exato é passado depois da reserva confirmada.</p>' +
     '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true"></span></div>' +
     '<h3 class="places-title">Lugares por perto, na lista abaixo</h3><ol class="places">' + lugares + '</ol>' +
+    '<p class="location-note">Toque num lugar para ver no mapa.</p>' +
     '<h4 class="places-fontes-title">Fontes dos lugares por perto</h4><ul class="places-fontes">' + fontes + '</ul></section>';
 }
 
