@@ -102,6 +102,52 @@ function lightboxWire() {
   });
 }
 
+// Ver mais/Ver menos da descrição longa: animação de altura
+// interrompível (cancelar e recomeçar da altura atual); se o texto
+// couber na prévia de ~5 linhas, o botão some.
+function wireDescriptionExpand(root) {
+  const box = root.querySelector('[data-description]');
+  if (!box) return;
+  const body = box.querySelector('.description-body');
+  const btn = box.querySelector('.description-toggle');
+  if (!body || !btn) return;
+  const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const collapsedPx = () => {
+    const p = body.querySelector('p');
+    const lh = p ? parseFloat(getComputedStyle(p).lineHeight) || 34 : 34;
+    return Math.round(lh * 5);
+  };
+  const checkFit = () => {
+    if (body.classList.contains('is-collapsed') && body.scrollHeight <= collapsedPx() + 4) {
+      body.classList.remove('is-collapsed');
+      btn.remove();
+    }
+  };
+  checkFit();
+  let resizeTimer = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(checkFit, 160); });
+  btn.addEventListener('click', () => {
+    const opening = body.classList.contains('is-collapsed');
+    if (body._descAnim) { body._descAnim.cancel(); body._descAnim = null; }
+    const from = body.offsetHeight;
+    body.classList.remove('is-collapsed');
+    const to = opening ? body.scrollHeight : collapsedPx();
+    btn.setAttribute('aria-expanded', String(opening));
+    btn.textContent = opening ? 'Ver menos' : 'Ver mais';
+    if (reduced || !body.animate || Math.abs(to - from) < 2) {
+      body.style.height = '';
+      if (!opening) body.classList.add('is-collapsed');
+      return;
+    }
+    body.style.height = from + 'px';
+    body.style.overflow = 'hidden';
+    const anim = body.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: 340, easing: 'cubic-bezier(.22,1,.36,1)' });
+    body._descAnim = anim;
+    anim.onfinish = () => { body._descAnim = null; body.style.height = ''; body.style.overflow = ''; if (!opening) body.classList.add('is-collapsed'); };
+    anim.oncancel = () => { body.style.height = ''; body.style.overflow = ''; };
+  });
+}
+
 async function render() {
   if (!id) return unavailable('Não foi informado um imóvel para apresentar.');
   if (!db) return unavailable('A configuração do BancoImob não está disponível.');
@@ -217,8 +263,14 @@ async function render() {
         '<figcaption>Vídeo ' + (index + 1) + '</figcaption></figure>';
     }).join('') + '</div></section>'
     : '';
-  const descriptionHtml = description.split(/\n\s*\n/).map(block =>
+  const descriptionParagraphs = description.split(/\n\s*\n/).map(block =>
     '<p>' + esc(block.trim()).replace(/\n/g, '<br>') + '</p>').join('');
+  // Descrição longa (>~520 caracteres): prévia ~5 linhas com fade e
+  // Ver mais/Ver menos; texto completo continua no HTML.
+  const descriptionLong = description.length > 520;
+  const descriptionHtml = descriptionLong
+    ? '<div class="description-body is-collapsed">' + descriptionParagraphs + '</div><button type="button" class="description-toggle" aria-expanded="false">Ver mais</button>'
+    : descriptionParagraphs;
   app.innerHTML = '<div class="page page-enter">' +
     '<header class="topbar"><div class="brand"><span class="brand-mark">≈</span>BancoImob</div><span class="internal">ANÚNCIO INTERNO</span></header>' +
     '<section class="hero" id="hero">' + hero +
@@ -228,10 +280,11 @@ async function render() {
     '</section>' +
     gallery + videoGallery +
     (facts.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Características</div><h2>Detalhes do imóvel</h2></div><div class="facts">' + facts.map(item => '<article class="fact"><small>' + esc(item[0]) + '</small><strong>' + esc(item[1]) + '</strong></article>').join('') + '</div></section>' : '') +
-    '<section class="section"><div class="section-head"><div class="section-kicker">Apresentação</div><h2>Sobre o imóvel</h2></div><div class="description">' + descriptionHtml + '</div></section>' +
+    '<section class="section"><div class="section-head"><div class="section-kicker">Apresentação</div><h2>Sobre o imóvel</h2></div><div class="description' + (descriptionLong ? ' description-long' : '') + '"' + (descriptionLong ? ' data-description' : '') + '>' + descriptionHtml + '</div></section>' +
     (amenities.length ? '<section class="section"><div class="section-head"><div class="section-kicker">Conforto e lazer</div><h2>Comodidades</h2></div><div class="amenities">' + amenities.map(item => '<span>' + esc(item) + '</span>').join('') + '</div></section>' : '') +
     '<footer class="footer"><div class="footer-top"><span class="footer-brand">BancoImob</span><small>Material de consulta comercial · Disponibilidade sujeita à confirmação</small></div></footer>' +
     '</div>';
+  wireDescriptionExpand(app);
   lightboxWire();
   if (ordered.length) document.querySelector('#hero')?.addEventListener('click', () => lightboxShow(0));
   document.querySelector('#photo-count')?.addEventListener('click', event => { event.stopPropagation(); lightboxShow(0); });

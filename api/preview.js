@@ -136,12 +136,36 @@ async function getReviews(id) {
     return Array.isArray(rows) ? rows : [];
   } catch { return []; }
 }
+/* Palavra ofensiva na avaliação: lista PT razoável, palavra INTEIRA
+ * normalizada (sem acento/caixa) — substring não conta, então
+ * "computador", "disputa" e "reputação" passam. A MESMA lista/lógica
+ * vai embutida no script do formulário (JSON abaixo) e vale aqui no
+ * servidor para comentário e nome. */
+const OFFENSIVE_WORDS = ['porra','porras','caralho','caralhos','merda','merdas','puta','putas','puto','putos','putaria','foda','fodas','foder','fodido','fodida','cu','buceta','bucetas','xoxota','xoxotas','piroca','pirocas','pica','picas','cacete','cacetes','desgraca','desgracas','desgracado','desgracada','desgracados','desgracadas','vagabundo','vagabunda','vagabundos','vagabundas','vadia','vadias','arrombado','arrombada','arrombados','corno','cornos','viado','viados','bicha','bichas','cuzao','cuzoes','boquete','boquetes','bosta','bostas','cagada','cagadas','idiota','idiotas','imbecil','imbecis','otario','otaria','otarios','babaca','babacas','escroto','escrota','escrotos','safado','safada','safados','safadas','canalha','canalhas','pilantra','pilantras'];
+const normalizeWord = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const OFFENSIVE_SET = new Set(OFFENSIVE_WORDS.map(normalizeWord));
+function findOffensiveWords(text) {
+  const found = [];
+  const source = String(text || '');
+  for (const match of source.matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (OFFENSIVE_SET.has(normalizeWord(match[0]))) {
+      found.push({ word: match[0], start: match.index, end: match.index + match[0].length });
+    }
+  }
+  return found;
+}
 async function handleReview(req, res) {
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const imovelId = String(body.imovel_id || '');
   const nota = Math.round(Number(body.nota));
   if (!UUID.test(imovelId) || !(nota >= 1 && nota <= 10)) {
     return res.status(400).json({ error: 'Escolha uma nota de 1 a 10.' });
+  }
+  if (findOffensiveWords(body.comentario).length) {
+    return res.status(400).json({ error: 'Tem palavra ofensiva no comentário — ajusta pra enviar' });
+  }
+  if (findOffensiveWords(body.nome).length) {
+    return res.status(400).json({ error: 'Tem palavra ofensiva no nome — ajusta pra enviar' });
   }
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -171,7 +195,7 @@ async function handleReview(req, res) {
   return res.status(200).json({ ok: true, status: 'pendente' });
 }
 
-function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [] }) {
+function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [], avaliar = false }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -279,6 +303,13 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
       '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
     : '';
+  /* Tela de avaliação (?avaliar=1): só hero + slider de fotos +
+   * formulário. Slider com todas as fotos, deslize horizontal. */
+  const sliderHtml = ordered.length
+    ? '<section class="photo-slider" aria-label="Fotos do imóvel"><div class="photo-slider-track">' +
+      ordered.map((item, i) => figureHtml(item, i)).join('') +
+      '</div><p class="photo-slider-hint">Deslize para ver as fotos · toque para ampliar</p></section>'
+    : '';
   const factsHtml = facts.map((fact, i) => '<span class="fact assemble" style="--i:' + i + '">' + escapeHtml(fact) + '</span>').join('');
   const amenityRoom = { 'piscina': 'piscina', 'piscina privativa': 'piscina', 'sauna': 'sauna', 'varanda': 'varanda', 'churrasqueira': 'area-externa' };
   const amenitiesHtml = amenities.length
@@ -317,49 +348,109 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       (documentUrl ? '<a class="broker-document-link" href="' + escapeHtml(UUID.test(String(brokerId || '')) ? origin + '/creci?corretor=' + encodeURIComponent(brokerId) : documentUrl) + '" target="_blank" rel="noopener noreferrer">CRECI: por que isso protege sua reserva ↗</a>' : '') +
       '</div></div></section>'
     : '';
+  /* Descrição longa (>~520 caracteres): prévia de ~5 linhas com fade
+   * e Ver mais/Ver menos; texto completo continua no HTML. Curta vai
+   * inteira, sem botão. Se couber na prévia, o script tira o botão. */
+  const descriptionLong = description.length > 520;
+  const descriptionParagraphs = description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</p>').join('');
   const descriptionHtml = description
-    ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description">' +
-      description.split(/\n\s*\n/).map(block => '<p>' + escapeHtml(block.trim()).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</p>').join('') +
+    ? '<section class="section"><div class="section-head"><span class="kicker">Apresentação</span><h2>Sobre o imóvel</h2></div><div class="description' + (descriptionLong ? ' description-long' : '') + '"' + (descriptionLong ? ' data-description' : '') + '>' +
+      (descriptionLong
+        ? '<div class="description-body is-collapsed">' + descriptionParagraphs + '</div><button type="button" class="description-toggle" aria-expanded="false">Ver mais</button>'
+        : descriptionParagraphs) +
       '</div></section>'
     : '';
+  const descriptionScript = descriptionLong && !avaliar
+    ? '<script>(function(){var root=document.querySelector("[data-description]");if(!root)return;var body=root.querySelector(".description-body");var btn=root.querySelector(".description-toggle");if(!body||!btn)return;'
+      + 'var reduced=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;'
+      + 'function collapsedPx(){var p=body.querySelector("p");var lh=p?parseFloat(getComputedStyle(p).lineHeight)||34:34;return Math.round(lh*5);}'
+      + 'function fits(){return body.scrollHeight<=collapsedPx()+4;}'
+      + 'function checkFit(){if(body.classList.contains("is-collapsed")&&fits()){body.classList.remove("is-collapsed");btn.remove();}}'
+      + 'checkFit();var rt=null;window.addEventListener("resize",function(){clearTimeout(rt);rt=setTimeout(checkFit,160);});'
+      + 'btn.addEventListener("click",function(){var opening=body.classList.contains("is-collapsed");var from=body.offsetHeight;'
+      + 'if(body._descAnim){body._descAnim.cancel();body._descAnim=null;from=body.offsetHeight;}'
+      + 'body.classList.remove("is-collapsed");var to=opening?body.scrollHeight:collapsedPx();'
+      + 'btn.setAttribute("aria-expanded",String(opening));btn.textContent=opening?"Ver menos":"Ver mais";'
+      + 'if(reduced||!body.animate||Math.abs(to-from)<2){body.style.height="";if(!opening)body.classList.add("is-collapsed");return;}'
+      + 'body.style.height=from+"px";body.style.overflow="hidden";'
+      + 'var anim=body.animate([{height:from+"px"},{height:to+"px"}],{duration:340,easing:"cubic-bezier(.22,1,.36,1)"});body._descAnim=anim;'
+      + 'anim.onfinish=function(){body._descAnim=null;body.style.height="";body.style.overflow="";if(!opening)body.classList.add("is-collapsed");};'
+      + 'anim.oncancel=function(){body.style.height="";body.style.overflow="";};'
+      + '});})();</script>'
+    : '';
   const avg = reviews.length ? reviews.reduce((a, r) => a + Number(r.nota || 0), 0) / reviews.length : 0;
-  const commentsHtml = reviews.length
+  /* Comentários/estrelas só com avaliação APROVADA (getReviews filtra
+   * status=aprovado); pendente/recusada nunca aparece aqui. */
+  const commentsHtml = !avaliar && reviews.length
     ? '<section class="section" id="comentarios"><div class="section-head"><span class="kicker">Quem já ficou</span><h2>Comentários ' + starsHtml(avg) + ' <small class="review-avg">' + avg.toFixed(1).replace('.', ',') + ' de 10 · ' + reviews.length + (reviews.length === 1 ? ' avaliação' : ' avaliações') + '</small></h2></div>' +
       reviews.map(r => '<article class="review-card">' + starsHtml(r.nota) +
         (r.comentario ? '<p>' + escapeHtml(r.comentario) + '</p>' : '') +
         '<small>' + escapeHtml(r.nome || 'Hóspede') + ' · nota ' + Number(r.nota) + ' de 10</small></article>').join('') +
       '</section>'
     : '';
-  const reviewFormHtml = '<section class="section" id="avaliar"><div class="section-head"><span class="kicker">Sua vez</span><h2>Como foi sua estadia?</h2></div>' +
+  /* Formulário de avaliação SÓ pelo link (?avaliar=1#avaliar): sem o
+   * parâmetro ele nem renderiza. Palavra ofensiva bloqueia o envio:
+   * botão/aviso explica, caixa chacoalha com borda vermelha e a
+   * palavra fica destacada/sublinhada (overlay sincronizado atrás do
+   * campo). Servidor confere de novo com a mesma lista/lógica. */
+  const reviewFormHtml = !avaliar ? '' : '<section class="section" id="avaliar"><div class="section-head"><span class="kicker">Sua vez</span><h2>Como foi sua estadia?</h2></div>' +
     '<p class="review-hint">Dá uma nota de 1 a 10, sem compromisso — e se quiser, conta rapidinho como você se sentiu no imóvel.</p>' +
     '<div class="review-notes" role="radiogroup" aria-label="Nota de 1 a 10">' +
     Array.from({ length: 10 }, (_, i) => '<button type="button" class="review-note" data-nota="' + (i + 1) + '">' + (i + 1) + '</button>').join('') +
     '</div><div class="review-chosen" id="review-chosen" hidden></div>' +
-    '<textarea id="review-text" rows="3" maxlength="600" placeholder="Como você se sentiu no imóvel? (opcional)"></textarea>' +
-    '<input id="review-name" maxlength="60" placeholder="Seu nome (opcional)">' +
+    '<div class="review-field-wrap"><div class="review-overlay" id="review-text-overlay" aria-hidden="true"></div><textarea id="review-text" rows="3" maxlength="600" placeholder="Como você se sentiu no imóvel? (opcional)"></textarea></div>' +
+    '<div class="review-field-wrap review-field-name"><div class="review-overlay review-overlay-name" id="review-name-overlay" aria-hidden="true"></div><input id="review-name" maxlength="60" placeholder="Seu nome (opcional)"></div>' +
     '<button type="button" class="review-send" id="review-send">Enviar avaliação</button>' +
-    '<p class="review-status" id="review-status"></p></section>' +
+    '<p class="review-status" id="review-status" role="status"></p></section>' +
     '<style>.review-stars{color:#e8a33d;letter-spacing:2px}.review-stars-off{color:#c9d2dc}.review-avg{font-size:14px;opacity:.75}' +
     '.review-card{border:1px solid var(--line,#e3e8ee);border-radius:14px;padding:14px 16px;margin:10px 0}.review-card p{margin:8px 0 6px;line-height:1.55}.review-card small{opacity:.7}' +
     '.review-hint{opacity:.8;line-height:1.55}.review-notes{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}' +
-    '.review-note{width:42px;height:42px;border-radius:12px;border:1px solid var(--line,#d7dee6);background:transparent;color:inherit;font-weight:800;font-size:16px;cursor:pointer}' +
+    '.review-note{width:48px;height:48px;border-radius:12px;border:1px solid var(--line,#d7dee6);background:transparent;color:inherit;font-weight:800;font-size:16px;cursor:pointer}' +
     '.review-note.on{background:#17345b;color:#fff;border-color:#17345b}.review-chosen{margin:6px 0 10px;font-size:20px}' +
-    '#review-text,#review-name{width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border:1px solid var(--line,#d7dee6);border-radius:12px;background:transparent;color:inherit;font:inherit}' +
-    '.review-send{margin-top:8px;padding:12px 20px;border:0;border-radius:12px;background:#17345b;color:#fff;font-weight:800;cursor:pointer}' +
-    '.review-status{min-height:1.3em;opacity:.85}</style>' +
-    '<script>(function(){if(location.hash==="#avaliar"){var sec=document.getElementById("avaliar");if(sec)setTimeout(function(){sec.scrollIntoView({behavior:"smooth",block:"start"});},60);}' +
-    'var nota=0;var chosen=document.getElementById("review-chosen");' +
-    'document.querySelectorAll(".review-note").forEach(function(b){b.addEventListener("click",function(){nota=Number(b.dataset.nota);' +
-    'document.querySelectorAll(".review-note").forEach(function(x){x.classList.toggle("on",Number(x.dataset.nota)<=nota)});' +
-    'var st=Math.round(nota/2);chosen.hidden=false;chosen.innerHTML="<span class=\"review-stars\">"+"★★★★★".slice(0,st)+"<span class=\"review-stars-off\">"+"★★★★★".slice(st)+"</span></span> <b>"+nota+" de 10</b>";});});' +
-    'document.getElementById("review-send").addEventListener("click",async function(){var st=document.getElementById("review-status");' +
-    'if(!nota){st.textContent="Escolhe uma nota de 1 a 10 primeiro 🙂";return;}' +
-    'this.disabled=true;st.textContent="Enviando…";' +
-    'try{var vid=null;try{vid=localStorage.getItem("bancoimob:visitor-id")}catch(e){}' +
-    'var r=await fetch("/api/preview?__route=review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({imovel_id:"' + id + '",nota:nota,comentario:document.getElementById("review-text").value,nome:document.getElementById("review-name").value,visitor_id:vid})});' +
-    'var d=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(d.error||"Não foi possível enviar.");' +
-    'st.textContent="Obrigado! 💙 Sua avaliação foi enviada e aparece no anúncio após aprovação.";this.textContent="Avaliação enviada ✓";' +
-    '}catch(e){st.textContent=e.message;this.disabled=false;}});})();</script>';
+    '.review-field-wrap{position:relative;margin:6px 0}' +
+    '#review-text,#review-name{position:relative;z-index:1;width:100%;box-sizing:border-box;margin:0;padding:12px;border:1px solid var(--line,#d7dee6);border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:16px;line-height:1.5}' +
+    '.review-overlay{position:absolute;inset:0;z-index:0;padding:12px;border:1px solid transparent;border-radius:12px;font:inherit;font-size:16px;line-height:1.5;white-space:pre-wrap;word-break:break-word;overflow:hidden;color:transparent;pointer-events:none}' +
+    '.review-overlay-name{white-space:pre;word-break:normal}' +
+    '.review-overlay mark{background:rgba(200,40,40,.22);color:transparent;text-decoration:underline wavy #c82828 1.5px;text-underline-offset:3px;border-radius:3px}' +
+    '#review-text.review-offensive,#review-name.review-offensive{border-color:#c82828;box-shadow:0 0 0 3px rgba(200,40,40,.18)}' +
+    '@keyframes review-shake{10%,90%{transform:translateX(-1px)}20%,80%{transform:translateX(2px)}30%,50%,70%{transform:translateX(-4px)}40%,60%{transform:translateX(4px)}}' +
+    '.review-shake{animation:review-shake .45s cubic-bezier(.36,.07,.19,.97)}' +
+    '.review-send{margin-top:8px;min-height:52px;padding:12px 20px;border:0;border-radius:12px;background:#17345b;color:#fff;font-weight:800;cursor:pointer;font-size:15px}' +
+    '.review-send.review-send-blocked{background:#8f2b2b}' +
+    '.review-status{min-height:1.3em;opacity:.9}' +
+    '@media (prefers-color-scheme:dark){.review-overlay mark{background:rgba(255,110,110,.30);text-decoration-color:#ff8a80}#review-text.review-offensive,#review-name.review-offensive{border-color:#ff8a80;box-shadow:0 0 0 3px rgba(255,110,110,.20)}.review-send.review-send-blocked{background:#7a2a2a}}' +
+    '@media (prefers-reduced-motion:reduce){.review-shake{animation:none}}</style>' +
+    '<script>(function(){'
+    + 'var WORDS=' + JSON.stringify(OFFENSIVE_WORDS) + ';'
+    + 'function norm(s){return String(s||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase();}'
+    + 'var SET={};WORDS.forEach(function(w){SET[norm(w)]=1;});'
+    + 'function findBad(text){var out=[];var re=/[\\p{L}\\p{N}]+/gu;var m;while((m=re.exec(String(text||"")))!==null){if(SET[norm(m[0])])out.push({start:m.index,end:m.index+m[0].length});}return out;}'
+    + 'function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",\'"\':"&quot;"}[c];});}'
+    + 'function paint(field,overlay){var bad=findBad(field.value);var html="";var last=0;bad.forEach(function(b){html+=esc(field.value.slice(last,b.start))+"<mark>"+esc(field.value.slice(b.start,b.end))+"</mark>";last=b.end;});html+=esc(field.value.slice(last))+" ";overlay.innerHTML=html;overlay.scrollTop=field.scrollTop;overlay.scrollLeft=field.scrollLeft;field.classList.toggle("review-offensive",bad.length>0);return bad;}'
+    + 'var textEl=document.getElementById("review-text");var nameEl=document.getElementById("review-name");'
+    + 'var textOv=document.getElementById("review-text-overlay");var nameOv=document.getElementById("review-name-overlay");'
+    + 'var sendBtn=document.getElementById("review-send");var statusEl=document.getElementById("review-status");'
+    + 'function validate(){var badText=paint(textEl,textOv);var badName=paint(nameEl,nameOv);var msg=badText.length?"Tem palavra ofensiva no comentário — ajusta pra enviar":badName.length?"Tem palavra ofensiva no nome — ajusta pra enviar":"";'
+    + 'sendBtn.classList.toggle("review-send-blocked",Boolean(msg));sendBtn.textContent=msg||"Enviar avaliação";'
+    + 'if(msg)statusEl.textContent=msg;else if(statusEl.dataset.offensive){statusEl.textContent="";delete statusEl.dataset.offensive;}'
+    + 'if(msg)statusEl.dataset.offensive="1";return{badText:badText,badName:badName,msg:msg};}'
+    + 'function shake(el){el.classList.remove("review-shake");void el.offsetWidth;el.classList.add("review-shake");setTimeout(function(){el.classList.remove("review-shake");},500);}'
+    + '[textEl,nameEl].forEach(function(el){el.addEventListener("input",validate);el.addEventListener("scroll",function(){var ov=el===textEl?textOv:nameOv;ov.scrollTop=el.scrollTop;ov.scrollLeft=el.scrollLeft;});});'
+    + 'if(location.hash==="#avaliar"){var sec=document.getElementById("avaliar");if(sec)setTimeout(function(){sec.scrollIntoView({behavior:"smooth",block:"start"});},60);}'
+    + 'var nota=0;var chosen=document.getElementById("review-chosen");'
+    + 'document.querySelectorAll(".review-note").forEach(function(b){b.addEventListener("click",function(){nota=Number(b.dataset.nota);'
+    + 'document.querySelectorAll(".review-note").forEach(function(x){x.classList.toggle("on",Number(x.dataset.nota)<=nota)});'
+    + 'var st=Math.round(nota/2);chosen.hidden=false;chosen.innerHTML="<span class=\\"review-stars\\">"+"★★★★★".slice(0,st)+"<span class=\\"review-stars-off\\">"+"★★★★★".slice(st)+"</span></span> <b>"+nota+" de 10</b>";});});'
+    + 'sendBtn.addEventListener("click",async function(){var v=validate();'
+    + 'if(v.msg){if(v.badText.length)shake(textEl);if(v.badName.length)shake(nameEl);statusEl.textContent=v.msg;(v.badText.length?textEl:nameEl).focus();return;}'
+    + 'if(!nota){statusEl.textContent="Escolhe uma nota de 1 a 10 primeiro 🙂";return;}'
+    + 'this.disabled=true;statusEl.textContent="Enviando…";'
+    + 'try{var vid=null;try{vid=localStorage.getItem("bancoimob:visitor-id")}catch(e){}'
+    + 'var r=await fetch("/api/preview?__route=review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({imovel_id:"' + id + '",nota:nota,comentario:textEl.value,nome:nameEl.value,visitor_id:vid})});'
+    + 'var d=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(d.error||"Não foi possível enviar.");'
+    + 'statusEl.textContent="Obrigado! 💙 Sua avaliação foi enviada e aparece no anúncio após aprovação.";this.textContent="Avaliação enviada ✓";'
+    + '}catch(e){statusEl.textContent=e.message;this.disabled=false;}});'
+    + 'validate();})();</script>';
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
     ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '', ambiente: item.ambiente || '' }
     : { type: 'image', url: item.url, ambiente: item.ambiente || '' })).replace(/</g, '\\u003c');
@@ -578,24 +669,39 @@ body{overflow-x:hidden}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd 60%);background-size:200% 100%}
 .description,.creci-card,.review-card,.mosaic figure,.strip figure{content-visibility:auto;contain-intrinsic-size:auto 220px}
+/* Descrição longa: prévia ~5 linhas com fade + Ver mais/menos */
+.description{--desc-bg:#fffefa}
+.description-body{position:relative}
+.description-body.is-collapsed{max-height:176px;overflow:hidden}
+.description-body.is-collapsed::after{content:"";position:absolute;left:0;right:0;bottom:0;height:64px;background:linear-gradient(180deg,transparent,var(--desc-bg));pointer-events:none}
+.description-toggle{display:inline-flex;align-items:center;min-height:48px;margin-top:14px;padding:10px 20px;border:1px solid var(--line,#d7dee6);border-radius:999px;background:transparent;color:#17345b;font:inherit;font-weight:800;cursor:pointer}
+.description-toggle:focus-visible{outline:2px solid #b49350;outline-offset:2px}
+@media(max-width:700px){.description-body.is-collapsed{max-height:166px}}
+@media (prefers-color-scheme:dark){.description{--desc-bg:#182230}.description-toggle{color:#e8d6aa}}
+/* Slider de fotos da tela de avaliação */
+.photo-slider{margin-top:22px}
+.photo-slider-track{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:6px;scrollbar-width:none}
+.photo-slider-track::-webkit-scrollbar{display:none}
+.photo-slider-track figure{margin:0;flex:0 0 min(78%,420px);scroll-snap-align:start;overflow:hidden;border-radius:12px;background:#e9e5dc;position:relative;cursor:pointer}
+.photo-slider-track img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.photo-slider-hint{margin:6px 2px 0;font-size:12px;opacity:.7}
+@media (prefers-color-scheme:dark){.photo-slider-track figure{background:#1a2433}}
 </style>
 </head>
 <body>
-<header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>
+${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>'}
 <main class="container">
 <section class="hero" id="hero">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
-<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>
-${galleryHtml}
-${amenitiesHtml}
-${descriptionHtml}
-${brokerContactHtml}
+${avaliar?'':`<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>`}
+${avaliar?sliderHtml:galleryHtml}
+${avaliar?'':amenitiesHtml}
+${avaliar?'':descriptionHtml}
+${avaliar?'':descriptionScript}
+${avaliar?'':brokerContactHtml}
 ${commentsHtml}
 ${reviewFormHtml}
-<footer class="footer">
-<b>BancoImob</b>
-<small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small>
-</footer>
-${reserveHtml}
+${avaliar?'':'<footer class="footer"><b>BancoImob</b><small>Informações sujeitas à confirmação de disponibilidade e condições para as datas desejadas.</small></footer>'}
+${avaliar?'':reserveHtml}
 </main>
 <div class="photo-grid" id="photo-grid" role="dialog" aria-label="Galeria de fotos" aria-hidden="true">
 <div class="photo-grid-head"><span id="photo-grid-title">Galeria</span><button class="photo-grid-close" id="photo-grid-close" aria-label="Fechar galeria">×</button></div>
@@ -998,6 +1104,7 @@ export default async function handler(req, res) {
   if (req.query?.__route === 'creci') return handleCreciPage(req, res);
   const id = String(req.query?.id || '');
   const brokerId = String(req.query?.corretor || '');
+  const avaliar = String(req.query?.avaliar || '') === '1';
   const version = String(req.query?.v || '').replace(/[^0-9a-z_-]/gi, '').slice(0, 24);
   const canonical = origin + '/imovel/' + id + (version ? '?v=' + encodeURIComponent(version) : '');
   if (!UUID.test(id)) {
@@ -1008,7 +1115,7 @@ export default async function handler(req, res) {
   let listing = null;
   let reviews = [];
   try {
-    const [found, extraFotos, brokerProfile, foundReviews] = await Promise.all([getListing(id, brokerId), getFotos(id), brokerId ? getBrokerProfile(brokerId) : Promise.resolve(null), getReviews(id)]);
+    const [found, extraFotos, brokerProfile, foundReviews] = await Promise.all([getListing(id, brokerId), getFotos(id), brokerId && !avaliar ? getBrokerProfile(brokerId) : Promise.resolve(null), avaliar ? Promise.resolve([]) : getReviews(id)]);
     listing = mergeFotos(found, extraFotos);
     reviews = foundReviews || [];
     if (listing && brokerProfile && (brokerProfile.instagram_handle || brokerProfile.instagram_url)) {
@@ -1033,5 +1140,5 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews }));
+  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews, avaliar }));
 }

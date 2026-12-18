@@ -505,8 +505,6 @@ html[data-theme="dark"] .card-status.status-reservado{color:#e07882}
 .status-filter{display:flex;gap:2px;flex-wrap:wrap;margin:12px 0 0}
 .status-filter button{border:0;border-bottom:2px solid transparent;background:transparent;padding:8px 10px;font:600 13px system-ui,sans-serif;color:var(--theme-muted,#6f7075);cursor:pointer}
 .status-filter button[aria-pressed="true"]{color:var(--theme-text,#28292d);border-bottom-color:#1a1a1a;font-weight:700}
-.status-filter-help{position:relative;display:inline-flex}
-.status-filter-help[data-tooltip]:hover::after,.status-filter-help[data-tooltip]:focus-within::after{content:attr(data-tooltip);position:absolute;z-index:20;left:50%;bottom:calc(100% + 7px);transform:translateX(-50%);padding:6px 9px;border-radius:6px;background:var(--theme-navy,#17324f);color:#fff;font:600 11px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 3px 10px #0002;pointer-events:none}
 .about-wrap{position:relative;margin-top:10px}
 .about-wrap #aboutTrigger{display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;padding:2px 0;color:var(--theme-text,#28292d);cursor:pointer}
 .about-wrap .info-icon{display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:italic 700 12px Georgia,serif}
@@ -567,7 +565,6 @@ html[data-theme="dark"] .card-status.status-reservado{color:#e07882}
 .imoveis-heading{margin-bottom:10px}
 .imoveis-heading h1{font-size:26px;margin:4px 0}
 .status-hint{margin:6px 0 0;font-size:12px;color:var(--theme-muted,#6f7075)}
-.status-filter button:disabled{opacity:.45;cursor:not-allowed}
 .distance-chips{grid-column:1/-1;display:grid;gap:8px}
 .distance-chips>span{font-size:12px;font-weight:650;color:var(--muted,#73777d)}
 .distance-chips>div{display:flex;gap:8px;flex-wrap:wrap}
@@ -1393,3 +1390,108 @@ html[data-theme="dark"] .nav-ball{color:var(--theme-gold)}
 .bottom-nav.is-ball .nav-ball{opacity:1;pointer-events:auto;transform:scale(1)}
 .main{padding-bottom:calc(124px + env(safe-area-inset-bottom,0px))!important}
 @media (prefers-reduced-motion:reduce){.bottom-nav,.bottom-nav .nav,.nav-ball{transition:none}}
+
+
+/* ===== Modal focal + calendários + inputs (2026-12-18) =====
+ * Fundo escurecido com blur em TODOS os modais; entrada fade +
+ * translate/scale interrompível; reduced-motion já zera animações
+ * acima. Calendários com dias grandes no celular, hoje com anel
+ * dourado e rótulo, faixa início/meio/fim e deslize de mês
+ * (touch-action:pan-y: vertical rola a página, horizontal troca o
+ * mês). Claro/escuro só via --theme-*. */
+html.bi-modal-open,html.bi-modal-open body{overflow:hidden}
+.backdrop,.crop-backdrop,.room-backdrop{background:rgba(8,19,34,.55);-webkit-backdrop-filter:blur(8px) saturate(1.1);backdrop-filter:blur(8px) saturate(1.1)}
+html[data-theme="dark"] .backdrop,html[data-theme="dark"] .crop-backdrop,html[data-theme="dark"] .room-backdrop{background:rgba(4,10,18,.62)}
+.backdrop .modal,.crop-backdrop .crop-dialog,.crop-backdrop .broker-crop-dialog,.room-backdrop .room-dialog{transform-origin:var(--ux-ox,50%) var(--ux-oy,100%);animation:ux-expand .26s var(--ux-out)}
+.modal:focus,.crop-dialog:focus,.broker-crop-dialog:focus,.room-dialog:focus{outline:none}
+/* Selo de situação do cartão vira botão (abre o calendário) */
+.card-status-btn{display:inline-flex;align-items:center;min-height:44px;padding:6px 2px;border:0;background:transparent;font:inherit;cursor:pointer;text-align:left}
+.card-status-btn::after{content:" ›";color:var(--theme-muted,#6f7075);font-weight:700}
+.card-status-btn:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px;border-radius:6px}
+/* Calendários: Preços e datas, modal do imóvel e focal */
+.cal-grid,.reservation-grid,.focal-cal-grid{touch-action:pan-y}
+.cal-month-nav button,.reservation-month button,.focal-cal-month button{width:44px;height:44px;min-width:44px;min-height:44px;border:1px solid var(--theme-line);border-radius:10px;background:var(--theme-surface);color:var(--theme-text);font-size:22px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.cal-day,.reservation-day,.focal-cal-day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;width:100%;padding:6px 2px;border:1px solid transparent;border-radius:10px;background:var(--theme-surface-2);color:var(--theme-text);font:inherit;cursor:pointer;text-align:center}
+.cal-day b,.reservation-day b,.focal-cal-day b{font-size:14px;line-height:1.1}
+.cal-day small,.reservation-day small,.focal-cal-day small{font-size:9.5px;line-height:1.25;color:var(--theme-muted);overflow-wrap:anywhere}
+.cal-day.empty,.reservation-day.empty,.focal-cal-day.empty{background:transparent;cursor:default;border-color:transparent}
+.reservation-day.busy,.cal-day.is-busy{background:#f4d9d6;color:#8b302b}
+.reservation-day.busy small,.cal-day.is-busy small{color:#8b302b}
+html[data-theme="dark"] .reservation-day.busy,html[data-theme="dark"] .cal-day.is-busy{background:#4a2b28;color:#f2b8b2}
+html[data-theme="dark"] .reservation-day.busy small,html[data-theme="dark"] .cal-day.is-busy small{color:#f2b8b2}
+.reservation-day.package-day,.cal-day.is-package{box-shadow:inset 0 3px 0 var(--theme-package,#5f8a6d)}
+.reservation-day.holiday-day,.cal-day.is-holiday{outline:1px dashed var(--theme-package,#5f8a6d);outline-offset:-1px}
+.cal-day.is-in-range,.reservation-day.is-in-range,.focal-cal-day.is-in-range{background:var(--theme-range,#e2ebf3)}
+.cal-day.is-start,.cal-day.is-end,.reservation-day.is-start,.reservation-day.is-end,.focal-cal-day.is-start,.focal-cal-day.is-end{background:var(--theme-select,#17324f);color:var(--theme-select-text,#fff);font-weight:700}
+.cal-day.is-start small,.cal-day.is-end small,.reservation-day.is-start small,.reservation-day.is-end small,.focal-cal-day.is-start small,.focal-cal-day.is-end small{color:var(--theme-select-text,#fff)}
+.cal-day.is-today,.reservation-day.is-today,.focal-cal-day.is-today{border-color:var(--theme-gold,#b49350);box-shadow:inset 0 0 0 2px var(--theme-gold,#b49350)}
+.cal-day.is-today.is-package,.reservation-day.is-today.package-day{box-shadow:inset 0 3px 0 var(--theme-package,#5f8a6d),inset 0 0 0 2px var(--theme-gold,#b49350)}
+.cal-day.is-past,.reservation-day.is-past,.focal-cal-day.is-past{opacity:.55}
+.cal-day.is-past{cursor:not-allowed}
+.reservation-legend{flex-wrap:wrap;gap:8px 14px}
+.reservation-legend i.blocked-dot{background:#c97b4a}
+.reservation-legend i.holiday-dot{background:transparent;border:1.5px dashed var(--theme-package,#5f8a6d);box-sizing:border-box}
+.reservation-legend i.today-dot{background:transparent;border:2px solid var(--theme-gold,#b49350);box-sizing:border-box}
+.reservation-legend i.range-dot{background:var(--theme-range,#e2ebf3);border-radius:3px;width:12px}
+@media(max-width:700px){
+ .cal-day,.reservation-day,.focal-cal-day{min-height:52px}
+ .cal-day small,.reservation-day small,.focal-cal-day small{font-size:9px}
+ .cal-grid,.reservation-grid,.focal-cal-grid{gap:3px}
+}
+/* Calendário focal grande (período e input[type=date]) */
+.focal-cal{width:min(100%,560px);max-height:92dvh;overflow:auto}
+.focal-cal-summary{margin:0 0 8px;font-size:13px;font-weight:650;color:var(--theme-text)}
+.focal-cal-month{display:flex;align-items:center;justify-content:space-between;margin:4px 0 10px}
+.focal-cal-month b{text-transform:capitalize;font-size:16px;color:var(--theme-text)}
+.focal-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.focal-cal-grid>b{font-size:11px;color:var(--theme-muted);padding:6px 0}
+.focal-cal-legend{margin:12px 0 4px}
+.focal-cal-actions{margin-top:10px}
+.focal-cal-actions .btn{min-height:48px}
+@media (prefers-reduced-motion:reduce){
+ .backdrop,.crop-backdrop,.room-backdrop,.backdrop .modal,.crop-backdrop .crop-dialog,.crop-backdrop .broker-crop-dialog,.room-backdrop .room-dialog{animation:none}
+}
+
+/* Descrição longa (anúncio): prévia ~5 linhas, fade, Ver mais/menos */
+.public-description{--desc-bg:var(--theme-surface,#fffefa)}
+.description-body{position:relative}
+.description-body.is-collapsed{max-height:150px;overflow:hidden}
+.description-body.is-collapsed::after{content:"";position:absolute;left:0;right:0;bottom:0;height:56px;background:linear-gradient(180deg,transparent,var(--desc-bg,var(--theme-surface,#fffefa)));pointer-events:none}
+.description-toggle{display:inline-flex;align-items:center;min-height:48px;margin-top:12px;padding:10px 20px;border:1px solid var(--theme-line);border-radius:999px;background:transparent;color:var(--theme-navy,#17345b);font:inherit;font-weight:800;cursor:pointer}
+html[data-theme="dark"] .description-toggle{color:var(--theme-gold,#d2b46b)}
+.description-toggle:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px}
+
+/* ===== Inputs globais (fim do arquivo, vence o legado) =====
+ * Todo campo de texto/data/etc. com alvo de 48px, borda/raio/fundo/
+ * cor do tema, 16px no celular (sem zoom do iOS/Android) e foco com
+ * anel dourado. Busca com lupa/limpar, sliders de preço, crop e
+ * chavinhas preservados (reafirmados abaixo). */
+input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="search"],input[type="date"],input[type="time"],input[type="password"],input[type="url"],select,textarea{
+ box-sizing:border-box;min-height:48px;padding:11px 12px;
+ border:1px solid var(--theme-line);border-radius:10px;
+ background:var(--theme-surface);color:var(--theme-text);
+ font:inherit;font-size:15px;line-height:1.35;outline:none;
+}
+textarea{min-height:48px;resize:vertical}
+input[type="date"],input[type="time"]{cursor:pointer}
+input::placeholder,textarea::placeholder{color:var(--theme-muted);opacity:.85}
+input:not([type]):focus,input[type="text"]:focus,input[type="email"]:focus,input[type="tel"]:focus,input[type="number"]:focus,input[type="search"]:focus,input[type="date"]:focus,input[type="time"]:focus,input[type="password"]:focus,input[type="url"]:focus,select:focus,textarea:focus{
+ border-color:var(--theme-gold,#b49350);
+ box-shadow:0 0 0 3px color-mix(in srgb,var(--theme-gold,#b49350) 35%,transparent);
+}
+input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed}
+input[type="checkbox"],input[type="radio"]{width:22px;height:22px;min-width:22px;min-height:22px;margin:0;accent-color:var(--theme-navy,#17345b);cursor:pointer;vertical-align:middle;flex:0 0 auto}
+input[type="range"]{min-height:44px;accent-color:var(--theme-navy,#17345b);cursor:pointer}
+input[type="range"]::-webkit-slider-thumb{width:26px;height:26px}
+input[type="range"]::-moz-range-thumb{width:26px;height:26px}
+input[type="file"]{box-sizing:border-box;min-height:48px;padding:8px 10px;border:1px solid var(--theme-line);border-radius:10px;background:var(--theme-surface);color:var(--theme-text);font:inherit;font-size:14px;max-width:100%}
+input[type="file"]::file-selector-button{min-height:40px;padding:8px 14px;margin-right:10px;border:1px solid var(--theme-line);border-radius:8px;background:var(--theme-surface-2);color:var(--theme-text);font:inherit;font-weight:700;cursor:pointer}
+input[type="file"]:focus{border-color:var(--theme-gold,#b49350);box-shadow:0 0 0 3px color-mix(in srgb,var(--theme-gold,#b49350) 35%,transparent);outline:none}
+@media(max-width:700px){
+ input:not([type]),input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="search"],input[type="date"],input[type="time"],input[type="password"],input[type="url"],select,textarea{font-size:16px}
+}
+/* Preservados: busca com lupa + limpar, sliders, crop, chavinha */
+.search-box input{padding-right:88px}
+.owner-search-wrap .owner-search{padding-right:48px}
+.price-filter-sliders input[type="range"],.crop-dialog input[type="range"],.broker-crop-zoom input[type="range"]{width:100%}
+.ux-switch{flex:0 0 auto}

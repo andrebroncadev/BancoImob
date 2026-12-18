@@ -118,6 +118,254 @@ const uxSetBusy=(btn,busy,label)=>{if(!btn)return;if(busy){if(btn.dataset.uxBusy
 let uxProgressCount=0;
 const uxProgressStart=()=>{uxProgressCount++;let bar=document.querySelector('.ux-nav-progress');if(!bar){bar=document.createElement('div');bar.className='ux-nav-progress';bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Carregando');bar.innerHTML='<i></i>';document.body.append(bar)}bar.classList.add('is-on')};
 const uxProgressStop=()=>{uxProgressCount=Math.max(0,uxProgressCount-1);if(!uxProgressCount){const bar=document.querySelector('.ux-nav-progress');if(bar)bar.classList.remove('is-on')}};
+
+/* ===== Calendário focal + modal focal + datas (2026-12-18) =====
+ * Um calendário grande reutilizável (período do filtro de situação e
+ * todo input[type=date]), modal focal em TODOS os backdrops via
+ * MutationObserver e deslize horizontal de mês sem brigar com a
+ * rolagem vertical (touch-action:pan-y no CSS). Identidade intacta:
+ * creme/navy/dourado via --theme-*. */
+const localTodayIso=()=>{const n=new Date();return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')};
+const isoDayLabel=iso=>iso?new Date(iso+'T12:00:00').toLocaleDateString('pt-BR',{day:'numeric',month:'short',year:'numeric'}):'—';
+/* Seleção de período (pura, testável): 1º toque = início, 2º toque
+ * depois = fim; tocar no início de novo limpa; tocar antes recomeça;
+ * com período fechado, o próximo toque recomeça. */
+function nextRangeSelection(sel,day){
+ const start=sel&&sel.start,end=sel&&sel.end;
+ if(!start||(start&&end))return{start:day,end:null};
+ if(day>start)return{start,end:day};
+ if(day===start)return{start:null,end:null};
+ return{start:day,end:null};
+}
+/* Deslize horizontal troca o mês; vertical continua rolando a página
+ * (touch-action:pan-y). O clique que nasce do deslize é engolido em
+ * captura para não selecionar o dia sob o dedo. */
+function attachMonthSwipe(el,onPrev,onNext){
+ if(!el||el._monthSwipe)return;el._monthSwipe=true;
+ let sx=0,sy=0,pid=null;
+ el.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;sx=e.clientX;sy=e.clientY;pid=e.pointerId},{passive:true});
+ el.addEventListener('pointerup',e=>{
+  if(pid!==e.pointerId)return;pid=null;
+  const dx=e.clientX-sx,dy=e.clientY-sy;
+  if(Math.abs(dx)>=48&&Math.abs(dx)>Math.abs(dy)*1.4){
+   el._swipeSuppressUntil=Date.now()+450;
+   if(dx<0)onNext();else onPrev();
+  }
+ },{passive:true});
+ el.addEventListener('pointercancel',()=>{pid=null},{passive:true});
+ el.addEventListener('click',e=>{
+  if(el._swipeSuppressUntil&&Date.now()<el._swipeSuppressUntil){e.preventDefault();e.stopPropagation();el._swipeSuppressUntil=0}
+ },true);
+}
+let focalCalOpen=false;
+function openFocalCalendar(opts={}){
+ if(focalCalOpen)return;
+ focalCalOpen=true;
+ const mode=opts.mode==='range'?'range':'single';
+ const confirmMode=Boolean(opts.confirm);
+ const startLabel=opts.startLabel||'Início',endLabel=opts.endLabel||'Fim';
+ let sel={start:opts.initialStart||null,end:opts.initialEnd||null};
+ if(mode==='single')sel={start:opts.initialStart||null,end:null};
+ if(sel.start&&sel.end&&sel.end<=sel.start)sel.end=null;
+ const baseIso=sel.start||sel.end||localTodayIso();
+ let month=new Date(Number(baseIso.slice(0,4)),Number(baseIso.slice(5,7))-1,1);
+ const overlay=document.createElement('div');overlay.className='backdrop focal-cal-backdrop';
+ if(opts.opener)overlay._focalOpener=opts.opener;
+ overlay.innerHTML='<section class="modal focal-cal" role="dialog" aria-modal="true" tabindex="-1" aria-label="'+safe(opts.title||'Escolher data')+'">'
+  +'<div class="modal-head"><div><small class="kicker">'+safe(opts.kicker||'CALENDÁRIO')+'</small><h2>'+safe(opts.title||(mode==='range'?'Escolha o período':'Escolha a data'))+'</h2>'
+  +(opts.subtitle?'<p class="field-help">'+safe(opts.subtitle)+'</p>':'')
+  +'</div><button type="button" data-close aria-label="Fechar">×</button></div>'
+  +'<p class="focal-cal-summary" role="status"></p>'
+  +'<div class="focal-cal-month"><button type="button" data-focal-prev aria-label="Mês anterior">‹</button><b></b><button type="button" data-focal-next aria-label="Próximo mês">›</button></div>'
+  +'<div class="focal-cal-grid" role="group" aria-label="Dias do mês"></div>'
+  +'<div class="reservation-legend focal-cal-legend"><span><i class="free"></i>Livre</span><span><i class="today-dot"></i>Hoje</span>'
+  +(mode==='range'?'<span><i class="cal-sel"></i>'+safe(startLabel)+' / '+safe(endLabel)+'</span><span><i class="range-dot"></i>Período</span>':'<span><i class="cal-sel"></i>Selecionado</span>')
+  +'</div>'
+  +'<div class="actions focal-cal-actions">'
+  +(opts.allowClear?'<button type="button" class="btn secondary" data-focal-clear>Limpar</button>':'')
+  +'<button type="button" class="btn secondary" data-focal-cancel>Cancelar</button>'
+  +(confirmMode?'<button type="button" class="btn primary" data-focal-confirm>'+safe(opts.confirmLabel||'Confirmar')+'</button>':'')
+  +'</div></section>';
+ document.body.append(overlay);
+ const grid=overlay.querySelector('.focal-cal-grid');
+ const summary=overlay.querySelector('.focal-cal-summary');
+ const monthTitle=overlay.querySelector('.focal-cal-month b');
+ const confirmBtn=overlay.querySelector('[data-focal-confirm]');
+ let closed=false;
+ const close=()=>{if(closed)return;closed=true;focalCalOpen=false;uxClose(overlay)};
+ const finish=(start,end)=>{const cb=opts.onConfirm;close();if(cb)cb(start,end)};
+ const paint=()=>{
+  const today=localTodayIso();
+  grid.querySelectorAll('[data-focal-day]').forEach(btn=>{
+   const key=btn.dataset.focalDay;
+   const isStart=sel.start===key,isEnd=sel.end===key;
+   const inRange=Boolean(sel.start&&sel.end&&key>sel.start&&key<sel.end);
+   btn.classList.toggle('is-start',isStart);
+   btn.classList.toggle('is-end',isEnd);
+   btn.classList.toggle('is-in-range',inRange);
+   btn.classList.toggle('is-today',key===today);
+   btn.setAttribute('aria-pressed',String(isStart||isEnd));
+   const small=btn.querySelector('small');
+   if(small)small.textContent=isStart?(mode==='range'?startLabel:'Selecionado'):isEnd?endLabel:key===today?'hoje':'Livre';
+  });
+  summary.textContent=mode==='range'
+   ?startLabel+': '+isoDayLabel(sel.start)+'  ·  '+endLabel+': '+isoDayLabel(sel.end)+(sel.start&&!sel.end?'  ·  toque no dia de '+endLabel.toLowerCase():'')
+   :'Data: '+isoDayLabel(sel.start);
+  if(confirmBtn)confirmBtn.disabled=!(sel.start&&sel.end&&sel.end>sel.start);
+ };
+ const renderMonth=()=>{
+  const year=month.getFullYear(),mo=month.getMonth(),offset=new Date(year,mo,1).getDay(),days=new Date(year,mo+1,0).getDate(),today=localTodayIso();
+  monthTitle.textContent=month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  let html=['D','S','T','Q','Q','S','S'].map(x=>'<b aria-hidden="true">'+x+'</b>').join('');
+  for(let i=0;i<offset;i++)html+='<span class="focal-cal-day empty" aria-hidden="true"></span>';
+  for(let day=1;day<=days;day++){
+   const key=year+'-'+String(mo+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+   const full=new Date(year,mo,day).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+   html+='<button type="button" class="focal-cal-day'+(key<today?' is-past':'')+'" data-focal-day="'+key+'" aria-pressed="false" aria-label="'+safe(full+(key===today?' (hoje)':''))+'"><b>'+day+'</b><small>'+(key===today?'hoje':'Livre')+'</small></button>';
+  }
+  grid.innerHTML=html;
+  grid.querySelectorAll('[data-focal-day]').forEach(btn=>btn.onclick=()=>{
+   const day=btn.dataset.focalDay;
+   if(mode==='single'){sel={start:day,end:null};paint();finish(day,null);return}
+   sel=nextRangeSelection(sel,day);paint();
+   if(!confirmMode&&sel.start&&sel.end)finish(sel.start,sel.end);
+  });
+  paint();
+ };
+ overlay.querySelector('[data-focal-prev]').onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1);renderMonth()};
+ overlay.querySelector('[data-focal-next]').onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);renderMonth()};
+ attachMonthSwipe(grid,
+  ()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1);renderMonth()},
+  ()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);renderMonth()});
+ overlay.querySelector('[data-close]').onclick=close;
+ overlay.querySelector('[data-focal-cancel]').onclick=close;
+ overlay.onclick=e=>{if(e.target===overlay)close()};
+ const clearBtn=overlay.querySelector('[data-focal-clear]');
+ if(clearBtn)clearBtn.onclick=()=>{const cb=opts.onClear;close();if(cb)cb()};
+ if(confirmBtn)confirmBtn.onclick=()=>{if(sel.start&&sel.end&&sel.end>sel.start)finish(sel.start,sel.end)};
+ renderMonth();
+}
+/* Modal focal em TODOS os backdrops: blur+escurecimento (CSS),
+ * entrada fade+translate/scale interrompível (CSS/WAAPI do uxClose),
+ * tocar fora fecha pelo fechar da própria tela, Esc só o do topo,
+ * trava de rolagem contada 0→1/1→0 e foco no modal (sem teclado)
+ * voltando a quem abriu. */
+function installFocalModals(){
+ if(window.__biFocalModals)return;window.__biFocalModals=true;
+ const SEL='.backdrop,.crop-backdrop,.room-backdrop';
+ const counted=new WeakSet(),openers=new WeakMap();
+ let openCount=0,lastOpener=null,savedOverflow='';
+ const lock=()=>{if(openCount===1){savedOverflow=document.body.style.overflow;document.body.style.overflow='hidden';document.documentElement.classList.add('bi-modal-open')}};
+ const unlock=()=>{if(openCount===0){document.body.style.overflow=savedOverflow;document.documentElement.classList.remove('bi-modal-open')}};
+ document.addEventListener('pointerdown',e=>{
+  const el=e.target.closest&&e.target.closest('button,a,[tabindex],input,select,textarea');
+  if(el&&!el.closest(SEL))lastOpener=el;
+ },{passive:true,capture:true});
+ const closeTop=()=>{
+  const layers=[...document.querySelectorAll(SEL)],top=layers[layers.length-1];
+  if(!top)return false;
+  const btn=top.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');
+  if(btn)btn.click();else uxClose(top);
+  return true;
+ };
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&document.querySelector(SEL)){e.preventDefault();e.stopPropagation();closeTop()}
+ },true);
+ const enhance=node=>{
+  if(counted.has(node))return;counted.add(node);openCount++;lock();
+  node.classList.add('focal-modal');
+  const opener=node._focalOpener||((document.activeElement&&document.activeElement!==document.body&&!node.contains(document.activeElement))?document.activeElement:lastOpener);
+  if(opener)openers.set(node,opener);
+  if(!node._focalOutside){
+   node._focalOutside=true;
+   node.addEventListener('click',e=>{
+    if(e.target!==node)return;
+    if(node.onclick)return; /* a própria tela já fecha (respeita confirmações) */
+    const btn=node.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');
+    if(btn)btn.click();else uxClose(node);
+   });
+  }
+  requestAnimationFrame(()=>{
+   if(!node.isConnected)return;
+   const dialog=node.querySelector(':scope > section,:scope > div')||node;
+   if(dialog.getAttribute&&!dialog.hasAttribute('tabindex'))dialog.setAttribute('tabindex','-1');
+   try{dialog.focus({preventScroll:true})}catch(err){}
+  });
+ };
+ const release=node=>{
+  if(!counted.has(node))return;counted.delete(node);openCount=Math.max(0,openCount-1);unlock();
+  const opener=openers.get(node);openers.delete(node);
+  if(opener&&opener.isConnected&&opener.focus){try{opener.focus({preventScroll:true})}catch(err){}}
+ };
+ document.querySelectorAll(SEL).forEach(enhance);
+ new MutationObserver(records=>{
+  records.forEach(r=>{
+   r.addedNodes.forEach(n=>{if(n.nodeType===1&&n.matches&&n.matches(SEL))enhance(n)});
+   r.removedNodes.forEach(n=>{if(n.nodeType===1&&n.matches&&n.matches(SEL))release(n)});
+  });
+ }).observe(document.body,{childList:true});
+}
+/* Todo input[type=date] abre o calendário focal grande em vez do
+ * picker nativo. Digitar continua possível pelo teclado (Tab até o
+ * campo); Enter/Espaço abre. Par entrada/saída no mesmo formulário
+ * seleciona o período de uma vez e preenche os dois. */
+const DATE_PAIRS=[['startDate','endDate','Check-in','Check-out'],['cd-checkin','cd-checkout','Check-in','Check-out'],['data_inicio','data_fim','Entrada','Saída'],['inicio','fim','Entrada','Saída']];
+const dateInputKey=input=>input.dataset.filter||input.id||input.name||'';
+function datePartner(input){
+ const key=dateInputKey(input);
+ const pair=DATE_PAIRS.find(([a,b])=>a===key||b===key);
+ if(!pair)return null;
+ const otherKey=pair[0]===key?pair[1]:pair[0];
+ const scope=input.form||input.closest('.backdrop,.modal,section,form')||document;
+ const other=[...scope.querySelectorAll('input[type="date"]')].find(el=>el!==input&&dateInputKey(el)===otherKey);
+ return other?{other,isStart:pair[0]===key,startLabel:pair[2],endLabel:pair[3]}:null;
+}
+const setDateValue=(input,value)=>{input.value=value||'';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))};
+function openDateInputCalendar(input){
+ if(!input||input.disabled||input.readOnly||focalCalOpen)return;
+ const partner=datePartner(input);
+ if(partner){
+  const startInput=partner.isStart?input:partner.other;
+  const endInput=partner.isStart?partner.other:input;
+  openFocalCalendar({
+   mode:'range',kicker:'PERÍODO',title:'Escolha o período',
+   subtitle:partner.startLabel+' e '+partner.endLabel+' de uma vez.',
+   startLabel:partner.startLabel,endLabel:partner.endLabel,
+   initialStart:startInput.value||null,initialEnd:endInput.value||null,
+   allowClear:Boolean((startInput.value||endInput.value)&&!startInput.required&&!endInput.required),
+   opener:input,
+   onConfirm:(start,end)=>{setDateValue(startInput,start);setDateValue(endInput,end)},
+   onClear:()=>{setDateValue(startInput,'');setDateValue(endInput,'')}
+  });
+  return;
+ }
+ openFocalCalendar({
+  mode:'single',kicker:'DATA',title:'Escolha a data',
+  initialStart:input.value||null,
+  allowClear:Boolean(input.value&&!input.required),
+  opener:input,
+  onConfirm:start=>setDateValue(input,start),
+  onClear:()=>setDateValue(input,'')
+ });
+}
+function installDateInputs(){
+ if(window.__biDateInputs)return;window.__biDateInputs=true;
+ const asDateInput=e=>{const el=e.target&&e.target.closest?e.target.closest('input[type="date"]'):null;return el&&!el.disabled&&!el.readOnly?el:null};
+ document.addEventListener('pointerdown',e=>{
+  const input=asDateInput(e);if(!input)return;
+  e.preventDefault(); /* sem picker nativo */
+  openDateInputCalendar(input);
+ },true);
+ document.addEventListener('click',e=>{
+  const input=asDateInput(e);if(!input)return;
+  e.preventDefault();e.stopPropagation();
+  if(!focalCalOpen)openDateInputCalendar(input); /* clique via rótulo */
+ },true);
+ document.addEventListener('keydown',e=>{
+  const input=asDateInput(e);if(!input)return;
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();openDateInputCalendar(input)}
+ },true);
+}
 /* Progresso de upload: barra indeterminada com etapa real
  * (foto/documento/salvando) — o Supabase não expõe % aqui, então
  * nada de percentual inventado. */
@@ -1793,15 +2041,15 @@ function pricesAndDatesPage(){
  const home=homes.find(h=>h.id===cal.homeId);
  if(!home)return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios — como no Airbnb.</p></div></div><section class="panel cal-select-panel"><h2>Selecione um imóvel</h2><p class="field-help">Escolha um imóvel para ver o calendário de preços e datas.</p><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="page" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="page">'+homes.map(h=>'<button type="button" id="cal-home-page-'+safe(h.id)+'" data-cal-home-pick-inline="'+h.id+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join('')+'</div>'+alphabetRailHtml(homes,'page')+'</section>';
  const base=state.prices.find(x=>x.imovel_id===home.id&&x.tipo==='diaria'&&!x.data_inicio&&!x.data_fim&&normalizeSearchText(x.nome_periodo)==='diaria base');
- const year=cal.month.getFullYear(),mo=cal.month.getMonth(),first=new Date(year,mo,1),offset=first.getDay(),days=new Date(year,mo+1,0).getDate(),today=new Date().toISOString().slice(0,10);
+ const year=cal.month.getFullYear(),mo=cal.month.getMonth(),first=new Date(year,mo,1),offset=first.getDay(),days=new Date(year,mo+1,0).getDate(),today=localTodayIso();
  const cells=Array.from({length:offset},()=>'<span class="cal-day empty"></span>');
  for(let day=1;day<=days;day++){
   const key=calIso(new Date(year,mo,day)),rate=calDailyRate(home,key),res=calDayReservation(home,key),past=key<today,holiday=calHolidayForDay(key);
-  const inRange=cal.selStart&&cal.selEnd&&key>=cal.selStart&&key<=cal.selEnd;
+  const inRange=cal.selStart&&cal.selEnd&&key>cal.selStart&&key<cal.selEnd;
   const cls=['cal-day',past?'is-past':'',res?'is-busy '+res.status:'',rate&&rate.type==='pacote'?'is-package':'',holiday?'is-holiday':'',inRange?'is-in-range':'',cal.selStart===key?'is-start':'',cal.selEnd===key?'is-end':'',key===today?'is-today':''].filter(Boolean).join(' ');
-  const statusText=res?safe(calStatusLabel[res.status]||res.status):'';
-  const dayText=holiday?'Pacote '+safe(holiday.name)+(statusText?' · '+statusText:''):statusText||(rate?rate.label:'—');
-  cells.push('<button type="button" class="'+cls+'" data-cal-day="'+key+'" '+(past?'disabled':'')+(holiday?' title="'+safe(holiday.name)+'"':'')+' aria-label="'+key+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+dayText+'</small></button>');
+  const statusLabelDay=res?(res.status==='bloqueado'?'Bloqueado':'Reservado'):rate&&rate.type==='pacote'?'Pacote':holiday?'Feriado':'Livre';
+  const dayText=(key===today?'hoje · ':'')+statusLabelDay+(rate&&rate.type!=='pacote'?' · '+rate.label:rate&&rate.type==='pacote'?' · '+rate.label:'')+(holiday&&statusLabelDay!=='Feriado'?' · '+safe(holiday.name):'');
+  cells.push('<button type="button" class="'+cls+'" data-cal-day="'+key+'" '+(past?'disabled':'')+' aria-label="'+safe(new Date(year,mo,day).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))+' · '+statusLabelDay+(key===today?' · hoje':'')+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+dayText+'</small></button>');
  }
  const range=calSelRange();
  const nights=range?stayNights(range.start,range.end):0;
@@ -1813,7 +2061,7 @@ function pricesAndDatesPage(){
  const editor=range?canManage?'<section class="panel cal-editor"><h2>Período selecionado</h2><p>'+(holidayPack?'<b>'+safe(holidayPack.name)+'</b> · ':'')+'<b>'+date(range.start)+' → '+date(range.end)+'</b> · '+nights+' diária'+(nights===1?'':'s')+(exactPack?' · Pacote completo de '+brlFormat(exactPack.valor)+' ('+brlFormat(Number(exactPack.valor)/Math.max(1,stayNights(exactPack.data_inicio,exactPack.data_fim)))+' por noite)':'')+'</p><label>Valor (R$)<input id="cal-price-input" type="text" inputmode="decimal" autocomplete="off" placeholder="Informe o valor da diária ou do pacote" value="'+(exactPack?brlFormat(exactPack.valor):uniformRate?brlFormat(uniformRate):'')+'"></label><div class="actions"><button type="button" class="btn primary" data-cal-save-price>Salvar preço do período</button><button type="button" class="btn secondary" data-cal-block>Bloquear datas</button><button type="button" class="btn secondary" data-cal-unblock '+(hasBlock?'':'disabled')+'>Liberar datas</button><button type="button" class="btn secondary" data-cal-clear>Limpar seleção</button></div><p class="field-help">Primeiro toque é o check-in, segundo é o checkout: diárias são a diferença entre os dois (25/03 → 28/03 são 3 diárias); a marcação vai do check-in até o checkout, os dois inclusive. Ao salvar, escolha Pacote (valor total do período) ou Diária (valor de cada noite). Feriado já vem agrupado em pacote: tocar num dia seleciona o pacote todo, tocar de novo deixa selecionar avulso.</p></section>':'<section class="panel cal-editor"><h2>Período selecionado</h2><p><b>'+date(range.start)+' → '+date(range.end)+'</b> · '+nights+' diária'+(nights===1?'':'s')+(exactPack?' · Pacote completo: '+brlFormat(exactPack.valor):'')+(holidayPack?' · '+safe(holidayPack.name):'')+'</p></section>':canManage&&cal.selStart?'<section class="panel cal-editor"><h2>Check-in selecionado</h2><p><b>'+date(cal.selStart)+'</b> · toque no dia do checkout para fechar o período.</p><div class="actions"><button type="button" class="btn secondary" data-cal-clear>Limpar seleção</button></div></section>':'<p class="field-help">Toque nos dias para consultar os pacotes e períodos. Diárias são calculadas entre check-in e checkout; o checkout não é uma diária.</p>';
  const periods=state.reservations.filter(r=>r.imovel_id===home.id).sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));
  const listHtml=periods.length?periods.map(r=>'<div class="reservation-row"><div><b>'+date(r.data_inicio)+' → '+date(r.data_fim)+'</b> · '+stayNights(r.data_inicio,r.data_fim)+' diária'+(stayNights(r.data_inicio,r.data_fim)===1?'':'s')+'<small><span class="reservation-status '+safe(r.status)+'">'+safe(calStatusLabel[r.status]||r.status)+'</span>'+(canManage&&r.cliente_nome?' · '+safe(r.cliente_nome):'')+'</small>'+(canManage&&r.observacao?'<small>'+safe(r.observacao)+'</small>':'')+'</div>'+(canManage?'<div class="reservation-row-actions"><button type="button" data-cal-edit-period="'+home.id+'">Editar</button><button type="button" class="danger-text" data-cal-del-period="'+r.id+'">Excluir</button></div>':'')+'</div>').join(''):'<p class="field-help">Nenhum período registrado para este imóvel.</p>';
- return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios — como no Airbnb.</p></div></div><button type="button" class="btn secondary cal-home-picker-btn" data-cal-home-picker>Selecionar imóvel</button><section class="panel cal-panel" id="cal-panel"><div class="cal-summary"><div class="cal-summary-home">'+calHomeThumbHtml(home)+'<div><b>'+safe(home.titulo)+'</b><small class="management-sub">'+safe(home.bairro||'')+' · '+(home.dormitorios||0)+' dorm. · '+(home.capacidade||0)+' hóspedes</small>'+priceFreshnessHtml(home)+'</div></div><div class="cal-base"><span>Diária-base: <strong>'+(base?brlFormat(base.valor):'Não definida')+'</strong></span>'+(canManage?'<button type="button" class="btn secondary" data-cal-edit-base="'+home.id+'">Alterar diária-base</button>':'')+'</div></div><div class="cal-month-nav"><button type="button" data-cal-prev aria-label="Mês anterior">‹</button><b>'+cal.month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</b><button type="button" data-cal-next aria-label="Próximo mês">›</button></div><div class="cal-grid">'+['D','S','T','Q','Q','S','S'].map(x=>'<b>'+x+'</b>').join('')+cells.join('')+'</div><div class="reservation-legend"><span><i class="free"></i>Disponível</span><span><i class="busy"></i>Ocupado</span><span><i class="package"></i>Pacote/Feriado</span><span><i class="cal-sel"></i>Selecionado</span></div>'+editor+'</section><section class="panel"><h2>Períodos registrados</h2>'+listHtml+'</section>';
+ return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios — como no Airbnb.</p></div></div><button type="button" class="btn secondary cal-home-picker-btn" data-cal-home-picker>Selecionar imóvel</button><section class="panel cal-panel" id="cal-panel"><div class="cal-summary"><div class="cal-summary-home">'+calHomeThumbHtml(home)+'<div><b>'+safe(home.titulo)+'</b><small class="management-sub">'+safe(home.bairro||'')+' · '+(home.dormitorios||0)+' dorm. · '+(home.capacidade||0)+' hóspedes</small>'+priceFreshnessHtml(home)+'</div></div><div class="cal-base"><span>Diária-base: <strong>'+(base?brlFormat(base.valor):'Não definida')+'</strong></span>'+(canManage?'<button type="button" class="btn secondary" data-cal-edit-base="'+home.id+'">Alterar diária-base</button>':'')+'</div></div><div class="cal-month-nav"><button type="button" data-cal-prev aria-label="Mês anterior">‹</button><b>'+cal.month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</b><button type="button" data-cal-next aria-label="Próximo mês">›</button></div><div class="cal-grid">'+['D','S','T','Q','Q','S','S'].map(x=>'<b>'+x+'</b>').join('')+cells.join('')+'</div><div class="reservation-legend"><span><i class="free"></i>Livre</span><span><i class="busy"></i>Reservado</span><span><i class="blocked-dot"></i>Bloqueado</span><span><i class="package"></i>Pacote</span><span><i class="holiday-dot"></i>Feriado</span><span><i class="today-dot"></i>Hoje</span><span><i class="cal-sel"></i>Início/Fim</span><span><i class="range-dot"></i>Período</span></div>'+editor+'</section><section class="panel"><h2>Períodos registrados</h2>'+listHtml+'</section>';
 }
 /* SELETOR DE IMÓVEL (Preços e datas): menu flutuante com apelido +
  * proprietário. Ao escolher, o card do imóvel aparece e a tela desliza
@@ -1978,7 +2226,7 @@ if(state.page==='perfil')c.innerHTML=brokerProfilePage();
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
 else if(state.page==='acessos'){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
-else if(state.page==='imoveis'){if(state.loadError&&!state.homes.length){c.innerHTML=loadErrorHtml()}else if(state.loading&&!state.homes.length){c.innerHTML=loadingHtml()}else c.innerHTML=`<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div><div class="toolbar"><div class="search-box"><input id="search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" aria-label="Buscar imóveis" placeholder="Buscar por nome, apelido ou bairro…" value="${safe(state.searchDraft)}"><button type="button" class="search-go" id="apply-search-lupa" aria-label="Aplicar filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button></div><div class="view-switch" aria-label="Modo de visualização"><button type="button" data-view-mode="list" class="${state.viewMode==='list'?'active':''}" aria-pressed="${state.viewMode==='list'}">☷ Lista</button><button type="button" data-view-mode="grid" class="${state.viewMode==='grid'?'active':''}" aria-pressed="${state.viewMode==='grid'}">▦ Grade</button></div></div><div class="status-filter" role="group" aria-label="Filtrar por situação"><button type="button" data-status-filter="todos" aria-pressed="${state.statusFilter==='todos'}">Todos</button><span class="status-filter-help" ${hasPeriod(state.filters)?'':'data-tooltip="Selecione uma data"'}><button type="button" data-status-filter="disponivel" aria-pressed="${state.statusFilter==='disponivel'}" ${hasPeriod(state.filters)?'':'disabled'}>Disponíveis</button></span><span class="status-filter-help" ${hasPeriod(state.filters)?'':'data-tooltip="Selecione uma data"'}><button type="button" data-status-filter="reservado" aria-pressed="${state.statusFilter==='reservado'}" ${hasPeriod(state.filters)?'':'disabled'}>Reservados</button></span><button type="button" data-status-filter="arquivado" aria-pressed="${state.statusFilter==='arquivado'}">Arquivados</button></div><details class="rental-filter-panel" ${state.filterPanelOpen?'open':''}><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary><div class="filter-panel-head"><b>Filtros</b><button type="button" class="link-btn" id="clear-filters">Limpar filtros</button></div><div class="rental-filter-grid"><label>Check-in<input type="date" data-filter="startDate" value="${safe(draft.startDate)}"></label><label>Check-out<input type="date" data-filter="endDate" value="${safe(draft.endDate)}"></label><label>Hóspedes<select data-filter="guests"><option value="">Qualquer</option>${[2,4,6,8,10,12,15,20].map(n=>'<option value="'+n+'" '+(draft.guests===String(n)?'selected':'')+'>'+n+'+ hóspedes</option>').join('')}</select></label><label>Dormitórios<select data-filter="bedrooms"><option value="">Qualquer</option>${[1,2,3,4,5,6].map(n=>'<option value="'+n+'" '+(draft.bedrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Suítes<select data-filter="suites"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.suites===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Banheiros<select data-filter="bathrooms"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.bathrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><div class="distance-chips"><span>Distância da praia</span><div role="group" aria-label="Distância da praia">${[['','Qualquer'],['0','Pé na areia'],['100','Até 100 m'],['300','Até 300 m'],['1000','Até 1 km']].map(([v,l])=>'<button type="button" data-distance-chip="'+v+'" aria-pressed="'+String(draft.distance===v)+'" class="'+(draft.distance===v?'chip-active':'')+'">'+l+'</button>').join('')}</div></div><div class="price-filter-block"><div class="price-filter-title"><b>Orçamento total da hospedagem</b><small>O valor total considera a diária de cada dia no período escolhido.</small></div><label>Faixa de preço<select data-price-range>${[['','Qualquer valor'],['-5000','Até R$ 5.000'],['5000-10000','R$ 5.000 a R$ 10.000'],['10000-25000','R$ 10.000 a R$ 25.000'],['25000-50000','R$ 25.000 a R$ 50.000'],['50000-','Acima de R$ 50.000']].map(([v,l])=>'<option value="'+v+'" '+(priceRangeKey(draft.minPrice,draft.maxPrice)===v?'selected':'')+'>'+l+'</option>').join('')}</select></label><p class="filter-price-note">Sem datas, o valor não esconde nenhum imóvel.</p></div><label>Bairro / região<select data-filter="bairro"><option value="">Todos os bairros</option>${[...new Set(state.homes.map(p=>String(p.bairro||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>'<option value="'+safe(v)+'" '+(draft.bairro===v?'selected':'')+'>'+safe(v)+'</option>').join('')}</select></label><label>Tipo de imóvel<select data-filter="type"><option value="">Todos os tipos</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(draft.type===v?'selected':'')+'>'+v+'</option>').join('')}</select></label></div><div class="filter-amenities"><b>O que não pode faltar?</b><div>${['Piscina','Piscina privativa','Ar-condicionado','Wi-Fi','Churrasqueira','Área gourmet','Pé na areia','Vista para o mar','Serviço de praia','Pet friendly','Vaga de garagem','Cozinha equipada','Máquina de lavar','Varanda','Sala de jogos','Berço infantil','Jacuzzi','Condomínio fechado'].map(v=>'<label><input type="checkbox" data-filter-amenity="'+safe(v)+'" '+(draft.amenities.includes(v)?'checked':'')+'> '+safe(v)+'</label>').join('')}</div></div><div class="filter-footer"><span>${draft.amenities.length+(draft.guests?1:0)+(draft.bedrooms?1:0)+(draft.suites?1:0)+(draft.bathrooms?1:0)+(draft.distance!==''?1:0)+(draft.type?1:0)+(draft.startDate?1:0)+(draft.endDate?1:0)+(draft.priceType?1:0)+((draft.minPrice!==''||draft.maxPrice!=='')?1:0)} critérios ativos</span><button type="button" class="btn primary" id="apply-search-panel">Aplicar filtros</button></div></details>${cards(state.homes.filter(p=>{
+else if(state.page==='imoveis'){if(state.loadError&&!state.homes.length){c.innerHTML=loadErrorHtml()}else if(state.loading&&!state.homes.length){c.innerHTML=loadingHtml()}else c.innerHTML=`<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div><div class="toolbar"><div class="search-box"><input id="search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" aria-label="Buscar imóveis" placeholder="Buscar por nome, apelido ou bairro…" value="${safe(state.searchDraft)}"><button type="button" class="search-go" id="apply-search-lupa" aria-label="Aplicar filtros"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/></svg></button></div><div class="view-switch" aria-label="Modo de visualização"><button type="button" data-view-mode="list" class="${state.viewMode==='list'?'active':''}" aria-pressed="${state.viewMode==='list'}">☷ Lista</button><button type="button" data-view-mode="grid" class="${state.viewMode==='grid'?'active':''}" aria-pressed="${state.viewMode==='grid'}">▦ Grade</button></div></div><div class="status-filter" role="group" aria-label="Filtrar por situação"><button type="button" data-status-filter="todos" aria-pressed="${state.statusFilter==='todos'}">Todos</button><button type="button" data-status-filter="disponivel" aria-pressed="${state.statusFilter==='disponivel'}">Disponíveis</button><button type="button" data-status-filter="reservado" aria-pressed="${state.statusFilter==='reservado'}">Reservados</button><button type="button" data-status-filter="arquivado" aria-pressed="${state.statusFilter==='arquivado'}">Arquivados</button></div><details class="rental-filter-panel" ${state.filterPanelOpen?'open':''}><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary><div class="filter-panel-head"><b>Filtros</b><button type="button" class="link-btn" id="clear-filters">Limpar filtros</button></div><div class="rental-filter-grid"><label>Check-in<input type="date" data-filter="startDate" value="${safe(draft.startDate)}"></label><label>Check-out<input type="date" data-filter="endDate" value="${safe(draft.endDate)}"></label><label>Hóspedes<select data-filter="guests"><option value="">Qualquer</option>${[2,4,6,8,10,12,15,20].map(n=>'<option value="'+n+'" '+(draft.guests===String(n)?'selected':'')+'>'+n+'+ hóspedes</option>').join('')}</select></label><label>Dormitórios<select data-filter="bedrooms"><option value="">Qualquer</option>${[1,2,3,4,5,6].map(n=>'<option value="'+n+'" '+(draft.bedrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Suítes<select data-filter="suites"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.suites===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><label>Banheiros<select data-filter="bathrooms"><option value="">Qualquer</option>${[1,2,3,4,5].map(n=>'<option value="'+n+'" '+(draft.bathrooms===String(n)?'selected':'')+'>'+n+'+</option>').join('')}</select></label><div class="distance-chips"><span>Distância da praia</span><div role="group" aria-label="Distância da praia">${[['','Qualquer'],['0','Pé na areia'],['100','Até 100 m'],['300','Até 300 m'],['1000','Até 1 km']].map(([v,l])=>'<button type="button" data-distance-chip="'+v+'" aria-pressed="'+String(draft.distance===v)+'" class="'+(draft.distance===v?'chip-active':'')+'">'+l+'</button>').join('')}</div></div><div class="price-filter-block"><div class="price-filter-title"><b>Orçamento total da hospedagem</b><small>O valor total considera a diária de cada dia no período escolhido.</small></div><label>Faixa de preço<select data-price-range>${[['','Qualquer valor'],['-5000','Até R$ 5.000'],['5000-10000','R$ 5.000 a R$ 10.000'],['10000-25000','R$ 10.000 a R$ 25.000'],['25000-50000','R$ 25.000 a R$ 50.000'],['50000-','Acima de R$ 50.000']].map(([v,l])=>'<option value="'+v+'" '+(priceRangeKey(draft.minPrice,draft.maxPrice)===v?'selected':'')+'>'+l+'</option>').join('')}</select></label><p class="filter-price-note">Sem datas, o valor não esconde nenhum imóvel.</p></div><label>Bairro / região<select data-filter="bairro"><option value="">Todos os bairros</option>${[...new Set(state.homes.map(p=>String(p.bairro||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(v=>'<option value="'+safe(v)+'" '+(draft.bairro===v?'selected':'')+'>'+safe(v)+'</option>').join('')}</select></label><label>Tipo de imóvel<select data-filter="type"><option value="">Todos os tipos</option>${['Casa','Apartamento','Cobertura','Condomínio','Flat','Chalé'].map(v=>'<option '+(draft.type===v?'selected':'')+'>'+v+'</option>').join('')}</select></label></div><div class="filter-amenities"><b>O que não pode faltar?</b><div>${['Piscina','Piscina privativa','Ar-condicionado','Wi-Fi','Churrasqueira','Área gourmet','Pé na areia','Vista para o mar','Serviço de praia','Pet friendly','Vaga de garagem','Cozinha equipada','Máquina de lavar','Varanda','Sala de jogos','Berço infantil','Jacuzzi','Condomínio fechado'].map(v=>'<label><input type="checkbox" data-filter-amenity="'+safe(v)+'" '+(draft.amenities.includes(v)?'checked':'')+'> '+safe(v)+'</label>').join('')}</div></div><div class="filter-footer"><span>${draft.amenities.length+(draft.guests?1:0)+(draft.bedrooms?1:0)+(draft.suites?1:0)+(draft.bathrooms?1:0)+(draft.distance!==''?1:0)+(draft.type?1:0)+(draft.startDate?1:0)+(draft.endDate?1:0)+(draft.priceType?1:0)+((draft.minPrice!==''||draft.maxPrice!=='')?1:0)} critérios ativos</span><button type="button" class="btn primary" id="apply-search-panel">Aplicar filtros</button></div></details>${cards(state.homes.filter(p=>{
  const d=p.detalhes||{},f=state.filters,amenities=homeAmenitySet(p);
  const haystack=[p.titulo,p.apelido_privado,p.bairro,p.cidade,p.proprietario,p.descricao,JSON.stringify(d),...(Array.isArray(p.comodidades)?p.comodidades:[]),...(Array.isArray(p.camas)?p.camas:[])].join(' ');
  const matchesText=!state.query||normalizeSearchText(haystack).includes(normalizeSearchText(state.query));
@@ -2221,7 +2469,7 @@ function cards(list){
   const priceQuote=homePriceSummary(p);
   const st=homeStatus(p);
   const privateAlias=p.apelido_privado?'<p class="private-alias">'+highlightSearch(p.apelido_privado,state.query)+'</p>':'';
-  return '<div class="home-swipe-wrap"><button type="button" class="home-swipe-bg home-swipe-bg-copy" data-slide-copy="'+p.id+'" tabindex="-1" aria-label="Copiar link do anúncio">⧉ Copiar link</button><button type="button" class="home-swipe-bg home-swipe-bg-cal" data-slide-calendar="'+p.id+'" tabindex="-1" aria-label="Abrir calendário do imóvel">Calendário ▦</button><article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+highlightSearch(titleLine,state.query)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+''+(st?'<div class="card-status status-'+st.key+'">'+safe(st.label)+'</div>':'')+syncLineHtml(p)+'<div class="card-foot"><div class="card-actions">'+(p.ativo===false?'<button data-unarchive-home="'+p.id+'">Desarquivar</button>':'')+(isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações">•••</button><span class="menu" role="menu">'+(isAdmin()?'<button type="button" role="menuitem" class="danger-text" data-remove-home="'+p.id+'">Excluir imóvel</button>':'')+'<button type="button" role="menuitem" data-open-public="'+p.id+'">Abrir anúncio</button><button type="button" role="menuitem" data-open-calendar="'+p.id+'">Calendário</button>'+(p.proprietario?'<button type="button" role="menuitem" data-open-owner-profile="'+safe(p.proprietario)+'">Proprietário</button>':'')+'<button type="button" role="menuitem" data-copy-public-link="'+p.id+'">Copiar link do anúncio</button><button type="button" role="menuitem" data-ask-review="'+p.id+'">Pedir avaliação</button><button type="button" role="menuitem" data-pending-reviews="'+p.id+'">Avaliações pendentes'+(state.pendingReviewCounts?.[p.id]?' ('+state.pendingReviewCounts[p.id]+')':'')+'</button><button type="button" role="menuitem" data-generate-contract="'+p.id+'">Gerar contrato</button></span></span></div></div></div></article></div>';
+  return '<div class="home-swipe-wrap"><button type="button" class="home-swipe-bg home-swipe-bg-copy" data-slide-copy="'+p.id+'" tabindex="-1" aria-label="Copiar link do anúncio">⧉ Copiar link</button><button type="button" class="home-swipe-bg home-swipe-bg-cal" data-slide-calendar="'+p.id+'" tabindex="-1" aria-label="Abrir calendário do imóvel">Calendário ▦</button><article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+highlightSearch(titleLine,state.query)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+''+(st?'<button type="button" class="card-status card-status-btn status-'+st.key+'" data-card-status="'+p.id+'" aria-label="Situação: '+safe(st.label)+'. Abrir calendário do imóvel">'+safe(st.label)+'</button>':'')+syncLineHtml(p)+'<div class="card-foot"><div class="card-actions">'+(p.ativo===false?'<button data-unarchive-home="'+p.id+'">Desarquivar</button>':'')+(isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações">•••</button><span class="menu" role="menu">'+(isAdmin()?'<button type="button" role="menuitem" class="danger-text" data-remove-home="'+p.id+'">Excluir imóvel</button>':'')+'<button type="button" role="menuitem" data-open-public="'+p.id+'">Abrir anúncio</button><button type="button" role="menuitem" data-open-calendar="'+p.id+'">Calendário</button>'+(p.proprietario?'<button type="button" role="menuitem" data-open-owner-profile="'+safe(p.proprietario)+'">Proprietário</button>':'')+'<button type="button" role="menuitem" data-copy-public-link="'+p.id+'">Copiar link do anúncio</button><button type="button" role="menuitem" data-ask-review="'+p.id+'">Pedir avaliação</button><button type="button" role="menuitem" data-pending-reviews="'+p.id+'">Avaliações pendentes'+(state.pendingReviewCounts?.[p.id]?' ('+state.pendingReviewCounts[p.id]+')':'')+'</button><button type="button" role="menuitem" data-generate-contract="'+p.id+'">Gerar contrato</button></span></span></div></div></div></article></div>';
  }).join('')+'</div>'+(state.page==='imoveis'?alphabetRailHtml(ordered,'homes'):'');
 }
 async function readContractHandoffResponse(response){
@@ -2418,24 +2666,66 @@ function openPriceManager(imovelId){
 function openReservationCalendar(imovelId){
  const p=state.homes.find(home=>home.id===imovelId);if(!p)return;
  let month=new Date();month.setDate(1);
+ let sel={start:null,end:null};
+ let formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};
  const overlay=document.createElement('div');overlay.className='backdrop';
  const statusLabel={bloqueado:'Bloqueado',reservado:'Reservado',confirmado:'Confirmado',concluido:'Concluído',cancelado:'Cancelado'};
  const active=['bloqueado','reservado','confirmado'];
  const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
- const render=()=>{
+ const captureForm=()=>{
+  const f=overlay.querySelector('#reservation-form');if(!f)return;
+  formState={id:f.elements.id.value||'',data_inicio:f.elements.data_inicio.value||'',data_fim:f.elements.data_fim.value||'',status:f.elements.status.value||'reservado',cliente_nome:f.elements.cliente_nome.value||'',observacao:f.elements.observacao.value||'',title:overlay.querySelector('#reservation-form-title')?.textContent||'Registrar período'};
+ };
+ const paintSel=()=>{
+  overlay.querySelectorAll('[data-res-day]').forEach(btn=>{
+   const key=btn.dataset.resDay;
+   btn.classList.toggle('is-start',sel.start===key);
+   btn.classList.toggle('is-end',sel.end===key);
+   btn.classList.toggle('is-in-range',Boolean(sel.start&&sel.end&&key>sel.start&&key<sel.end));
+   btn.setAttribute('aria-pressed',String(sel.start===key||sel.end===key));
+  });
+  const note=overlay.querySelector('[data-res-sel-note]');
+  if(note)note.textContent=sel.start?('Período selecionado: '+isoDayLabel(sel.start)+' → '+isoDayLabel(sel.end)+(sel.end?'':' · toque no dia da saída')):'Toque num dia para selecionar o período.';
+ };
+ const syncFormFromSel=()=>{
+  const f=overlay.querySelector('#reservation-form');
+  if(f){f.elements.data_inicio.value=sel.start||'';f.elements.data_fim.value=sel.end||''}
+  formState.data_inicio=sel.start||'';formState.data_fim=sel.end||'';
+ };
+ const render=(preserve=true)=>{
+  if(preserve)captureForm();
   const rows=state.reservations.filter(r=>r.imovel_id===imovelId).sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));
-  const year=month.getFullYear(),mo=month.getMonth(),first=new Date(year,mo,1),offset=first.getDay(),days=new Date(year,mo+1,0).getDate();
-  const cells=Array.from({length:offset},()=>'<span class="reservation-day empty"></span>');
-  for(let day=1;day<=days;day++){const key=iso(new Date(year,mo,day)),rate=calDailyRate(p,key),holiday=calHolidayForDay(key);const hit=rows.find(r=>active.includes(r.status)&&r.data_inicio<=key&&r.data_fim>=key);const cls=(hit?'busy '+safe(hit.status):'')+(rate&&rate.type==='pacote'?' package-day':'')+(holiday?' holiday-day':'');const title=[hit?statusLabel[hit.status]+' · '+date(hit.data_inicio)+' a '+date(hit.data_fim):'Disponível',rate&&rate.type==='pacote'?'Pacote '+brlFormat(rate.total):'',holiday?holiday.name:''].filter(Boolean).join(' · ');const label=rate&&rate.type==='pacote'?'Pacote':holiday?'Feriado':hit?'Ocupado':'Livre';cells.push('<span class="reservation-day '+cls+'" title="'+safe(title)+'"><b>'+day+'</b><small>'+label+'</small></span>')}
+  const year=month.getFullYear(),mo=month.getMonth(),first=new Date(year,mo,1),offset=first.getDay(),days=new Date(year,mo+1,0).getDate(),today=localTodayIso();
+  const cells=Array.from({length:offset},()=>'<span class="reservation-day empty" aria-hidden="true"></span>');
+  for(let day=1;day<=days;day++){
+   const key=iso(new Date(year,mo,day)),rate=calDailyRate(p,key),holiday=calHolidayForDay(key);
+   const hit=rows.find(r=>active.includes(r.status)&&r.data_inicio<=key&&r.data_fim>=key);
+   const label=hit?(hit.status==='bloqueado'?'Bloqueado':'Reservado'):rate&&rate.type==='pacote'?'Pacote':holiday?'Feriado':'Livre';
+   const cls=['reservation-day',hit?'busy '+safe(hit.status):'',rate&&rate.type==='pacote'?'package-day':'',holiday?'holiday-day':'',key===today?'is-today':'',key<today?'is-past':'',sel.start===key?'is-start':'',sel.end===key?'is-end':'',sel.start&&sel.end&&key>sel.start&&key<sel.end?'is-in-range':''].filter(Boolean).join(' ');
+   cells.push('<button type="button" class="'+cls+'" data-res-day="'+key+'" aria-pressed="'+String(sel.start===key||sel.end===key)+'" aria-label="'+safe(new Date(year,mo,day).toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}))+' · '+label+(key===today?' · hoje':'')+(holiday?' · '+safe(holiday.name):'')+'"><b>'+day+'</b><small>'+(key===today?'hoje · ':'')+label+'</small></button>');
+  }
   const packageRows=state.prices.filter(r=>r.imovel_id===imovelId&&r.tipo==='pacote'&&r.data_inicio&&r.data_fim).sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));
   const packageList=packageRows.length?'<section class="reservation-packages"><h3>Pacotes cadastrados</h3>'+packageRows.map(r=>'<div class="reservation-row"><div><b>'+safe(r.nome_periodo||'Pacote')+'</b><small>'+date(r.data_inicio)+' → '+date(r.data_fim)+' · '+stayNights(r.data_inicio,r.data_fim)+' diárias · Total '+brlFormat(r.valor)+' · '+brlFormat(Number(r.valor)/Math.max(1,stayNights(r.data_inicio,r.data_fim)))+'/noite</small></div></div>').join('')+'</section>':'';
   const list=rows.length?rows.map(r=>'<div class="reservation-row"><div><b>'+date(r.data_inicio)+' → '+date(r.data_fim)+'</b> · '+stayNights(r.data_inicio,r.data_fim)+' diária'+(stayNights(r.data_inicio,r.data_fim)===1?'':'s')+'<small><span class="reservation-status '+safe(r.status)+'">'+safe(statusLabel[r.status]||r.status)+'</span>'+(isAdmin()&&r.cliente_nome?' · '+safe(r.cliente_nome):'')+'</small>'+(isAdmin()&&r.observacao?'<small>'+safe(r.observacao)+'</small>':'')+'</div>'+(isAdmin()?'<div class="reservation-row-actions"><button type="button" data-res-edit="'+r.id+'">Editar</button><button type="button" class="danger-text" data-res-delete="'+r.id+'">Excluir</button></div>':'')+'</div>').join(''):'<p class="field-help">Nenhum período registrado para este imóvel.</p>';
-  overlay.querySelector('.reservation-calendar-body').innerHTML='<div class="reservation-month"><button type="button" data-month-prev aria-label="Mês anterior">‹</button><b>'+month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</b><button type="button" data-month-next aria-label="Próximo mês">›</button></div><div class="reservation-grid">'+['D','S','T','Q','Q','S','S'].map(x=>'<b>'+x+'</b>').join('')+cells.join('')+'</div><div class="reservation-legend"><span><i class="free"></i>Disponível</span><span><i class="busy"></i>Ocupado</span><span><i class="package"></i>Pacote</span><span><i class="cal-sel"></i>Feriado</span></div>'+packageList+'<h3>Períodos registrados</h3><div class="reservation-list">'+list+'</div>'+(isAdmin()?'<form class="reservation-form" id="reservation-form"><h3 id="reservation-form-title">Registrar período</h3><input type="hidden" name="id"><div class="row"><label>Entrada<input type="date" name="data_inicio" required></label><label>Saída<input type="date" name="data_fim" required></label></div><div class="row"><label>Situação<select name="status"><option value="reservado">Reservado</option><option value="confirmado">Confirmado</option><option value="bloqueado">Bloqueado pelo proprietário</option><option value="concluido">Concluído</option><option value="cancelado">Cancelado</option></select></label><label>Cliente (opcional)<input name="cliente_nome" maxlength="120" placeholder="Nome do locatário"></label></div><label>Observação (opcional)<input name="observacao" maxlength="500" placeholder="Ex.: sinal recebido, aguardando contrato…"></label><div class="actions"><button type="button" class="btn secondary" data-res-reset>Limpar</button><button type="submit" class="btn primary">Salvar período</button></div></form>':'');
-  overlay.querySelectorAll('[data-month-prev]').forEach(b=>b.onclick=()=>{month.setMonth(month.getMonth()-1);render()});
-  overlay.querySelectorAll('[data-month-next]').forEach(b=>b.onclick=()=>{month.setMonth(month.getMonth()+1);render()});
-  overlay.querySelectorAll('[data-res-edit]').forEach(b=>b.onclick=()=>{const r=rows.find(x=>x.id===b.dataset.resEdit),f=overlay.querySelector('#reservation-form');if(!r||!f)return;f.elements.id.value=r.id;f.elements.data_inicio.value=r.data_inicio;f.elements.data_fim.value=r.data_fim;f.elements.status.value=r.status;f.elements.cliente_nome.value=r.cliente_nome||'';f.elements.observacao.value=r.observacao||'';overlay.querySelector('#reservation-form-title').textContent='Editar período';f.scrollIntoView({behavior:'smooth',block:'center'})});
+  overlay.querySelector('.reservation-calendar-body').innerHTML='<div class="reservation-month"><button type="button" data-month-prev aria-label="Mês anterior">‹</button><b>'+month.toLocaleDateString('pt-BR',{month:'long',year:'numeric'})+'</b><button type="button" data-month-next aria-label="Próximo mês">›</button></div><div class="reservation-grid">'+['D','S','T','Q','Q','S','S'].map(x=>'<b aria-hidden="true">'+x+'</b>').join('')+cells.join('')+'</div><div class="reservation-legend"><span><i class="free"></i>Livre</span><span><i class="busy"></i>Reservado</span><span><i class="blocked-dot"></i>Bloqueado</span><span><i class="package"></i>Pacote</span><span><i class="holiday-dot"></i>Feriado</span><span><i class="today-dot"></i>Hoje</span><span><i class="cal-sel"></i>Entrada/Saída</span><span><i class="range-dot"></i>Período</span></div><p class="field-help" data-res-sel-note role="status"></p>'+packageList+'<h3>Períodos registrados</h3><div class="reservation-list">'+list+'</div>'+(isAdmin()?'<form class="reservation-form" id="reservation-form"><h3 id="reservation-form-title">'+safe(formState.title)+'</h3><input type="hidden" name="id" value="'+safe(formState.id)+'"><div class="row"><label>Entrada<input type="date" name="data_inicio" required value="'+safe(formState.data_inicio)+'"></label><label>Saída<input type="date" name="data_fim" required value="'+safe(formState.data_fim)+'"></label></div><div class="row"><label>Situação<select name="status">'+['reservado','confirmado','bloqueado','concluido','cancelado'].map(s=>'<option value="'+s+'"'+(formState.status===s?' selected':'')+'>'+(s==='bloqueado'?'Bloqueado pelo proprietário':statusLabel[s])+'</option>').join('')+'</select></label><label>Cliente (opcional)<input name="cliente_nome" maxlength="120" placeholder="Nome do locatário" value="'+safe(formState.cliente_nome)+'"></label></div><label>Observação (opcional)<input name="observacao" maxlength="500" placeholder="Ex.: sinal recebido, aguardando contrato…" value="'+safe(formState.observacao)+'"></label><div class="actions"><button type="button" class="btn secondary" data-res-reset>Limpar</button><button type="submit" class="btn primary">Salvar período</button></div></form>':'');
+  overlay.querySelectorAll('[data-month-prev]').forEach(b=>b.onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1);render()});
+  overlay.querySelectorAll('[data-month-next]').forEach(b=>b.onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);render()});
+  attachMonthSwipe(overlay.querySelector('.reservation-grid'),
+   ()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1);render()},
+   ()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);render()});
+  overlay.querySelectorAll('[data-res-day]').forEach(b=>b.onclick=()=>{sel=nextRangeSelection(sel,b.dataset.resDay);syncFormFromSel();paintSel()});
+  overlay.querySelectorAll('[data-res-edit]').forEach(b=>b.onclick=()=>{const r=rows.find(x=>x.id===b.dataset.resEdit);if(!r)return;formState={id:r.id,data_inicio:r.data_inicio,data_fim:r.data_fim,status:r.status,cliente_nome:r.cliente_nome||'',observacao:r.observacao||'',title:'Editar período'};sel={start:r.data_inicio,end:r.data_fim};month=new Date(Number(r.data_inicio.slice(0,4)),Number(r.data_inicio.slice(5,7))-1,1);render(false);const f=overlay.querySelector('#reservation-form');if(f)f.scrollIntoView({behavior:'smooth',block:'center'})});
   overlay.querySelectorAll('[data-res-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.resDelete);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.resDelete);await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say('Período excluído.')});
-  const form=overlay.querySelector('#reservation-form');if(form){form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');uxSetBusy(save,true,'Salvando…');const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});render();say(id?'Período atualizado.':'Período registrado.')};overlay.querySelector('[data-res-reset]').onclick=()=>{form.reset();form.elements.id.value='';overlay.querySelector('#reservation-form-title').textContent='Registrar período'};}
+  const form=overlay.querySelector('#reservation-form');
+  if(form){
+   ['data_inicio','data_fim'].forEach(name=>form.elements[name].addEventListener('change',()=>{
+    const a=form.elements.data_inicio.value||null,b=form.elements.data_fim.value||null;
+    sel={start:a,end:b&&a&&b>a?b:null};formState.data_inicio=a||'';formState.data_fim=b||'';paintSel();
+   }));
+   form.onsubmit=async e=>{e.preventDefault();const fd=new FormData(form),start=String(fd.get('data_inicio')),end=String(fd.get('data_fim'));if(!start||!end||end<=start){say('A saída deve ser posterior à entrada.',true);return}if(String(fd.get('status'))!=='bloqueado'&&stayNights(start,end)<calStayMinimumNights(start,end)){say('No Carnaval, a estadia mínima é de 5 diárias.',true);return}const id=String(fd.get('id')||''),row={imovel_id:imovelId,user_id:state.user.id,data_inicio:start,data_fim:end,status:String(fd.get('status')),cliente_nome:String(fd.get('cliente_nome')||'').trim()||null,observacao:String(fd.get('observacao')||'').trim()||null};const save=form.querySelector('button[type="submit"]');uxSetBusy(save,true,'Salvando…');const result=id?await db.from('mare_reservas').update(row).eq('id',id).select().single():await db.from('mare_reservas').insert(row).select().single();save.disabled=false;save.textContent='Salvar período';if(result.error){say(result.error.message.includes('sobrepõe')?result.error.message:'Não foi possível salvar o período: '+result.error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==result.data.id);state.reservations.push(result.data);state.reservations.sort((a,b)=>a.data_inicio.localeCompare(b.data_inicio));await stampPricesDatesUpdated(imovelId);const freshEl=overlay.querySelector('#res-freshness');if(freshEl)freshEl.innerHTML=priceFreshnessHtml(state.homes.find(x=>x.id===imovelId)||{});sel={start:null,end:null};formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};render(false);say(id?'Período atualizado.':'Período registrado.')};
+   overlay.querySelector('[data-res-reset]').onclick=()=>{sel={start:null,end:null};formState={id:'',data_inicio:'',data_fim:'',status:'reservado',cliente_nome:'',observacao:'',title:'Registrar período'};render(false)};
+  }
+  paintSel();
  };
  overlay.innerHTML='<section class="modal reservation-modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">DISPONIBILIDADE</small><h2>'+safe(p.titulo)+'</h2><p class="field-help">'+safe(p.bairro||'')+'</p><span id="res-freshness">'+priceFreshnessHtml(p)+'</span></div><button type="button" data-res-close aria-label="Fechar">×</button></div><div class="reservation-calendar-body"></div></section>';
  document.body.append(overlay);overlay.querySelector('[data-res-close]').onclick=()=>uxClose(overlay);overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};render();
@@ -2577,7 +2867,7 @@ document.querySelectorAll('[data-analytics-link-lead]').forEach(b=>b.onclick=()=
 document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclick=()=>openAnalyticsAssignSheet([b.dataset.analyticsAssignVisitor]));
 document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});
 document.querySelectorAll('[data-analytics-group-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsGroupMenuSheet(b.dataset.analyticsGroupMenu)});
-document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.copyPublicLink);if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link público copiado!')}else prompt('Copie o link público:',url)});document.querySelectorAll('[data-ask-review]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.askReview)+'#avaliar';if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link de avaliação copiado! Manda pro hóspede 🙂')}else prompt('Copie o link para pedir avaliação:',url)});document.querySelectorAll('[data-pending-reviews]').forEach(b=>b.onclick=()=>openPendingReviews(b.dataset.pendingReviews));document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
+document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('.cal-grid').forEach(g=>attachMonthSwipe(g,()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()},()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()}));document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-copy-public-link]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.copyPublicLink);if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link público copiado!')}else prompt('Copie o link público:',url)});document.querySelectorAll('[data-ask-review]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.askReview)+'&avaliar=1#avaliar';if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link de avaliação copiado! Manda pro hóspede 🙂')}else prompt('Copie o link para pedir avaliação:',url)});document.querySelectorAll('[data-pending-reviews]').forEach(b=>b.onclick=()=>openPendingReviews(b.dataset.pendingReviews));document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
 document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const openMenu=document.querySelector('.menu.menu-portal.open');if(openMenu&&openMenu._uxAnchor===b){uxCloseCardMenus();return}const menu=b.parentElement.querySelector('.menu');if(menu)uxOpenCardMenu(menu,b)});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});
@@ -2587,7 +2877,7 @@ document.querySelectorAll('[data-delete-home-start]').forEach(b=>b.onclick=()=>{
 document.querySelectorAll('[data-delete-home-cancel]').forEach(b=>b.onclick=()=>{const c=document.querySelector('#deleteConfirm');if(c)c.hidden=true;const s=document.querySelector('[data-delete-home-start]');if(s)s.hidden=false});
 document.querySelectorAll('[data-delete-home-confirm]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;runDeleteHome(b.dataset.deleteHomeConfirm,b)});
 document.querySelectorAll('[data-view-mode]').forEach(b=>b.onclick=()=>{state.viewMode=b.dataset.viewMode;page()});
-document.querySelectorAll('[data-status-filter]').forEach(b=>b.onclick=()=>{state.statusFilter=b.dataset.statusFilter;page()});
+document.querySelectorAll('[data-status-filter]').forEach(b=>b.onclick=()=>{const wanted=b.dataset.statusFilter;if((wanted==='disponivel'||wanted==='reservado')&&!hasPeriod(state.filters)){openFocalCalendar({mode:'range',confirm:true,confirmLabel:'Ver '+(wanted==='disponivel'?'disponíveis':'reservados'),kicker:'SITUAÇÃO',title:'Escolha o período',subtitle:'Sem período não dá pra saber quem está '+(wanted==='disponivel'?'disponível':'reservado')+'. Escolha check-in e check-out.',startLabel:'Check-in',endLabel:'Check-out',initialStart:state.filterDraft.startDate||state.filters.startDate||null,initialEnd:state.filterDraft.endDate||state.filters.endDate||null,opener:b,onConfirm:(start,end)=>{state.filters={...state.filters,startDate:start,endDate:end};state.filterDraft={...state.filterDraft,startDate:start,endDate:end};state.statusFilter=wanted;page()}});return}state.statusFilter=wanted;page()});document.querySelectorAll('[data-card-status]').forEach(b=>b.onclick=e=>{e.stopPropagation();openReservationCalendar(b.dataset.cardStatus)});
 
 if(!window.__bancoimobDocBound){window.__bancoimobDocBound=true;const closeOverlays=()=>{const pm=document.querySelector('#profileMenu');if(pm&&!pm.hidden){pm.hidden=true;const pb=document.querySelector('#profileBtn');if(pb)pb.setAttribute('aria-expanded','false')}uxCloseCardMenus();document.querySelectorAll('.analytics-fab-wrap.open').forEach(w=>{w.classList.remove('open');const b=w.querySelector('#analytics-menu-btn');if(b)b.setAttribute('aria-expanded','false')});};document.addEventListener('click',e=>{closeOverlays()});document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const layers=[...document.querySelectorAll('.backdrop,.crop-backdrop,.room-backdrop')],top=layers[layers.length-1];if(top){const close=top.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close]');if(close){e.preventDefault();close.click();return}}const openMenu=document.querySelector('.menu.menu-portal.open');const anchor=openMenu&&openMenu._uxAnchor;const pm=document.querySelector('#profileMenu');const pmOpen=pm&&!pm.hidden;closeOverlays();if(anchor&&anchor.isConnected)anchor.focus({preventScroll:true});else if(pmOpen){const pb=document.querySelector('#profileBtn');if(pb)pb.focus({preventScroll:true})}});}document.querySelectorAll('[data-review-dismiss]').forEach(b=>b.onclick=()=>dismissReview(b.dataset.reviewDismiss));document.querySelectorAll('[data-review-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.reviewEdit)));const teamForm=document.querySelector('#team-create');if(teamForm)teamForm.onsubmit=async e=>{e.preventDefault();const f=new FormData(teamForm),button=teamForm.querySelector('button');uxSetBusy(button,true,'Criando…');try{const session=await db.auth.getSession();const response=await fetch('/api/team-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.data.session.access_token},body:JSON.stringify({name:f.get('name'),email:f.get('email'),password:f.get('password')})});const result=await response.json();if(!response.ok)throw new Error(result.error||'Não foi possível criar o acesso.');say('Acesso de corretor criado.');teamForm.reset();loadTeam()}catch(error){say(error.message,true)}finally{uxSetBusy(button,false);button.textContent='Criar acesso'}};if(document.querySelector('#team-list'))loadTeam();document.querySelectorAll('[data-owner-edit]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.ownerEdit));document.querySelectorAll('[data-open-owner-profile]').forEach(b=>b.onclick=()=>ownerProfileModal(b.dataset.openOwnerProfile));const ownerSearch=document.querySelector('#owner-search');if(ownerSearch)ownerSearch.oninput=()=>{state.ownerSearch=ownerSearch.value;const pos=ownerSearch.selectionStart;page();const again=document.querySelector('#owner-search');if(again){again.focus();again.setSelectionRange(pos,pos)}};const ownerCardNew=document.querySelector('#owner-card-new');if(ownerCardNew)ownerCardNew.onclick=()=>{const name=prompt('Nome do proprietário');if(name&&name.trim())ownerProfileModal(name.trim())};const swipe=document.querySelector('[data-review-swipe]');
 if(swipe){
@@ -3183,6 +3473,29 @@ function renderPageError(error){
 }
 if(!window.__bancoimobErrorBound){window.__bancoimobErrorBound=true;window.addEventListener('unhandledrejection',e=>{if(!document.querySelector('#login')&&(!document.querySelector('#content')||!document.querySelector('#content').innerHTML.trim()))renderPageError(e.reason instanceof Error?e.reason:new Error('Falha ao carregar os dados.'))});}
 
+/* Descrição longa no anúncio: prévia ~5 linhas com fade e Ver
+ * mais/Ver menos (altura interrompível); se couber, sem botão. */
+function wireDescriptionExpand(root){
+ const box=root&&root.querySelector('[data-description]');if(!box)return;
+ const body=box.querySelector('.description-body'),btn=box.querySelector('.description-toggle');
+ if(!body||!btn)return;
+ const collapsedPx=()=>{const p=body.querySelector('p');const lh=p?parseFloat(getComputedStyle(p).lineHeight)||28:28;return Math.round(lh*5)};
+ const checkFit=()=>{if(body.classList.contains('is-collapsed')&&body.scrollHeight<=collapsedPx()+4){body.classList.remove('is-collapsed');btn.remove()}};
+ checkFit();
+ btn.onclick=()=>{
+  const opening=body.classList.contains('is-collapsed');
+  if(body._descAnim){body._descAnim.cancel();body._descAnim=null}
+  const from=body.offsetHeight;body.classList.remove('is-collapsed');
+  const to=opening?body.scrollHeight:collapsedPx();
+  btn.setAttribute('aria-expanded',String(opening));btn.textContent=opening?'Ver menos':'Ver mais';
+  if(uxReducedMotion()||!body.animate||Math.abs(to-from)<2){body.style.height='';if(!opening)body.classList.add('is-collapsed');return}
+  body.style.height=from+'px';body.style.overflow='hidden';
+  const anim=body.animate([{height:from+'px'},{height:to+'px'}],{duration:340,easing:'cubic-bezier(.22,1,.36,1)'});
+  body._descAnim=anim;
+  anim.onfinish=()=>{body._descAnim=null;body.style.height='';body.style.overflow='';if(!opening)body.classList.add('is-collapsed')};
+  anim.oncancel=()=>{body.style.height='';body.style.overflow=''};
+ };
+}
 async function publicListingPage(id){
  app.innerHTML='<main class="public-listing" aria-busy="true" aria-label="Carregando anúncio"><div class="skeleton skeleton-hero"></div><div class="skeleton skeleton-line skeleton-line-wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-line skeleton-line-short"></div></main>';
  const {data,error}=await db.rpc('mare_public_listing',{p_imovel_id:id}),p=data;
@@ -3200,7 +3513,8 @@ async function publicListingPage(id){
  const amenityItems=[...(Array.isArray(p.comodidades)?p.comodidades:[]),p.piscina?'Piscina':'',p.churrasqueira?'Churrasqueira':'',p.area_gourmet?'Área gourmet':'',p.servico_praia?'Serviço de praia':'',d.ar_condicionado?'Ar-condicionado':'',d.wifi?'Wi-Fi':'',d.pet_friendly?'Pet friendly':'',d.piscina_privativa?'Piscina privativa':'',d.cozinha_equipada?'Cozinha equipada':'',d.maquina_lavar?'Máquina de lavar':'',d.sala_jogos?'Sala de jogos':'',d.berco_infantil?'Berço infantil':'',d.varanda?'Varanda / sacada':'',d.vista_mar?'Vista para o mar':''].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i);
  const amenitiesHtml=amenityItems.length?'<section class="public-amenities-section"><h2>Comodidades</h2><div class="public-amenities">'+amenityItems.map(a=>'<span>'+safe(a)+'</span>').join('')+'</div></section>':'';const extraFacts=[d.tipo_imovel,d.checkin?'Check-in '+d.checkin:'',d.checkout?'Check-out '+d.checkout:''].filter(Boolean);const extraFactsHtml=extraFacts.length?'<section class="public-description"><h2>Outras informações</h2><p>'+extraFacts.map(safe).join(' · ')+'</p></section>':'';const beds=Array.isArray(p.camas)?p.camas:[];const bedsHtml=beds.length?'<section class="public-description"><h2>Configuração das camas</h2><p>'+beds.map(safe).join('<br>')+'</p></section>':'';const rulesText=[d.regras,d.observacoes].filter(Boolean).join('\n\n');const rulesHtml=rulesText?'<section class="public-description"><h2>Regras e observações</h2><p>'+safe(rulesText).replace(/\n/g,'<br>')+'</p></section>':'';
  const galleryTitle=(otherPhotos.length||videos.length)?'<h2 class="public-gallery-title">Fotos e vídeos do imóvel</h2>':'';
- app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description"><h2>Sobre o imóvel</h2><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></section>':'')+rulesHtml+'<p class="public-note">Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
+ app.innerHTML='<main class="public-listing"><header class="public-head"><a href="/">≈ BancoImob</a><span>Anúncio de temporada</span></header><section class="public-content">'+heroHtml+amenitiesHtml+extraFactsHtml+bedsHtml+galleryTitle+galleryHtml+'<p class="public-kicker">'+safe(p.bairro||p.cidade||'Litoral Norte')+'</p><h1>'+safe(p.titulo)+'</h1><p class="public-facts">'+facts.map(safe).join(' · ')+'</p>'+(p.descricao?'<section class="public-description'+(String(p.descricao).length>520?' description-long':'')+'"'+(String(p.descricao).length>520?' data-description':'')+'><h2>Sobre o imóvel</h2>'+(String(p.descricao).length>520?'<div class="description-body is-collapsed"><p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p></div><button type="button" class="description-toggle" aria-expanded="false">Ver mais</button>':'<p>'+safe(p.descricao).replace(/\n/g,'<br>')+'</p>')+'</section>':'')+rulesHtml+'<p class="public-note">Consulte disponibilidade e condições para as datas desejadas.</p></section></main>';
+ wireDescriptionExpand(app);
 }
 /* Elástico abençoado nas listas/modais/anúncio + puxe-para-atualizar
  * (atualiza de verdade: Acessos recarrega acessos, Proprietários
@@ -3216,6 +3530,8 @@ installElastic({
 });
 enhanceFields();
 installFocusReturn();
+installFocalModals();
+installDateInputs();
 installOffline({
  onRetry:()=>{if(state.user)load();else location.reload()},
  onOnline:()=>{say('Conexão voltou ✓');const typing=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('input,textarea,select');if(state.user&&!typing&&!document.querySelector('.backdrop,.crop-backdrop,.room-backdrop'))load()}
