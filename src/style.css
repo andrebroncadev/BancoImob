@@ -1871,3 +1871,23 @@ html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
  .cards-list .home-card>.cover>img,.cards-list .cover-gallery,.cards-list .cover-gallery img,.cards-list .video-cover{width:100%;height:100%;object-fit:cover;display:block}
  .cards-list .home-card>.private-alias{max-width:98px}
 }
+
+/* ===== Offline: pílula Wi-Fi cortado + termos v1 (2026-12-18) ===== */
+.bi-offline-pill{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));z-index:10045;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:92vw;padding:8px 14px;border-radius:999px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#22303f);border:1px solid var(--theme-line,#e6ddcb);box-shadow:0 10px 28px rgba(8,19,34,.22);font-size:.8rem;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bi-offline-pill[hidden]{display:none}
+.bi-offline-pill svg{flex:0 0 auto}
+.bi-offline-pill.is-offline{border-color:var(--theme-gold,#b49350);color:var(--theme-text,#22303f)}
+.bi-offline-pill.is-offline svg{color:var(--theme-red,#b52332)}
+.bi-offline-pill.is-syncing svg,.bi-offline-pill.is-synced svg{color:var(--theme-green,#26734d)}
+@media(min-width:900px){.bi-offline-pill{bottom:24px}}
+.terms-backdrop{z-index:10060;background:rgba(10,24,38,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.terms-modal{width:min(100%,560px)}
+.terms-details{border:1px solid var(--theme-line,#e6ddcb);border-radius:12px;padding:12px 14px;margin:12px 0;background:var(--theme-bg,#f7f5ef)}
+.terms-details summary{cursor:pointer;font-weight:750;color:var(--theme-ink,#17345b);min-height:36px;display:flex;align-items:center}
+.terms-text{max-height:46vh;overflow:auto;font-size:.92rem;line-height:1.6;color:var(--theme-text,#28292d);padding-right:4px}
+.terms-text h3{margin:16px 0 4px;font-size:.95rem;color:var(--theme-ink,#17345b)}
+.terms-text p{margin:4px 0}
+.terms-check{display:flex;align-items:flex-start;gap:10px;font-weight:700;font-size:.95rem;line-height:1.45;color:var(--theme-text,#28292d);cursor:pointer;padding:8px 2px}
+.terms-check input{width:22px;height:22px;flex:0 0 auto;margin-top:1px;accent-color:var(--theme-navy,#17345b)}
+.terms-actions{justify-content:space-between}
+.terms-actions .btn[disabled]{opacity:.45;cursor:not-allowed}
