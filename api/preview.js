@@ -118,10 +118,19 @@ async function getReviews(id) {
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
   if (!base || !key) return [];
+  const headers = { apikey: key, Authorization: 'Bearer ' + key };
+  const query = '/rest/v1/mare_avaliacoes_imovel?select=nota,comentario,nome,created_at&imovel_id=eq.'
+    + encodeURIComponent(id);
   try {
-    const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel?select=nota,comentario,nome,created_at&imovel_id=eq.'
-      + encodeURIComponent(id) + '&order=created_at.desc&limit=50',
-      { headers: { apikey: key, Authorization: 'Bearer ' + key } });
+    /* Moderação: só avaliação aprovada aparece (média, estrelas e
+     * comentários). Janela antes da migration da coluna status: a
+     * consulta filtrada falha e caímos para a leitura antiga — segura
+     * porque, nessa janela, handleReview recusa envio novo em vez de
+     * gravar sem status; só existem as avaliações que já eram públicas. */
+    let r = await fetch(base + query + '&status=eq.aprovado&order=created_at.desc&limit=50', { headers });
+    if (!r.ok) {
+      r = await fetch(base + query + '&order=created_at.desc&limit=50', { headers });
+    }
     if (!r.ok) return [];
     const rows = await r.json().catch(() => []);
     return Array.isArray(rows) ? rows : [];
@@ -137,18 +146,29 @@ async function handleReview(req, res) {
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
   if (!base || !key) return res.status(503).json({ error: 'Avaliações ainda não ativadas.' });
+  /* Toda avaliação nova entra PENDENTE (link pedido e formulário do
+   * anúncio): só aparece depois que corretor/admin aprovar. Se a coluna
+   * status ainda não existir (migration pendente), o insert falha e
+   * recusamos com aviso claro — nunca gravar sem status, que publicaria
+   * sem aprovação. */
   const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel', {
     method: 'POST',
     headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
     body: JSON.stringify({
-      imovel_id: imovelId, nota,
+      imovel_id: imovelId, nota, status: 'pendente',
       comentario: String(body.comentario || '').trim().slice(0, 600) || null,
       nome: String(body.nome || '').trim().slice(0, 60) || null,
       visitor_id: UUID.test(String(body.visitor_id || '')) ? body.visitor_id : null
     })
   }).catch(() => null);
-  if (!r || !r.ok) return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
-  return res.status(200).json({ ok: true });
+  if (!r || !r.ok) {
+    const detail = r ? await r.text().catch(() => '') : '';
+    if (/status/.test(detail) && /(column|schema|PGRST204|42703)/i.test(detail)) {
+      return res.status(503).json({ error: 'As avaliações estão em manutenção rapidinha. Tente de novo em instantes.' });
+    }
+    return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
+  }
+  return res.status(200).json({ ok: true, status: 'pendente' });
 }
 
 function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [] }) {
@@ -330,7 +350,8 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     '#review-text,#review-name{width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border:1px solid var(--line,#d7dee6);border-radius:12px;background:transparent;color:inherit;font:inherit}' +
     '.review-send{margin-top:8px;padding:12px 20px;border:0;border-radius:12px;background:#17345b;color:#fff;font-weight:800;cursor:pointer}' +
     '.review-status{min-height:1.3em;opacity:.85}</style>' +
-    '<script>(function(){var nota=0;var chosen=document.getElementById("review-chosen");' +
+    '<script>(function(){if(location.hash==="#avaliar"){var sec=document.getElementById("avaliar");if(sec)setTimeout(function(){sec.scrollIntoView({behavior:"smooth",block:"start"});},60);}' +
+    'var nota=0;var chosen=document.getElementById("review-chosen");' +
     'document.querySelectorAll(".review-note").forEach(function(b){b.addEventListener("click",function(){nota=Number(b.dataset.nota);' +
     'document.querySelectorAll(".review-note").forEach(function(x){x.classList.toggle("on",Number(x.dataset.nota)<=nota)});' +
     'var st=Math.round(nota/2);chosen.hidden=false;chosen.innerHTML="<span class=\"review-stars\">"+"★★★★★".slice(0,st)+"<span class=\"review-stars-off\">"+"★★★★★".slice(st)+"</span></span> <b>"+nota+" de 10</b>";});});' +
@@ -340,7 +361,7 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     'try{var vid=null;try{vid=localStorage.getItem("bancoimob:visitor-id")}catch(e){}' +
     'var r=await fetch("/api/preview?__route=review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({imovel_id:"' + id + '",nota:nota,comentario:document.getElementById("review-text").value,nome:document.getElementById("review-name").value,visitor_id:vid})});' +
     'var d=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(d.error||"Não foi possível enviar.");' +
-    'st.textContent="Obrigado pela avaliação! 💙 Ela já aparece nos comentários.";setTimeout(function(){location.hash="comentarios";location.reload();},900);' +
+    'st.textContent="Obrigado! 💙 Sua avaliação foi enviada e aparece no anúncio após aprovação.";this.textContent="Avaliação enviada ✓";' +
     '}catch(e){st.textContent=e.message;this.disabled=false;}});})();</script>';
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
     ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '', ambiente: item.ambiente || '' }

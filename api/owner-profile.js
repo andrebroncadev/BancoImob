@@ -747,6 +747,70 @@ async function handleLeadLinkSet(cfg, res, user, body) {
   }
 }
 
+
+/* ===== Moderação de avaliações do anúncio =====
+ * Avaliação nova entra pendente (api/preview.js) e só aparece no anúncio
+ * após aprovação. Corretor vê/aprova só os imóveis dele (mare_imoveis.
+ * user_id); admin vê todos. Conferência sempre no servidor, com a
+ * sessão já validada pelo handler. Recusada fica marcada 'recusado' e
+ * nunca volta para a fila nem para o anúncio. */
+const isReviewsAdmin = user => String(user?.email || '').toLowerCase() === ADMIN_EMAIL;
+const reviewsMigrationPending = error => /status/.test(String(error?.message || ''))
+  && /(column|schema|PGRST204|42703)/i.test(String(error?.message || ''));
+async function handleReviewsPending(cfg, res, user) {
+  let rows;
+  try {
+    rows = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=id,imovel_id,nota,comentario,nome,created_at&status=eq.pendente&order=created_at.desc&limit=200');
+  } catch (error) {
+    if (reviewsMigrationPending(error)) {
+      return respond(res, 503, { error: 'A moderação de avaliações ainda está sendo ativada. Tente de novo em instantes.', code: 'migration-pendente' });
+    }
+    throw error;
+  }
+  let pending = Array.isArray(rows) ? rows : [];
+  if (!isReviewsAdmin(user)) {
+    const homes = await dbRequest(cfg, 'mare_imoveis?select=id&user_id=eq.' + encodeURIComponent(user.id));
+    const mine = new Set((Array.isArray(homes) ? homes : []).map(h => h.id));
+    pending = pending.filter(r => mine.has(r.imovel_id));
+  }
+  const counts = {};
+  for (const r of pending) counts[r.imovel_id] = (counts[r.imovel_id] || 0) + 1;
+  return respond(res, 200, { reviews: pending, counts });
+}
+async function handleReviewModerate(cfg, res, user, body) {
+  const id = String(body?.id || '');
+  const decision = String(body?.decision || '');
+  if (!UUID_RE.test(id) || !['aprovado', 'recusado'].includes(decision)) {
+    return respond(res, 400, { error: 'Informe a avaliação e a decisão (aprovar ou recusar).' });
+  }
+  let found;
+  try {
+    found = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=id,imovel_id,status&id=eq.' + encodeURIComponent(id) + '&limit=1');
+  } catch (error) {
+    if (reviewsMigrationPending(error)) {
+      return respond(res, 503, { error: 'A moderação de avaliações ainda está sendo ativada. Tente de novo em instantes.', code: 'migration-pendente' });
+    }
+    throw error;
+  }
+  const review = Array.isArray(found) ? found[0] : null;
+  if (!review) return respond(res, 404, { error: 'Avaliação não encontrada.' });
+  if (review.status !== 'pendente') return respond(res, 409, { error: 'Essa avaliação já foi moderada.' });
+  if (!isReviewsAdmin(user)) {
+    const homes = await dbRequest(cfg, 'mare_imoveis?select=id,user_id&id=eq.' + encodeURIComponent(review.imovel_id) + '&limit=1');
+    const home = Array.isArray(homes) ? homes[0] : null;
+    if (!home || home.user_id !== user.id) {
+      return respond(res, 403, { error: 'Você só pode moderar avaliações dos seus imóveis.' });
+    }
+  }
+  const updated = await dbRequest(cfg,
+    'mare_avaliacoes_imovel?id=eq.' + encodeURIComponent(id) + '&status=eq.pendente',
+    'PATCH', { status: decision }, 'return=representation');
+  if (!Array.isArray(updated) || !updated.length) {
+    return respond(res, 409, { error: 'Essa avaliação já foi moderada.' });
+  }
+  return respond(res, 200, { ok: true, id, status: decision });
+}
+
 async function handler(req, res) {
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -822,6 +886,18 @@ async function handler(req, res) {
       let body = req.body;
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
       return handleAnalyticsGroupsSave(cfg, res, user, body || {});
+    }
+
+    if (req.method === 'GET' && action === 'reviews-pending') {
+      stage = 'loading pending reviews';
+      return handleReviewsPending(cfg, res, user);
+    }
+
+    if (req.method === 'POST' && action === 'review-moderate') {
+      stage = 'moderating review';
+      let body = req.body;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      return handleReviewModerate(cfg, res, user, body || {});
     }
 
     if (req.method === 'GET' && action === 'list') {
