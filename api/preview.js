@@ -363,8 +363,15 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
   const roomsPresent = ROOMS
     .map(([slug, label]) => ({ slug, label, count: ordered.filter(item => item.ambiente === slug).length }))
     .filter(room => room.count > 0);
+  const sliderRooms = ROOMS
+    .map(([slug, label]) => ({ slug, label, count: rest.filter(item => item.ambiente === slug).length }))
+    .filter(room => room.count > 0);
+  const roomChipsHtml = sliderRooms.length > 1
+    ? '<nav class="room-chips" aria-label="Filtrar fotos por cômodo"><button type="button" class="room-chip is-active" data-room-chip="" aria-pressed="true">Todas · ' + ordered.length + '</button>' +
+      sliderRooms.map(room => '<button type="button" class="room-chip" data-room-chip="' + room.slug + '" aria-pressed="false">' + room.label + ' · ' + room.count + '</button>').join('') + '</nav>'
+    : '';
   const galleryHtml = rest.length
-    ? '<section class="section" data-track-section="fotos"><div class="section-head gallery-head"><div><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div><div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' +
+    ? '<section class="section" data-track-section="fotos"><div class="section-head gallery-head"><div class="gallery-title"><span class="kicker">Ambientes e espaços</span><h2>' + (videos.length ? 'Fotos e vídeos do imóvel' : 'Fotos do imóvel') + '</h2></div>' + roomChipsHtml + '<div class="gallery-actions"><button type="button" class="photo-count" id="photo-count" aria-label="Abrir as fotos"><span class="pc-row"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg><span>1 / ' + ordered.length + ' fotos</span><span class="pc-chev" aria-hidden="true">›</span></span><span class="pc-bar"><i style="width:' + (100 / ordered.length) + '%"></i></span></button><button type="button" class="gallery-btn" id="gallery-open"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span>Galeria</span></button></div></div>' +
       '<div class="gallery-slider" id="gallery-slider"><div class="gallery-track" id="gallery-track" aria-label="Fotos do imóvel, deslize para ver">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></div>' +
       '<p class="gallery-hint">Deslize para ver as fotos · toque para ampliar</p></section>'
     : '';
@@ -573,7 +580,7 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .location{font-size:15px;margin:0;color:#f5f3ee}
 .facts{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
 .fact{font-size:12px;font-weight:600;padding:9px 13px;border:1px solid #ffffff55;background:#ffffff1c;border-radius:30px}
-.gallery-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.gallery-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;order:2}
 .amenity-toast{position:fixed;left:50%;bottom:96px;transform:translate(-50%,16px);z-index:90;background:rgba(10,20,34,.92);color:#f4ecd8;border:1px solid #ffffff2e;border-radius:30px;padding:11px 18px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.28s;max-width:88vw;text-align:center}.amenity-toast.show{opacity:1;transform:translate(-50%,0)}.room-tag{position:absolute;left:8px;bottom:8px;z-index:2;background:rgba(10,20,34,.66);color:#e8d6aa;border:1px solid #ffffff2e;border-radius:30px;padding:4px 10px;font-size:11px;font-weight:700;pointer-events:none;backdrop-filter:blur(4px)}.room-tag-hero{left:14px;bottom:14px}.gallery-room-title{margin:18px 2px 10px;font-size:16px;color:var(--navy)}.gallery-room-title small{opacity:.65;font-weight:600;font-size:12px}.tags .tag-btn{padding:9px 14px;border:1px solid #e6ddcb;background:#fffefa;color:#17345b;border-radius:30px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
 .reserve-bar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;justify-content:flex-start;padding:8px max(16px,calc((100vw - 1120px)/2)) calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(247,245,239,.92) 45%,rgba(247,245,239,0));pointer-events:none}
 .reserve-btn{pointer-events:auto;display:inline-flex;align-items:center;gap:8px;min-height:48px;background:#fffefa;color:#0f7a3d;border:1.5px solid #1faa55;text-decoration:none;font-size:15px;font-weight:700;border-radius:30px;padding:11px 24px;box-shadow:0 4px 16px rgba(20,60,40,.18);font-family:inherit}
@@ -613,12 +620,20 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .gallery-track{display:flex;gap:12px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;padding:2px 2px 8px;scrollbar-width:none;cursor:grab}
 .gallery-track::-webkit-scrollbar{display:none}
 .gallery-track:active{cursor:grabbing}
+.gallery-track figure[hidden]{display:none}
 .gallery-track figure{margin:0;flex:0 0 min(78%,520px);overflow:hidden;border-radius:14px;background:#e9e5dc;position:relative;cursor:pointer;box-shadow:var(--shadow-layered-sm)}
 .gallery-track img{display:block;width:100%;height:100%;aspect-ratio:4/3;object-fit:cover}
 .gallery-track .video-thumb-placeholder{display:grid;place-items:center;aspect-ratio:4/3;color:#5b6b7d}
 .gallery-hint{margin:2px 2px 0;font-size:12px;opacity:.7}
 @media(min-width:900px){.gallery-track figure{flex-basis:44%}}
-.gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gallery-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.gallery-title{flex:0 1 auto}
+.room-chips{order:3;flex:1 1 100%;display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.room-chips::-webkit-scrollbar{display:none}
+.room-chip{flex:0 0 auto;display:inline-flex;align-items:center;min-height:48px;border:1.5px solid #c9b98a;background:#fffefa;color:#17345b;border-radius:30px;padding:10px 18px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:var(--shadow-layered-sm);white-space:nowrap}
+.room-chip:hover{border-color:var(--gold-deep)}
+.room-chip.is-active{background:#17345b;border-color:#17345b;color:#f4ecd8}
+@media(min-width:900px){.room-chips{order:2;flex:1 1 auto;min-width:0}.gallery-actions{order:3}}
 .gallery-btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:8px;min-height:52px;border:1.5px solid #c9b98a;background:#fffefa;color:#17345b;border-radius:30px;padding:9px 20px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:0 4px 16px rgba(23,52,91,.28)}
 .gallery-btn svg{width:18px;height:18px}
 .gallery-btn:hover{border-color:var(--gold-deep);background:#fbf8f0}
@@ -709,6 +724,8 @@ html{scroll-behavior:smooth}
 .mosaic figure,.strip figure,.gallery-track figure{background:#1a2433}
 .gallery-btn{background:#182230;border-color:#c2a869;color:#e8d6aa}
 .photo-count{background:#182230;border-color:#c2a869;color:#ece5d3}
+.room-chip{background:#182230;border-color:#c2a869;color:#ece5d3}
+.room-chip.is-active{background:#e8d6aa;border-color:#e8d6aa;color:#17345b}
 .reactions{background:#182230;border-color:#263242}
 .reaction-btn{color:#ece5d3}
 .reserve-bar{background:linear-gradient(0deg,rgba(16,24,32,.92) 45%,rgba(16,24,32,0))}
@@ -793,7 +810,7 @@ ${avaliar?'':reserveHtml}
 </div>
 <script>
 (function(){
-var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var ROOM_LABELS={fachada:'Fachada',piscina:'Piscina',sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',varanda:'Varanda',churrasqueira:'Churrasqueira',sauna:'Sauna','area-externa':'Área externa',garagem:'Garagem',vista:'Vista',outros:'Outros'};
+var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var sliderFilter='';var ROOM_LABELS={fachada:'Fachada',piscina:'Piscina',sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',varanda:'Varanda',churrasqueira:'Churrasqueira',sauna:'Sauna','area-externa':'Área externa',garagem:'Garagem',vista:'Vista',outros:'Outros'};
 function stopMedia(){if(vid){vid.pause();vid.removeAttribute('src');vid.load();}if(frame)frame.removeAttribute('src');}
 function show(n){if(!view.length)return;i=(n+view.length)%view.length;var item=view[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
 if(item.type==='video'&&item.embed&&!/\\.(mp4|webm|mov|m4v)(?:$|\\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
@@ -807,7 +824,7 @@ function scrubGo(clientX){if(!scrub||view.length<2)return;var track=scrub.queryS
 if(scrub){var scrubDrag=false;scrub.addEventListener('pointerdown',function(e){scrubDrag=true;try{scrub.setPointerCapture(e.pointerId);}catch(err){}dismissHint();scrubGo(e.clientX);e.preventDefault();e.stopPropagation();});scrub.addEventListener('pointermove',function(e){if(scrubDrag)scrubGo(e.clientX);});scrub.addEventListener('pointerup',function(){scrubDrag=false;});scrub.addEventListener('pointercancel',function(){scrubDrag=false;});}
 document.getElementById('hero').addEventListener('click',function(e){if(e.target.closest&&e.target.closest('[data-reactions]'))return;view=LB;show(0);});
 var pc=document.getElementById('photo-count');var galleryCurrent=0;if(pc)pc.addEventListener('click',function(e){e.stopPropagation();view=LB;show(galleryCurrent);});
-document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){view=LB;show(Number(f.dataset.lb));});});
+document.querySelectorAll('[data-lb]').forEach(function(f){f.addEventListener('click',function(){if(sliderFilter){view=LB.filter(function(item){return item.ambiente===sliderFilter;});var pos=view.indexOf(LB[Number(f.dataset.lb)]);show(pos<0?0:pos);}else{view=LB;show(Number(f.dataset.lb));}});});
 document.getElementById('lightbox-close').addEventListener('click',function(e){e.stopPropagation();hide();});
 var lbCloseBottom=document.getElementById('lightbox-close-bottom');if(lbCloseBottom)lbCloseBottom.addEventListener('click',function(e){e.stopPropagation();hide();});
 var stage=box.querySelector('.lb-stage');var suppressClickUntil=0;
@@ -852,17 +869,24 @@ track.addEventListener('pointermove',function(e){if(dragX==null||e.pointerType!=
 ['pointerup','pointercancel'].forEach(function(ev){track.addEventListener(ev,function(){dragX=null;setTimeout(function(){dragMoved=false;},60);});});
 track.addEventListener('click',function(e){if(dragMoved){e.preventDefault();e.stopPropagation();}},true);
 function updateCounter(){
-  var figs=track.querySelectorAll('figure[data-lb]');if(!figs.length)return;
+  var figs=Array.prototype.filter.call(track.querySelectorAll('figure[data-lb]'),function(f){return !f.hidden;});if(!figs.length)return;
   var center=track.scrollLeft+track.clientWidth/2,best=null,bestDist=1e18;
   figs.forEach(function(f){var c=f.offsetLeft+f.offsetWidth/2;var d=Math.abs(c-center);if(d<bestDist){bestDist=d;best=f;}});
   if(!best)return;galleryCurrent=Number(best.dataset.lb)||0;
-  if(pc){var label=pc.querySelector('.pc-row span:nth-child(2)');if(label)label.textContent=(galleryCurrent+1)+' / '+LB.length+' fotos';
-    var bar=pc.querySelector('.pc-bar i');if(bar)bar.style.width=((galleryCurrent+1)/LB.length*100)+'%';}
+  if(pc){var label=pc.querySelector('.pc-row span:nth-child(2)');var pos=figs.indexOf(best);var total=sliderFilter?figs.length:LB.length;var shown=sliderFilter?(pos+1):(galleryCurrent+1);if(label)label.textContent=shown+' / '+total+' fotos';
+    var bar=pc.querySelector('.pc-bar i');if(bar)bar.style.width=(shown/total*100)+'%';}
 }
 track.addEventListener('scroll',function(){if(!programmatic)pause(5000);programmatic=false;updateCounter();},{passive:true});
 if('IntersectionObserver' in window){new IntersectionObserver(function(entries){visible=entries.some(function(en){return en.isIntersecting&&en.intersectionRatio>=0.3;});if(visible&&!resumeAt)resumeAt=Date.now();},{threshold:[0,0.3,0.6]}).observe(track);}
 else visible=true;
 document.addEventListener('visibilitychange',function(){if(document.hidden)pause(600);});
+document.querySelectorAll('[data-room-chip]').forEach(function(chip){chip.addEventListener('click',function(){
+  sliderFilter=chip.dataset.roomChip||'';
+  document.querySelectorAll('[data-room-chip]').forEach(function(c){var on=c===chip;c.classList.toggle('is-active',on);c.setAttribute('aria-pressed',on?'true':'false');});
+  track.querySelectorAll('figure[data-lb]').forEach(function(f){f.hidden=!!sliderFilter&&f.dataset.ambiente!==sliderFilter;});
+  dir=1;programmatic=true;track.scrollLeft=0;updateCounter();pause(1400);resumeAt=0;
+  var row=chip.parentNode;if(row&&row.scrollTo)row.scrollTo({left:chip.offsetLeft-(row.clientWidth-chip.offsetWidth)/2,behavior:reduced?'auto':'smooth'});
+});});
 updateCounter();
 if(reduced)return;
 function frame(now){
