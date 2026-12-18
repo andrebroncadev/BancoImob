@@ -1063,6 +1063,9 @@ html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffa
 .owner-card small{color:var(--theme-muted);font-size:.75rem}
 .owner-card.blank{border-style:dashed}
 .owner-card.blank .owner-avatar{font-size:34px;font-weight:300}
+.owner-card-main{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:center;cursor:pointer}
+.owner-whatsapp{display:inline-block;padding:6px 10px;border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface-2);color:var(--theme-text);font-size:.72rem;font-weight:600;line-height:1.2;text-decoration:none;white-space:nowrap}
+.owner-whatsapp:hover{border-color:#25d366}
 
 /* Vínculo Acessos -> lead do BancoLead */
 .analytics-lead-badge{font-size:10px;font-weight:700;letter-spacing:.02em;color:var(--theme-navy,#17345b);border:1px solid var(--theme-navy,#17345b);border-radius:20px;padding:2px 8px;white-space:nowrap}

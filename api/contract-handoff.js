@@ -229,11 +229,19 @@ async function saveOwnerProfile(cfg, handoff, owner, linkKey) {
     key = existing[0].owner_key;
     name = existing[0].owner_name;
     details = { ...normalizeOwnerDetails(existing[0].details), ...normalizeOwnerDetails(owner) };
+    /* Token do WhatsApp do proprietário: baú trancado. Passa intacto na
+     * regravação, sem entrar na whitelist do CG, sem ir no handoff e sem
+     * ser aceito de volta pelo payload do contrato. */
+    const token = existing[0].details?.whatsapp;
+    if (typeof token === 'string' && token !== '') details.whatsapp = token;
   } else {
     name = String(owner.name || '').trim();
     if (!name) throw new Error('Informe o nome do proprietário.');
     key = ownerKey(name);
     details = normalizeOwnerDetails(owner);
+    const existing = await dbRequest(cfg, 'mare_owner_profiles?select=details&owner_key=eq.' + encodeURIComponent(key) + '&limit=1');
+    const token = existing?.[0]?.details?.whatsapp;
+    if (typeof token === 'string' && token !== '') details.whatsapp = token;
   }
   await dbRequest(cfg, 'mare_owner_profiles', 'POST', {
     owner_key: key, owner_name: name, details, updated_by: handoff.user_id, updated_at: new Date().toISOString()

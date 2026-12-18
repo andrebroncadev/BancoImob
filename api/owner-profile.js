@@ -89,6 +89,11 @@ function cleanDetails(input) {
     const v = String(input[k] ?? '').trim().slice(0, 200);
     if (v) out[k] = v;
   }
+  /* WhatsApp do proprietário é um token (baú trancado): guarda e transfere
+   * exatamente como foi digitado, sem interpretar, normalizar ou reformatar.
+   * Só aparece logado, na tela de Proprietários; nunca vai para anúncio,
+   * CG ou lista de nomes. Campo vazio remove o token. */
+  if (typeof input.whatsapp === 'string' && input.whatsapp !== '') out.whatsapp = input.whatsapp;
   return out;
 }
 
@@ -830,6 +835,13 @@ async function handler(req, res) {
       const name = String(req.body?.ownerName || '').trim();
       if (!name) return respond(res, 400, { error: 'Informe o nome do proprietário.' });
       const details = cleanDetails(req.body?.details);
+      /* Cliente antigo/cache que não envia a chave não apaga o token:
+       * se 'whatsapp' nem veio no pedido, o baú passa intacto. */
+      if (!req.body?.details || !('whatsapp' in req.body.details)) {
+        const existing = await dbRequest(cfg, 'mare_owner_profiles?select=details&owner_key=eq.' + encodeURIComponent(ownerKey(name)) + '&limit=1');
+        const token = existing?.[0]?.details?.whatsapp;
+        if (typeof token === 'string' && token !== '') details.whatsapp = token;
+      }
       const row = {
         owner_key: ownerKey(name),
         owner_name: name,
