@@ -1101,11 +1101,11 @@ html[data-theme="dark"] .team-user-status.inactive{background:#422624;color:#ffa
 /* 10. Slide options no cartão do imóvel; ••• continua com tudo */
 .home-swipe-wrap{position:relative;border-radius:4px}
 .home-swipe-bg{position:absolute;top:0;bottom:0;width:46%;display:flex;align-items:center;gap:8px;padding:0 18px;font-weight:800;font-size:13px;opacity:0;transition:opacity .16s var(--ux-out);pointer-events:none;border-radius:4px}
-.home-swipe-bg-copy{left:0;justify-content:flex-start;background:#e6f2e9;color:#1e7a3c}
+.home-swipe-bg-owner{left:0;justify-content:flex-start;background:#e6f2e9;color:#1e7a3c}
 .home-swipe-bg-cal{right:0;justify-content:flex-end;background:var(--theme-surface-2);color:var(--theme-navy)}
-html[data-theme="dark"] .home-swipe-bg-copy{background:#12351f;color:#7fd39a}
+html[data-theme="dark"] .home-swipe-bg-owner{background:#12351f;color:#7fd39a}
 html[data-theme="dark"] .home-swipe-bg-cal{color:var(--theme-gold)}
-.home-swipe-wrap.show-copy .home-swipe-bg-copy,.home-swipe-wrap.show-cal .home-swipe-bg-cal{opacity:1}
+.home-swipe-wrap.show-owner .home-swipe-bg-owner,.home-swipe-wrap.show-cal .home-swipe-bg-cal{opacity:1}
 .home-swipe-wrap .home-card{position:relative;z-index:1;touch-action:pan-y;will-change:transform}
 /* Revisão Rápida: fundo cresce com o progresso do deslize (--swipe-p) */
 .review-swipe-bg{transform:scale(calc(.9 + .1*var(--swipe-p,0)))}
@@ -1158,7 +1158,7 @@ html[data-theme="dark"] .home-swipe-bg-cal{color:var(--theme-gold)}
  * os cartões (jank/memória no celular) e sem encolher ao tocar. */
 .home-swipe-bg{border:0;font:inherit;cursor:pointer;text-align:left}
 .home-swipe-bg-cal{text-align:right}
-.home-swipe-wrap.is-open-copy .home-swipe-bg-copy,.home-swipe-wrap.is-open-cal .home-swipe-bg-cal{pointer-events:auto}
+.home-swipe-wrap.is-open-owner .home-swipe-bg-owner,.home-swipe-wrap.is-open-cal .home-swipe-bg-cal{pointer-events:auto}
 .home-swipe-wrap .home-card{touch-action:pan-y;will-change:auto}
 .home-swipe-wrap .home-card.is-swiping{will-change:transform}
 .home-card:active{transform:none}
@@ -1912,3 +1912,31 @@ html[data-theme="dark"] .terms-details summary,html[data-theme="dark"] .terms-te
 .terms-check input{width:22px;height:22px;flex:0 0 auto;margin-top:1px;accent-color:var(--theme-navy,#17345b)}
 .terms-actions{justify-content:space-between}
 .terms-actions .btn[disabled]{opacity:.45;cursor:not-allowed}
+
+/* ===== Compartilhar (aviãozinho) + copiar no canto + swipe proprietário/datas (2026-12-18) =====
+ * Cores próprias por ação, sem vermelho (exclusão): proprietário verde
+ * WhatsApp, datas navy/dourado da identidade. */
+.btn-share{display:inline-flex;align-items:center;gap:7px;min-height:48px}
+.menu-share{display:flex;align-items:center;gap:9px}
+.plane-icon{display:inline-grid;place-items:center;width:19px;height:19px;color:var(--theme-gold,#b49350);will-change:transform,opacity}
+.plane-icon svg{width:19px;height:19px;display:block}
+.btn-share:active .plane-icon,.menu-share:active .plane-icon{transform:scale(.9)}
+.home-card{position:relative}
+.card-copy-corner{position:absolute;top:8px;right:8px;z-index:4;width:48px;height:48px;min-width:48px;min-height:48px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--theme-navy,#17345b) 22%,transparent);border-radius:14px;background:color-mix(in srgb,var(--theme-surface,#fffefa) 88%,transparent);color:var(--theme-navy,#17345b);box-shadow:0 6px 18px rgba(8,19,34,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);cursor:pointer;padding:0}
+.card-copy-corner:active{transform:scale(.94)}
+.card-copy-corner .copy-icon,.card-copy-corner .copy-check{grid-area:1/1;display:grid;place-items:center;transition:filter .18s var(--ux-out,ease),opacity .18s var(--ux-out,ease),transform .18s var(--ux-out,ease)}
+.card-copy-corner .copy-icon svg{width:21px;height:21px;display:block}
+.card-copy-corner .copy-check{font-size:22px;font-weight:900;line-height:1;color:#1e7a3c;opacity:0;filter:blur(5px);transform:scale(.7)}
+.card-copy-corner.is-copied .copy-icon{opacity:0;filter:blur(5px);transform:scale(1.25)}
+.card-copy-corner.is-copied .copy-check{opacity:1;filter:blur(0);transform:scale(1)}
+.card-copy-corner .copy-tip{position:absolute;top:calc(100% + 7px);right:0;white-space:nowrap;background:var(--theme-navy,#17345b);color:#fff;font-size:12px;font-weight:800;padding:7px 10px;border-radius:9px;box-shadow:0 8px 20px rgba(8,19,34,.28);opacity:0;transform:translateY(-4px) scale(.96);filter:blur(3px);pointer-events:none;transition:opacity .18s var(--ux-out,ease),transform .18s var(--ux-out,ease),filter .18s var(--ux-out,ease)}
+.card-copy-corner.is-copied .copy-tip{opacity:1;transform:none;filter:blur(0)}
+html[data-theme="dark"] .card-copy-corner{background:color-mix(in srgb,var(--theme-surface) 86%,transparent);color:var(--theme-gold,#d9b96c);border-color:color-mix(in srgb,var(--theme-gold,#d9b96c) 35%,transparent)}
+html[data-theme="dark"] .card-copy-corner .copy-check{color:#7fd39a}
+.home-swipe-bg .swipe-ico{font-size:17px;line-height:1}
+.home-swipe-bg-owner{background:#e2f4e7;color:#146c36}
+.home-swipe-bg-cal{background:#e8edf6;color:var(--theme-navy,#17345b);box-shadow:inset 3px 0 0 var(--theme-gold,#b49350)}
+html[data-theme="dark"] .home-swipe-bg-owner{background:#10331f;color:#7fd39a}
+html[data-theme="dark"] .home-swipe-bg-cal{background:#1d2c47;color:#e8cf96}
+@media (prefers-reduced-motion:reduce){.card-copy-corner .copy-icon,.card-copy-corner .copy-check,.card-copy-corner .copy-tip{transition:none}}
+.cards-list .home-card .card-body h3,.cards-list .home-card .card-body .facts{padding-right:58px}
