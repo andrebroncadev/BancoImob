@@ -170,20 +170,47 @@ async function handleReview(req, res) {
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
   if (!base || !key) return res.status(503).json({ error: 'Avaliações ainda não ativadas.' });
-  /* Toda avaliação nova entra PENDENTE (link pedido e formulário do
-   * anúncio): só aparece depois que corretor/admin aprovar. Se a coluna
-   * status ainda não existir (migration pendente), o insert falha e
-   * recusamos com aviso claro — nunca gravar sem status, que publicaria
-   * sem aprovação. */
+  const headers = { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+  const visitorId = UUID.test(String(body.visitor_id || '')) ? body.visitor_id : null;
+  const payload = {
+    nota,
+    comentario: String(body.comentario || '').trim().slice(0, 600) || null,
+    nome: String(body.nome || '').trim().slice(0, 60) || null
+  };
+  /* Editar a própria avaliação: quem avaliou volta pelo mesmo aparelho
+   * (visitor_id aleatório guardado no navegador = identidade sem login;
+   * ninguém edita a dos outros sem esse código). Regras:
+   * - já tem versão PENDENTE: edita ela no lugar;
+   * - tem versão APROVADA: a edição entra como linha pendente nova e a
+   *   aprovada CONTINUA no anúncio até a edição ser aprovada (aí a
+   *   antiga sai, na moderação); se recusarem, nada muda no anúncio;
+   * - recusada/sem avaliação: entra pendente nova. */
+  let editando = false;
+  if (visitorId) {
+    const mine = await fetch(base + '/rest/v1/mare_avaliacoes_imovel?select=id,status'
+      + '&imovel_id=eq.' + encodeURIComponent(imovelId)
+      + '&visitor_id=eq.' + encodeURIComponent(visitorId)
+      + '&order=created_at.desc&limit=10', { headers }).catch(() => null);
+    const rows = mine && mine.ok ? await mine.json().catch(() => []) : [];
+    const list = Array.isArray(rows) ? rows : [];
+    editando = list.some(r => r.status === 'aprovado' || r.status === 'pendente');
+    const pending = list.find(r => r.status === 'pendente');
+    if (pending) {
+      const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel?id=eq.' + encodeURIComponent(pending.id) + '&status=eq.pendente', {
+        method: 'PATCH', headers: { ...headers, Prefer: 'return=minimal' }, body: JSON.stringify(payload)
+      }).catch(() => null);
+      if (r && r.ok) return res.status(200).json({ ok: true, status: 'pendente', editando: true });
+      return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
+    }
+  }
+  /* Toda avaliação nova entra PENDENTE: só aparece depois que
+   * corretor/admin aprovar. Se a coluna status ainda não existir
+   * (migration pendente), o insert falha e recusamos com aviso claro —
+   * nunca gravar sem status, que publicaria sem aprovação. */
   const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel', {
     method: 'POST',
-    headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-    body: JSON.stringify({
-      imovel_id: imovelId, nota, status: 'pendente',
-      comentario: String(body.comentario || '').trim().slice(0, 600) || null,
-      nome: String(body.nome || '').trim().slice(0, 60) || null,
-      visitor_id: UUID.test(String(body.visitor_id || '')) ? body.visitor_id : null
-    })
+    headers: { ...headers, Prefer: 'return=minimal' },
+    body: JSON.stringify({ imovel_id: imovelId, status: 'pendente', ...payload, visitor_id: visitorId })
   }).catch(() => null);
   if (!r || !r.ok) {
     const detail = r ? await r.text().catch(() => '') : '';
@@ -192,7 +219,31 @@ async function handleReview(req, res) {
     }
     return res.status(503).json({ error: 'Não foi possível salvar agora. Tente de novo.' });
   }
-  return res.status(200).json({ ok: true, status: 'pendente' });
+  return res.status(200).json({ ok: true, status: 'pendente', editando });
+}
+
+/* Avaliação da própria pessoa neste imóvel, pra pré-preencher o
+ * formulário quando ela volta pelo link (mesmo aparelho). Só devolve
+ * a linha do visitor_id informado — nada de terceiros. */
+async function handleReviewMine(req, res) {
+  const imovelId = String(req.query?.imovel_id || '');
+  const visitorId = String(req.query?.visitor_id || '');
+  res.setHeader('Cache-Control', 'no-store');
+  if (!UUID.test(imovelId) || !UUID.test(visitorId)) return res.status(400).json({ error: 'Link inválido.' });
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!base || !key) return res.status(503).json({ error: 'Avaliações ainda não ativadas.' });
+  const r = await fetch(base + '/rest/v1/mare_avaliacoes_imovel?select=nota,comentario,nome,status,created_at'
+    + '&imovel_id=eq.' + encodeURIComponent(imovelId)
+    + '&visitor_id=eq.' + encodeURIComponent(visitorId)
+    + '&order=created_at.desc&limit=10', { headers: { apikey: key, Authorization: 'Bearer ' + key } }).catch(() => null);
+  if (!r || !r.ok) return res.status(200).json({ review: null });
+  const rows = await r.json().catch(() => []);
+  const list = Array.isArray(rows) ? rows : [];
+  /* Mostra a versão que vale pra pessoa: pendente (edição aguardando)
+   * primeiro, depois a aprovada, depois a recusada. */
+  const pick = list.find(x => x.status === 'pendente') || list.find(x => x.status === 'aprovado') || list[0] || null;
+  return res.status(200).json({ review: pick });
 }
 
 function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [], avaliar = false }) {
@@ -393,8 +444,8 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
    * botão/aviso explica, caixa chacoalha com borda vermelha e a
    * palavra fica destacada/sublinhada (overlay sincronizado atrás do
    * campo). Servidor confere de novo com a mesma lista/lógica. */
-  const reviewFormHtml = !avaliar ? '' : '<section class="section" id="avaliar"><div class="section-head"><span class="kicker">Sua vez</span><h2>Como foi sua estadia?</h2></div>' +
-    '<p class="review-hint">Dá uma nota de 1 a 10, sem compromisso — e se quiser, conta rapidinho como você se sentiu no imóvel.</p>' +
+  const reviewFormHtml = !avaliar ? '' : '<section class="section" id="avaliar"><div class="section-head"><span class="kicker">Sua vez</span><h2 id="review-title">Como foi sua estadia?</h2></div>' +
+    '<p class="review-hint" id="review-hint">Dá uma nota de 1 a 10, sem compromisso — e se quiser, conta rapidinho como você se sentiu no imóvel.</p>' +
     '<div class="review-notes" role="radiogroup" aria-label="Nota de 1 a 10">' +
     Array.from({ length: 10 }, (_, i) => '<button type="button" class="review-note" data-nota="' + (i + 1) + '">' + (i + 1) + '</button>').join('') +
     '</div><div class="review-chosen" id="review-chosen" hidden></div>' +
@@ -429,27 +480,33 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     + 'function paint(field,overlay){var bad=findBad(field.value);var html="";var last=0;bad.forEach(function(b){html+=esc(field.value.slice(last,b.start))+"<mark>"+esc(field.value.slice(b.start,b.end))+"</mark>";last=b.end;});html+=esc(field.value.slice(last))+" ";overlay.innerHTML=html;overlay.scrollTop=field.scrollTop;overlay.scrollLeft=field.scrollLeft;field.classList.toggle("review-offensive",bad.length>0);return bad;}'
     + 'var textEl=document.getElementById("review-text");var nameEl=document.getElementById("review-name");'
     + 'var textOv=document.getElementById("review-text-overlay");var nameOv=document.getElementById("review-name-overlay");'
-    + 'var sendBtn=document.getElementById("review-send");var statusEl=document.getElementById("review-status");'
+    + 'var sendBtn=document.getElementById("review-send");var statusEl=document.getElementById("review-status");var sendLabel="Enviar avaliação";var editing=false;'
     + 'function validate(){var badText=paint(textEl,textOv);var badName=paint(nameEl,nameOv);var msg=badText.length?"Tem palavra ofensiva no comentário — ajusta pra enviar":badName.length?"Tem palavra ofensiva no nome — ajusta pra enviar":"";'
-    + 'sendBtn.classList.toggle("review-send-blocked",Boolean(msg));sendBtn.textContent=msg||"Enviar avaliação";'
+    + 'sendBtn.classList.toggle("review-send-blocked",Boolean(msg));sendBtn.textContent=msg||sendLabel;'
     + 'if(msg)statusEl.textContent=msg;else if(statusEl.dataset.offensive){statusEl.textContent="";delete statusEl.dataset.offensive;}'
     + 'if(msg)statusEl.dataset.offensive="1";return{badText:badText,badName:badName,msg:msg};}'
     + 'function shake(el){el.classList.remove("review-shake");void el.offsetWidth;el.classList.add("review-shake");setTimeout(function(){el.classList.remove("review-shake");},500);}'
     + '[textEl,nameEl].forEach(function(el){el.addEventListener("input",validate);el.addEventListener("scroll",function(){var ov=el===textEl?textOv:nameOv;ov.scrollTop=el.scrollTop;ov.scrollLeft=el.scrollLeft;});});'
     + 'if(location.hash==="#avaliar"){var sec=document.getElementById("avaliar");if(sec)setTimeout(function(){sec.scrollIntoView({behavior:"smooth",block:"start"});},60);}'
     + 'var nota=0;var chosen=document.getElementById("review-chosen");'
-    + 'document.querySelectorAll(".review-note").forEach(function(b){b.addEventListener("click",function(){nota=Number(b.dataset.nota);'
-    + 'document.querySelectorAll(".review-note").forEach(function(x){x.classList.toggle("on",Number(x.dataset.nota)<=nota)});'
-    + 'var st=Math.round(nota/2);chosen.hidden=false;chosen.innerHTML="<span class=\\"review-stars\\">"+"★★★★★".slice(0,st)+"<span class=\\"review-stars-off\\">"+"★★★★★".slice(st)+"</span></span> <b>"+nota+" de 10</b>";});});'
+    + 'function paintNota(){document.querySelectorAll(".review-note").forEach(function(x){x.classList.toggle("on",Number(x.dataset.nota)<=nota)});'
+    + 'var st=Math.round(nota/2);chosen.hidden=!nota;chosen.innerHTML="<span class=\\"review-stars\\">"+"★★★★★".slice(0,st)+"<span class=\\"review-stars-off\\">"+"★★★★★".slice(st)+"</span></span> <b>"+nota+" de 10</b>";}'
+    + 'document.querySelectorAll(".review-note").forEach(function(b){b.addEventListener("click",function(){nota=Number(b.dataset.nota);paintNota();});});'
     + 'sendBtn.addEventListener("click",async function(){var v=validate();'
     + 'if(v.msg){if(v.badText.length)shake(textEl);if(v.badName.length)shake(nameEl);statusEl.textContent=v.msg;(v.badText.length?textEl:nameEl).focus();return;}'
     + 'if(!nota){statusEl.textContent="Escolhe uma nota de 1 a 10 primeiro 🙂";return;}'
     + 'this.disabled=true;statusEl.textContent="Enviando…";'
-    + 'try{var vid=null;try{vid=localStorage.getItem("bancoimob:visitor-id")}catch(e){}'
+    + 'try{var vid=visitorId();'
     + 'var r=await fetch("/api/preview?__route=review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({imovel_id:"' + id + '",nota:nota,comentario:textEl.value,nome:nameEl.value,visitor_id:vid})});'
     + 'var d=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(d.error||"Não foi possível enviar.");'
-    + 'statusEl.textContent="Obrigado! 💙 Sua avaliação foi enviada e aparece no anúncio após aprovação.";this.textContent="Avaliação enviada ✓";'
+    + 'statusEl.textContent=editing?"Edição salva! 💙 Ela aparece no anúncio após aprovação.":"Obrigado! 💙 Sua avaliação foi enviada e aparece no anúncio após aprovação. Se quiser mudar algo, é só voltar neste link.";this.textContent=editing?"Edição salva ✓":"Avaliação enviada ✓";'
     + '}catch(e){statusEl.textContent=e.message;this.disabled=false;}});'
+    + 'function visitorId(){var vid=null;try{vid=localStorage.getItem("bancoimob:visitor-id");if(!vid){vid=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,function(c){var r=Math.random()*16|0;return(c==="x"?r:(r&0x3|0x8)).toString(16);});localStorage.setItem("bancoimob:visitor-id",vid);}}catch(e){}return vid;}'
+    + '(async function(){var vid=visitorId();if(!vid)return;try{var r=await fetch("/api/preview?__route=review-mine&imovel_id="+"'+id+'"+"&visitor_id="+encodeURIComponent(vid));var d=await r.json().catch(function(){return{}});var mine=d&&d.review;if(!mine)return;'
+    + 'editing=true;sendLabel="Salvar edição";nota=Number(mine.nota)||0;paintNota();textEl.value=mine.comentario||"";nameEl.value=mine.nome||"";'
+    + 'document.getElementById("review-title").textContent="Editar sua avaliação";'
+    + 'document.getElementById("review-hint").textContent=mine.status==="aprovado"?"Você já avaliou este imóvel. Se editar, a versão atual continua no anúncio até a nova ser aprovada.":mine.status==="pendente"?"Sua avaliação está aguardando aprovação. Você pode ajustar e salvar de novo.":"Você já avaliou este imóvel. Pode ajustar e enviar de novo pra aprovação.";'
+    + 'validate();}catch(e){}})();'
     + 'validate();})();</script>';
   const lightboxData = JSON.stringify(ordered.map(item => item.type === 'video'
     ? { type: 'video', url: item.url, poster: item.poster || '', embed: item.embed || '', ambiente: item.ambiente || '' }
@@ -1100,6 +1157,7 @@ async function handleCreciPage(req, res) {
 
 export default async function handler(req, res) {
   if (req.method === 'POST' && req.query?.__route === 'review') return handleReview(req, res);
+  if (req.method === 'GET' && req.query?.__route === 'review-mine') return handleReviewMine(req, res);
   if (req.method === 'POST') return handleTrackEvent(req, res);
   if (req.query?.__route === 'creci') return handleCreciPage(req, res);
   const id = String(req.query?.id || '');

@@ -1495,3 +1495,7 @@ input[type="file"]:focus{border-color:var(--theme-gold,#b49350);box-shadow:0 0 0
 .owner-search-wrap .owner-search{padding-right:48px}
 .price-filter-sliders input[type="range"],.crop-dialog input[type="range"],.broker-crop-zoom input[type="range"]{width:100%}
 .ux-switch{flex:0 0 auto}
+
+/* Fila geral de avaliações (Ferramentas): nome do imóvel e aviso de edição */
+.pending-review-home{font-weight:800;margin-bottom:6px}
+.pending-review-edited{font-size:12.5px;line-height:1.45;opacity:.85;border:1px dashed var(--theme-line,var(--line));border-radius:10px;padding:8px 10px;margin-bottom:10px}

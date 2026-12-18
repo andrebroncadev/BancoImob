@@ -646,23 +646,26 @@ function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
- /* Central de ferramentas (menu Perfil): Hick — grupos por frequência,
-  * principal primeiro, destrutivo (Sair) isolado no fim. */
+ /* Menu Perfil: Ferramentas por ÚLTIMO, lá embaixo perto da ilha e do
+  * polegar (pedido do Andre) — é o grupo mais usado. Conta (com Sair
+  * isolado) e Outros sistemas ficam acima. */
  const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
+ const pendingTotal=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
  return accountAction
-  +'<div class="tools-group" role="presentation">Ferramentas</div>'
-  +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
-  +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
-  +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
-  +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'')
-  +'<div class="tools-group" role="presentation">Outros sistemas</div>'
-  +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
-  +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
   +'<div class="tools-group" role="presentation">Conta</div>'
   +'<button type="button" id="profile-settings">♙ Meu perfil</button>'
   +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
   +'<button type="button" id="profile-about">ⓘ Info</button>'
-  +'<hr class="tools-sep"><button type="button" id="profile-logout" class="danger-text">Sair ↗</button>';
+  +'<hr class="tools-sep"><button type="button" id="profile-logout" class="danger-text">Sair ↗</button>'
+  +'<div class="tools-group" role="presentation">Outros sistemas</div>'
+  +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
+  +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
+  +'<div class="tools-group" role="presentation">Ferramentas</div>'
+  +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
+  +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
+  +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
+  +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
+  +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'');
 }
 
 const ACCOUNT_SWITCH_FLAG='bi:conta-acessada-pelo-admin';
@@ -727,7 +730,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -2609,28 +2612,39 @@ async function refreshPendingReviewCounts(){
   const counts=data.counts&&typeof data.counts==='object'?data.counts:{};
   if(JSON.stringify(counts)!==JSON.stringify(state.pendingReviewCounts)){
    state.pendingReviewCounts=counts;
+   syncProfileReviewsBadge();
    if(state.page==='imoveis')page();
   }
  }catch(e){/* sem contagem o menu continua utilizável */}
 }
+function syncProfileReviewsBadge(){
+ const badge=document.querySelector('#profile-reviews-badge');if(!badge)return;
+ const total=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
+ badge.textContent=String(total);badge.hidden=!total;
+}
+/* Sem imovelId: fila de TODOS os imóveis (Ferramentas → Aprovar
+ * avaliações). Com imovelId: só aquele imóvel (item do ⋯ do cartão). */
 function openPendingReviews(imovelId){
- const home=state.homes.find(x=>x.id===imovelId);if(!home)return;
+ const home=imovelId?state.homes.find(x=>x.id===imovelId):null;if(imovelId&&!home)return;
  const overlay=document.createElement('div');overlay.className='backdrop';
- overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">AVALIAÇÕES PENDENTES</small><h2>'+safe(home.apelido_privado||home.titulo)+'</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p class="field-help">Avaliação aprovada aparece no anúncio com estrelas. Recusada não aparece.</p><div class="pending-reviews-body"><div class="skeleton-list" aria-busy="true" aria-label="Carregando avaliações"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></div></section>';
+ overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><div><small class="kicker">AVALIAÇÕES PENDENTES</small><h2>'+safe(home?(home.apelido_privado||home.titulo):'Aprovar avaliações')+'</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><p class="field-help">Avaliação aprovada aparece no anúncio com estrelas. Recusada não aparece.</p><div class="pending-reviews-body"><div class="skeleton-list" aria-busy="true" aria-label="Carregando avaliações"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></div></section>';
  document.body.append(overlay);
  overlay.querySelector('[data-close]').onclick=()=>uxClose(overlay);
  overlay.onclick=e=>{if(e.target===overlay)uxClose(overlay)};
  const body=overlay.querySelector('.pending-reviews-body');
  const stars=nota=>{const n=Math.max(0,Math.min(5,Math.round(Number(nota)/2)));return '★★★★★'.slice(0,n)+'☆☆☆☆☆'.slice(n)};
  const render=rows=>{
-  if(!rows.length){body.innerHTML='<p class="field-help">Nenhuma avaliação pendente neste imóvel. 🎉</p>';return}
-  body.innerHTML=rows.map(r=>'<article class="pending-review" data-review-card="'+safe(r.id)+'"><div class="pending-review-head"><span class="pending-review-stars" aria-hidden="true">'+stars(r.nota)+'</span><b>'+Number(r.nota)+' de 10</b><small>'+safe(r.nome||'Hóspede')+' · '+safe(new Date(r.created_at).toLocaleDateString('pt-BR'))+'</small></div>'+(r.comentario?'<p>'+safe(r.comentario)+'</p>':'<p class="field-help">Sem comentário, só a nota.</p>')+'<div class="pending-review-actions"><button type="button" class="btn primary" data-review-approve="'+safe(r.id)+'">Aprovar</button><button type="button" class="btn secondary" data-review-recuse="'+safe(r.id)+'">Recusar</button></div></article>').join('');
+  if(!rows.length){body.innerHTML='<p class="field-help">'+(imovelId?'Nenhuma avaliação pendente neste imóvel.':'Nenhuma avaliação pendente.')+' 🎉</p>';return}
+  body.innerHTML=rows.map(r=>{const rh=state.homes.find(x=>x.id===r.imovel_id);return '<article class="pending-review" data-review-card="'+safe(r.id)+'" data-review-home="'+safe(r.imovel_id)+'">'+(!imovelId&&rh?'<div class="pending-review-home">'+safe(rh.apelido_privado||rh.titulo)+'</div>':'')+(r.edicao?'<div class="pending-review-edited">Edição de avaliação já aprovada — a versão atual continua no anúncio até você aprovar esta.</div>':'')+'<div class="pending-review-head"><span class="pending-review-stars" aria-hidden="true">'+stars(r.nota)+'</span><b>'+Number(r.nota)+' de 10</b><small>'+safe(r.nome||'Hóspede')+' · '+safe(new Date(r.created_at).toLocaleDateString('pt-BR'))+'</small></div>'+(r.comentario?'<p>'+safe(r.comentario)+'</p>':'<p class="field-help">Sem comentário, só a nota.</p>')+'<div class="pending-review-actions"><button type="button" class="btn primary" data-review-approve="'+safe(r.id)+'">Aprovar</button><button type="button" class="btn secondary" data-review-recuse="'+safe(r.id)+'">Recusar</button></div></article>'}).join('');
   const moderate=async(id,decision,button)=>{
    uxSetBusy(button,true,decision==='aprovado'?'Aprovando…':'Recusando…');
    try{
     await reviewsApi('/api/owner-profile?action=review-moderate',{method:'POST',body:JSON.stringify({id,decision})});
-    const card=overlay.querySelector('[data-review-card="'+CSS.escape(id)+'"]');if(card)uxClose(card);
-    if(state.pendingReviewCounts[imovelId]>0)state.pendingReviewCounts[imovelId]--;
+    const card=overlay.querySelector('[data-review-card="'+CSS.escape(id)+'"]');
+    const cardHome=card?.dataset.reviewHome||imovelId;
+    if(card)uxClose(card);
+    if(cardHome&&state.pendingReviewCounts[cardHome]>0)state.pendingReviewCounts[cardHome]--;
+    syncProfileReviewsBadge();
     if(!body.querySelector('[data-review-card]'))render([]);
     if(state.page==='imoveis')page();
     say(decision==='aprovado'?'Avaliação aprovada — já aparece no anúncio.':'Avaliação recusada — não aparece no anúncio.');
@@ -2642,7 +2656,8 @@ function openPendingReviews(imovelId){
  reviewsApi('/api/owner-profile?action=reviews-pending')
   .then(data=>{
    state.pendingReviewCounts=data.counts&&typeof data.counts==='object'?data.counts:{};
-   render((Array.isArray(data.reviews)?data.reviews:[]).filter(r=>r.imovel_id===imovelId));
+   syncProfileReviewsBadge();
+   render((Array.isArray(data.reviews)?data.reviews:[]).filter(r=>!imovelId||r.imovel_id===imovelId));
   })
   .catch(e=>{body.innerHTML='<p class="field-help">'+safe(e.message)+'</p>'});
 }

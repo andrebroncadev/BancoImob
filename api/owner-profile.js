@@ -760,7 +760,7 @@ const reviewsMigrationPending = error => /status/.test(String(error?.message || 
 async function handleReviewsPending(cfg, res, user) {
   let rows;
   try {
-    rows = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=id,imovel_id,nota,comentario,nome,created_at&status=eq.pendente&order=created_at.desc&limit=200');
+    rows = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=id,imovel_id,nota,comentario,nome,created_at,visitor_id&status=eq.pendente&order=created_at.desc&limit=200');
   } catch (error) {
     if (reviewsMigrationPending(error)) {
       return respond(res, 503, { error: 'A moderação de avaliações ainda está sendo ativada. Tente de novo em instantes.', code: 'migration-pendente' });
@@ -775,7 +775,19 @@ async function handleReviewsPending(cfg, res, user) {
   }
   const counts = {};
   for (const r of pending) counts[r.imovel_id] = (counts[r.imovel_id] || 0) + 1;
-  return respond(res, 200, { reviews: pending, counts });
+  /* Edição de avaliação já aprovada entra como linha pendente nova (a
+   * aprovada continua no anúncio). Marca edicao=true pra tela avisar;
+   * visitor_id nunca sai daqui. */
+  const visitorIds = [...new Set(pending.map(r => r.visitor_id).filter(Boolean))];
+  let approvedKeys = new Set();
+  if (visitorIds.length) {
+    try {
+      const approved = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=imovel_id,visitor_id&status=eq.aprovado&visitor_id=in.(' + visitorIds.map(encodeURIComponent).join(',') + ')&limit=200');
+      approvedKeys = new Set((Array.isArray(approved) ? approved : []).map(r => r.imovel_id + '|' + r.visitor_id));
+    } catch { /* sem a marca, a fila continua utilizável */ }
+  }
+  const reviews = pending.map(({ visitor_id, ...r }) => ({ ...r, edicao: Boolean(visitor_id && approvedKeys.has(r.imovel_id + '|' + visitor_id)) }));
+  return respond(res, 200, { reviews, counts });
 }
 async function handleReviewModerate(cfg, res, user, body) {
   const id = String(body?.id || '');
@@ -785,7 +797,7 @@ async function handleReviewModerate(cfg, res, user, body) {
   }
   let found;
   try {
-    found = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=id,imovel_id,status&id=eq.' + encodeURIComponent(id) + '&limit=1');
+    found = await dbRequest(cfg, 'mare_avaliacoes_imovel?select=id,imovel_id,status,visitor_id&id=eq.' + encodeURIComponent(id) + '&limit=1');
   } catch (error) {
     if (reviewsMigrationPending(error)) {
       return respond(res, 503, { error: 'A moderação de avaliações ainda está sendo ativada. Tente de novo em instantes.', code: 'migration-pendente' });
@@ -807,6 +819,15 @@ async function handleReviewModerate(cfg, res, user, body) {
     'PATCH', { status: decision }, 'return=representation');
   if (!Array.isArray(updated) || !updated.length) {
     return respond(res, 409, { error: 'Essa avaliação já foi moderada.' });
+  }
+  /* Aprovou uma edição: a versão antiga aprovada da mesma pessoa sai,
+   * pra não duplicar no anúncio. Recusou: a antiga continua valendo. */
+  if (decision === 'aprovado' && review.visitor_id) {
+    try {
+      await dbRequest(cfg, 'mare_avaliacoes_imovel?imovel_id=eq.' + encodeURIComponent(review.imovel_id)
+        + '&visitor_id=eq.' + encodeURIComponent(review.visitor_id)
+        + '&status=eq.aprovado&id=neq.' + encodeURIComponent(id), 'DELETE');
+    } catch (error) { console.error('[BancoImob review edit cleanup]', error?.message || error); }
   }
   return respond(res, 200, { ok: true, id, status: decision });
 }
