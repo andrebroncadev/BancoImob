@@ -1809,3 +1809,36 @@ html,body{overflow-x:clip}
 @media(max-width:380px){.status-filter button{padding:8px 6px}}
 body:has(.rental-filter-panel[open]) .fab-new{display:none}
 .bottom-nav .nav{padding-top:2px;padding-bottom:2px}
+
+/* Leva 13:40 (Andre ao vivo): flyout do Perfil, filtros numa fileira,
+   índice de bolinhas igual ao BancoLead. */
+/* Filtros de situação: os quatro lado a lado no celular, menores. */
+@media(max-width:700px){
+ .status-filter{flex-wrap:nowrap;gap:2px}
+ .status-filter button{flex:1 1 0;min-width:0;min-height:44px;padding:8px 2px;font-size:12px;white-space:nowrap}
+}
+@media(max-width:360px){.status-filter button{font-size:11px;padding:8px 0}}
+/* Índice lateral de bolinhas (Imóveis) — atrás de tudo. */
+.home-alpha-rail{position:fixed;right:max(0px,env(safe-area-inset-right));top:50%;transform:translateY(-50%);z-index:5;display:flex;align-items:center;justify-content:flex-end;width:48px;height:min(56dvh,420px);padding-right:9px;touch-action:none;user-select:none;-webkit-user-select:none;opacity:1;transition:opacity .25s ease}
+.home-alpha-rail.is-hidden{opacity:0}
+body:has(.backdrop,.profile-menu:not([hidden]),.menu.open,.goto-backdrop) .home-alpha-rail{opacity:0;pointer-events:none}
+.home-alpha-track{display:flex;flex-direction:column;align-items:center;justify-content:space-between;height:100%;padding:2px 0}
+.home-alpha-dot{width:4px;height:4px;border-radius:50%;background:var(--theme-navy,#22303f);opacity:.38;flex:none;transition:opacity .15s ease,transform .15s ease}
+html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
+.home-alpha-dot.is-current{opacity:1;transform:scale(1.9)}
+.home-alpha-bubble{position:fixed;right:56px;top:50%;transform:translateY(-50%) scale(.92);z-index:6;width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--theme-navy,#22303f);color:#f7f5ef;font:800 21px Manrope,sans-serif;box-shadow:0 8px 22px rgba(20,30,45,.28);opacity:0;pointer-events:none;transition:opacity .14s ease,transform .18s cubic-bezier(.22,1.36,.36,1)}
+.home-alpha-bubble.show{opacity:1;transform:translateY(-50%) scale(1)}
+.home-card.alpha-preselected{outline:2px solid var(--theme-gold,#c9a227);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.home-alpha-rail,.home-alpha-dot,.home-alpha-bubble{transition:none}}
+/* Submenu flyout do Perfil no notebook (hover + área segura no JS). */
+@media(hover:hover) and (pointer:fine) and (min-width:900px){
+ .profile-menu{overflow:visible}
+ .profile-menu-panel[data-menu-panel="tools"].flyout-open,
+ .profile-menu-panel[data-menu-panel="account"].flyout-open{
+  position:absolute;right:calc(100% + 8px);bottom:0;width:min(320px,calc(100vw - 380px));min-width:260px;
+  padding:8px;background:var(--theme-surface,#fff);border:1px solid var(--theme-line,#e4e4e0);
+  border-radius:14px;box-shadow:0 18px 44px rgba(20,16,10,.24);z-index:2;
+  animation:tools-in .18s cubic-bezier(.22,1,.36,1)}
+ .profile-menu-panel.flyout-open .profile-menu-back{display:none}
+ .profile-menu button.is-flyout-open{background:var(--theme-surface-2,#f2f2f0);box-shadow:inset 3px 0 0 var(--theme-gold,#c9a227)}
+}
