@@ -279,7 +279,7 @@ function renderListing(home, media) {
   const hero = cover
     ? '<img class="hero-photo" src="' + esc(cover.url) + '" alt="Foto de capa de ' + esc(title) + '" fetchpriority="high" decoding="async">'
     : heroVideo
-      ? '<iframe class="hero-video" src="' + esc(videoUrl(heroVideo.url)) + '" title="Vídeo do imóvel" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
+      ? '<iframe class="hero-video" src="' + esc(videoUrl(heroVideo.url)+'?autoplay=1&mute=1&playsinline=1&rel=0') + '" title="Vídeo do imóvel" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
       : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
   const rest = ordered.slice(1);
   // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
@@ -295,7 +295,7 @@ function renderListing(home, media) {
     ? '<section class="section"><div class="section-head"><div class="section-kicker">Em vídeo</div><h2>Vídeos do imóvel</h2></div><div class="videos">' + videos.map((item, index) => {
       const embed = videoUrl(item.url);
       return '<figure>' +
-        '<iframe src="' + esc(embed) + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>' +
+        '<iframe src="' + esc(embed+'?autoplay=1&mute=1&playsinline=1&rel=0') + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>' +
         '<figcaption>Vídeo ' + (index + 1) + '</figcaption></figure>';
     }).join('') + '</div></section>'
     : '';

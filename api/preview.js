@@ -367,6 +367,25 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       '<div class="gallery-slider" id="gallery-slider"><div class="gallery-track" id="gallery-track" aria-label="Fotos do imóvel, deslize para ver">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></div>' +
       '<p class="gallery-hint">Deslize para ver as fotos · toque para ampliar</p></section>'
     : '';
+  /* Player do anúncio: renderizou/entrou na tela, já inicia sozinho
+   * (autoplay mudo, exigência do navegador; som ao tocar no player).
+   * Capa como poster atrás; fora da tela pausa. Reduced-motion ou
+   * economia de dados: só capa, toque inicia. Sem vídeo, nada. */
+  const firstVideo = videos.map(f => toItem(f, 'video')).find(v => v.embed) || null;
+  const videoPlayerHtml = (!avaliar && firstVideo)
+    ? '<section class="section video-section" data-track-section="video"><div class="section-head"><div><span class="kicker">Em vídeo</span><h2>Vídeo do imóvel</h2></div></div>' +
+      '<div class="video-player" data-video-player data-embed="' + escapeHtml(firstVideo.embed) + '">' +
+      (firstVideo.poster ? '<img class="video-poster" src="' + escapeHtml(firstVideo.poster) + '" alt="Vídeo do imóvel" loading="lazy" decoding="async">' : '') +
+      '<span class="video-sound-hint">▶ tocando sem som · toque para ouvir</span></div></section>' +
+      '<script>(function(){var box=document.querySelector("[data-video-player]");if(!box)return;var embed=box.getAttribute("data-embed");var frame=null;var started=false;' +
+      'var calm=false;try{calm=window.matchMedia("(prefers-reduced-motion: reduce)").matches||!!(navigator.connection&&navigator.connection.saveData);}catch(e){}' +
+      'function cmd(fn){try{frame&&frame.contentWindow.postMessage(JSON.stringify({event:"command",func:fn,args:[]}),"*");}catch(e){}}' +
+      'function start(withSound){if(started){cmd("playVideo");return;}started=true;frame=document.createElement("iframe");frame.title="Vídeo do imóvel";frame.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";frame.allowFullscreen=true;' +
+      'frame.src=embed+"?autoplay=1&mute="+(withSound?"0":"1")+"&playsinline=1&rel=0&enablejsapi=1";box.appendChild(frame);box.classList.add("is-playing");}' +
+      'if(calm){var hint=box.querySelector(".video-sound-hint");if(hint)hint.textContent="▶ toque para assistir";box.addEventListener("click",function(){start(true);});return;}' +
+      'if("IntersectionObserver" in window){var io=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting&&en.intersectionRatio>=0.35)start(false);else if(started)cmd("pauseVideo");});},{threshold:[0,0.35,0.6]});io.observe(box);}else start(false);' +
+      'document.addEventListener("visibilitychange",function(){if(document.hidden&&started)cmd("pauseVideo");});})();</script>'
+    : '';
   /* Tela de avaliação (?avaliar=1): só hero + slider de fotos +
    * formulário. Slider com todas as fotos, deslize horizontal. */
   const sliderHtml = ordered.length
@@ -773,6 +792,11 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 .photo-slider-track img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
 .photo-slider-hint{margin:6px 2px 0;font-size:12px;opacity:.7}
 @media (prefers-color-scheme:dark){.photo-slider-track figure{background:#1a2433}}
+.video-player{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#101826;box-shadow:0 18px 40px rgba(16,24,38,.18)}
+.video-poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.video-player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.video-sound-hint{position:absolute;left:12px;bottom:12px;z-index:2;padding:8px 12px;border-radius:999px;background:rgba(16,24,38,.72);color:#fff;font-size:13px;font-weight:700;pointer-events:none}
+@media(max-width:700px){.video-player{border-radius:12px}}
 </style>
 </head>
 <body>
@@ -780,6 +804,7 @@ ${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImo
 <main class="container">
 <section class="hero" id="hero" data-track-section="fotos">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
 ${avaliar?'':`<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>`}
+${videoPlayerHtml}
 ${avaliar?sliderHtml:galleryHtml}
 ${avaliar?'':amenitiesHtml}
 ${avaliar?'':descriptionHtml}
