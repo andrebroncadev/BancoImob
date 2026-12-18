@@ -1859,3 +1859,15 @@ html[data-theme="dark"] .home-alpha-dot{background:var(--theme-gold,#c9a227)}
  .cards-list .card-body{min-height:0;overflow:hidden}
  .cards-list .home-swipe-wrap{contain-intrinsic-size:auto 100px}
 }
+
+/* Lista no celular: capa padronizada 114x76 (3:2, igual a grade e ao
+   notebook 144x96), toda foto no mesmo tamanho/proporcao. A regra geral
+   .home-card .cover (aspect-ratio 3/2 + height:auto !important) fazia a
+   capa de 104px de largura ficar com ~69px de altura numa linha de 76px.
+   Grade e notebook intocados. */
+@media(max-width:600px){
+ .cards-list .home-card{grid-template-columns:114px minmax(0,1fr)}
+ .cards-list .home-card>.cover{width:114px;height:76px!important;aspect-ratio:auto!important;flex:none;align-self:start}
+ .cards-list .home-card>.cover>img,.cards-list .cover-gallery,.cards-list .cover-gallery img,.cards-list .video-cover{width:100%;height:100%;object-fit:cover;display:block}
+ .cards-list .home-card>.private-alias{max-width:98px}
+}
