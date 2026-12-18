@@ -700,6 +700,7 @@ function profileMenuHtml(){
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
   +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
+  +(isAdmin()?'<button type="button" id="profile-apply-class">▦ Aplicar classificação das fotos</button>':'')
   +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
   +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'');
 }
@@ -766,7 +767,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const applyClassBtn=document.querySelector('#profile-apply-class');if(applyClassBtn)applyClassBtn.onclick=()=>{setMenu(false);applyPhotoClassification()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -1816,27 +1817,12 @@ function analyticsVisitorHomeLogHtml(v, h) {
     analyticsActivityHtml(h) +
     timelineHtml;
 }
-/* Skeleton de Acessos na forma real: título de seção + grade
- * .analytics-people de cartões .analytics-person (cabeçalho + linhas
- * do relatório), preenchendo a fileira/tela. */
-function analyticsSkeletonHtml(){
- const count=Math.max(6,Math.min(12,Math.ceil(window.innerHeight/150)*2));
- const card='<div class="analytics-person-wrap" aria-hidden="true"><div class="analytics-person skel-person">'
-  +'<span class="analytics-person-head"><span class="skeleton skel-line skel-w-person-name"></span><span class="skeleton skel-line skel-w-person-when"></span></span>'
-  +'<span class="analytics-report">'
-  +'<span class="analytics-report-row"><span class="skeleton skel-line skel-w-report"></span><span class="skeleton skel-line skel-w-report-num"></span></span>'
-  +'<span class="analytics-report-row"><span class="skeleton skel-line skel-w-report"></span><span class="skeleton skel-line skel-w-report-num"></span></span>'
-  +'</span></div></div>';
- return '<div data-skel aria-busy="true" aria-label="Carregando acessos">'
-  +'<h2 class="analytics-section-title">Equipe · acessos por corretor</h2>'
-  +'<div class="analytics-people analytics-groups">'+Array.from({length:count},()=>card).join('')+'</div></div>';
-}
 function analyticsPage() {
   const head = '<div class="heading"><div><small class="kicker">ANÚNCIOS PÚBLICOS</small><h1>Acessos</h1></div></div>';
-  if (analyticsState.loading && !analyticsState.data) return head + analyticsSkeletonHtml();
+  if (analyticsState.loading && !analyticsState.data) return head + '<section class="panel analytics-panel"><div class="skeleton-list" aria-busy="true" aria-label="Carregando acessos"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></section>';
   if (analyticsState.error) return head + '<section class="panel analytics-panel"><p class="field-help">' + safe(analyticsState.error) + '</p><button type="button" class="btn secondary" id="analytics-refresh">Tentar de novo</button></section>';
   const data = analyticsState.data;
-  if (!data) return head + analyticsSkeletonHtml();
+  if (!data) return head + '<section class="panel analytics-panel"><div class="skeleton-list" aria-busy="true" aria-label="Carregando acessos"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></section>';
   if (data.pendingMigration) {
     return head + '<section class="panel analytics-panel"><h2>Falta aplicar a migration no Supabase</h2><p class="field-help">A tabela de acessos (mare_anuncio_eventos) ainda não existe, então nada está sendo gravado. Os anúncios funcionam normalmente. Aplique a migration combinada mais recente e depois toque em Atualizar.</p><button type="button" class="btn secondary" id="analytics-refresh">Atualizar</button></section>';
   }
@@ -1949,6 +1935,87 @@ async function tagAllUntaggedPhotos(){
   await tagPhotosByIds(pending.map(f=>f.id));
   if(state.page==='imoveis')shell();
  }catch(error){say(error?.message||'Não foi possível etiquetar as fotos agora.',true);}
+}
+
+/* APLICAR CLASSIFICAÇÃO DAS FOTOS (admin): grava a classificação
+ * visual feita pelo Muse olhando as imagens (src/foto-classificacao.js,
+ * import dinâmico pra não pesar o carregamento). Casa por
+ * imovel_id+ordem, com o nome do arquivo da URL de reserva. Etiqueta
+ * manual já existente e divergente (confirmada pelo Andre no swipe)
+ * é preservada e contada. Idempotente: rodar de novo não muda nada.
+ * Só mexe em ambiente/ambiente_fonte. */
+let applyPhotoClassRun=false;
+async function applyPhotoClassification(){
+ if(!isAdmin()||applyPhotoClassRun)return;
+ applyPhotoClassRun=true;
+ const overlay=document.createElement('div');overlay.className='backdrop';
+ overlay.innerHTML='<section class="modal" role="dialog" aria-modal="true" aria-labelledby="applyClassTitle"><div class="modal-head"><div><small class="kicker">FERRAMENTAS</small><h2 id="applyClassTitle">Aplicar classificação das fotos</h2></div><button type="button" data-apply-close aria-label="Fechar">×</button></div><p data-apply-status>Preparando…</p><div class="photo-tag-progress-bar" style="display:block;margin:10px 0"><i data-apply-bar style="display:block;height:100%;width:0"></i></div><div data-apply-list style="max-height:46vh;overflow:auto;font-size:.92rem;line-height:1.55"></div><div class="actions"><button type="button" class="btn primary" data-apply-start>Aplicar agora</button><button type="button" class="btn secondary" data-apply-close>Fechar</button></div></section>';
+ document.body.append(overlay);
+ const statusEl=overlay.querySelector('[data-apply-status]'),barEl=overlay.querySelector('[data-apply-bar]'),listEl=overlay.querySelector('[data-apply-list]'),startBtn=overlay.querySelector('[data-apply-start]');
+ let data=null;
+ try{
+  const mod=await import('./foto-classificacao.js');
+  data=mod.FOTO_CLASSIFICACAO;
+  const total=data.reduce((a,x)=>a+x[2].length,0);
+  statusEl.innerHTML='Gravar <b>'+total+' foto(s)</b> de <b>'+data.length+' imóveis</b> como etiqueta confirmada? Etiqueta que você já confirmou na mão e for diferente fica como está.';
+ }catch(error){statusEl.textContent='Não carregou a classificação: '+(error?.message||error);startBtn.disabled=true;}
+ const close=()=>{if(startBtn.disabled&&startBtn.textContent==='Aplicando…')return;applyPhotoClassRun=false;uxClose(overlay);};
+ overlay.querySelectorAll('[data-apply-close]').forEach(b=>b.onclick=close);
+ overlay.onclick=e=>{if(e.target===overlay)close();};
+ startBtn.onclick=async()=>{
+  if(!data)return;
+  startBtn.disabled=true;startBtn.textContent='Aplicando…';
+  let applied=0,preserved=0,already=0,missing=0,failed=0,doneHomes=0;
+  try{
+   for(const [imovelId,apelido,fotos] of data){
+    statusEl.textContent='Aplicando '+(apelido||imovelId)+'… ('+(doneHomes+1)+' de '+data.length+')';
+    let rows=[],from=0;
+    for(;;){
+     const {data:page,error}=await db.from('mare_fotos_imovel').select('id,ordem,url,ambiente,ambiente_fonte').eq('imovel_id',imovelId).order('ordem',{ascending:true}).range(from,from+499);
+     if(error)throw error;
+     rows=rows.concat(page||[]);
+     if(!page||page.length<500)break;
+     from+=500;
+    }
+    const byOrdem=new Map(rows.map(r=>[r.ordem,r]));
+    const byFile=new Map(rows.map(r=>[String(r.url||'').split('?')[0].split('/').pop(),r]));
+    const byRoom=new Map();let hApplied=0,hPreserved=0,hAlready=0,hMissing=0;
+    for(const [ordem,ambiente,arquivo] of fotos){
+     let row=byOrdem.get(ordem);
+     const rowFile=row?String(row.url||'').split('?')[0].split('/').pop():'';
+     if((!row||rowFile!==arquivo)&&byFile.has(arquivo))row=byFile.get(arquivo);
+     if(!row){hMissing++;continue;}
+     if(row.ambiente_fonte==='manual'&&row.ambiente&&row.ambiente!==ambiente){hPreserved++;continue;}
+     if(row.ambiente===ambiente&&row.ambiente_fonte==='manual'){hAlready++;continue;}
+     if(!byRoom.has(ambiente))byRoom.set(ambiente,[]);
+     byRoom.get(ambiente).push(row.id);
+    }
+    for(const [ambiente,ids] of byRoom){
+     for(let i=0;i<ids.length;i+=100){
+      const chunk=ids.slice(i,i+100);
+      let {error}=await db.from('mare_fotos_imovel').update({ambiente,ambiente_fonte:'manual'}).in('id',chunk);
+      if(error&&/ambiente_fonte|column|schema cache/i.test(error.message||''))({error}=await db.from('mare_fotos_imovel').update({ambiente}).in('id',chunk));
+      if(error){failed+=chunk.length;continue;}
+      hApplied+=chunk.length;
+      for(const id of chunk){const photo=state.photos.find(f=>f.id===id);if(photo){photo.ambiente=ambiente;photo.ambiente_fonte='manual';}markRoomConfirmed(id);}
+     }
+    }
+    applied+=hApplied;preserved+=hPreserved;already+=hAlready;missing+=hMissing;doneHomes++;
+    barEl.style.width=Math.round(doneHomes/data.length*100)+'%';
+    const line=document.createElement('div');
+    line.textContent='✓ '+(apelido||imovelId)+' — '+hApplied+' aplicada(s)'+(hAlready?', '+hAlready+' já estava':'')+(hPreserved?', '+hPreserved+' sua(s) preservada(s)':'')+(hMissing?', '+hMissing+' não encontrada(s)':'');
+    listEl.append(line);listEl.scrollTop=listEl.scrollHeight;
+   }
+   statusEl.innerHTML='<b>Pronto:</b> '+applied+' aplicada(s), '+already+' já estava(m), '+preserved+' etiqueta(s) sua(s) preservada(s)'+(missing?', '+missing+' não encontrada(s)':'')+(failed?', '+failed+' falhou(ram) — roda de novo':'')+'.';
+   say('Classificação aplicada: '+applied+' foto(s)'+(preserved?', '+preserved+' sua(s) preservada(s)':'')+' ✓');
+  }catch(error){
+   statusEl.textContent='Parou no meio: '+(error?.message||error)+' — o que já aplicou ficou; roda de novo pra continuar.';
+   say('Aplicação interrompida. Roda de novo pra continuar.',true);
+  }finally{
+   startBtn.disabled=false;startBtn.textContent='Aplicar de novo';
+   if(state.page==='imoveis')shell();
+  }
+ };
 }
 
 /* REVISAR ETIQUETAS (swipe): fila agrupada por cômodo em ordem
@@ -2411,7 +2478,7 @@ function pricesAndDatesPage(){
  if(!cal.month){const n=new Date();cal.month=new Date(n.getFullYear(),n.getMonth(),1)}
  if(!homes.length)return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário de preços e disponibilidade por imóvel.</p></div></div><div class="empty">Nenhum imóvel ativo. Cadastre um imóvel para gerenciar preços e datas.</div>';
  const home=homes.find(h=>h.id===cal.homeId);
- if(!home)return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios — como no Airbnb.</p></div></div><section class="panel cal-select-panel"><h2>Selecione um imóvel</h2><p class="field-help">Escolha um imóvel para ver o calendário de preços e datas.</p><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="page" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="page">'+homes.map(h=>'<button type="button" id="cal-home-page-'+safe(h.id)+'" data-cal-home-pick-inline="'+h.id+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join('')+'</div>'+alphabetRailHtml(homes,'page')+'</section>';
+ if(!home)return '<div class="heading"><div><small class="kicker">GESTÃO COMERCIAL</small><h1>Preços e datas</h1><p>Calendário por imóvel: a diária de cada dia, reservas e bloqueios — como no Airbnb.</p></div></div><section class="panel cal-select-panel"><h2>Selecione um imóvel</h2><p class="field-help">Escolha um imóvel para ver o calendário de preços e datas.</p><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="page" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="page">'+homes.map(h=>'<button type="button" id="cal-home-page-'+safe(h.id)+'" data-cal-home-pick-inline="'+h.id+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join('')+'</div></section>';
  const base=state.prices.find(x=>x.imovel_id===home.id&&x.tipo==='diaria'&&!x.data_inicio&&!x.data_fim&&normalizeSearchText(x.nome_periodo)==='diaria base');
  const year=cal.month.getFullYear(),mo=cal.month.getMonth(),first=new Date(year,mo,1),offset=first.getDay(),days=new Date(year,mo+1,0).getDate(),today=localTodayIso();
  const cells=Array.from({length:offset},()=>'<span class="cal-day empty"></span>');
@@ -2441,7 +2508,7 @@ function pricesAndDatesPage(){
 function openCalHomePicker(){
  const homes=sortHomesAlphabetically(state.homes.filter(h=>h.ativo!==false));
  const overlay=document.createElement('div');overlay.className='backdrop';
- overlay.innerHTML='<section class="modal cal-home-picker" role="dialog" aria-modal="true" aria-labelledby="calHomePickerTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calHomePickerTitle">Selecionar imóvel</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="picker" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="picker">'+(homes.length?homes.map(h=>'<button type="button" id="cal-home-picker-'+safe(h.id)+'" data-cal-home-pick="'+h.id+'" class="'+(h.id===cal.homeId?'chip-active':'')+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join(''):'<p class="field-help">Nenhum imóvel ativo.</p>')+'</div>'+(homes.length?alphabetRailHtml(homes,'picker'):'')+'</section>';
+ overlay.innerHTML='<section class="modal cal-home-picker" role="dialog" aria-modal="true" aria-labelledby="calHomePickerTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calHomePickerTitle">Selecionar imóvel</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="picker" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="picker">'+(homes.length?homes.map(h=>'<button type="button" id="cal-home-picker-'+safe(h.id)+'" data-cal-home-pick="'+h.id+'" class="'+(h.id===cal.homeId?'chip-active':'')+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join(''):'<p class="field-help">Nenhum imóvel ativo.</p>')+'</div></section>';
  document.body.append(overlay);
  const close=()=>uxClose(overlay);
  overlay.querySelector('[data-close]').onclick=close;
@@ -2592,7 +2659,7 @@ async function openBrokerProfile(){
 const scrollMemory={};
 let scrollMemoryTick=false;
 window.addEventListener('scroll',()=>{if(scrollMemoryTick)return;scrollMemoryTick=true;requestAnimationFrame(()=>{scrollMemoryTick=false;if(state.user&&document.querySelector('#content')&&!document.querySelector('.backdrop,.crop-backdrop,.room-backdrop'))scrollMemory[state.page]=window.scrollY})},{passive:true});
-function page(){uxCloseCardMenus();const c=document.querySelector('#content');if(!c)return;const hadSkeletonBefore=!!c.querySelector('[data-skel]');const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:(scrollMemory[state.page]||0);const draft=state.filterDraft;
+function page(){uxCloseCardMenus();const c=document.querySelector('#content');if(!c)return;const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:(scrollMemory[state.page]||0);const draft=state.filterDraft;
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
 if(state.page==='perfil')c.innerHTML=brokerProfilePage();
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
@@ -2616,7 +2683,7 @@ if(state.page==='importar')c.innerHTML=`<div class="heading"><div><small class="
 if(state.page==='proprietarios')c.innerHTML=ownersPage();
 if(state.page==='revisar')c.innerHTML=reviewPage();
 if(state.page==='equipe'&&isAdmin())c.innerHTML='<div class="heading"><div><small class="kicker">GESTÃO DE ACESSOS</small><h1>Equipe BancoImob</h1><p>O administrador gerencia perfis, senhas e acesso de cada corretor. Desativar não apaga nada; excluir transfere os imóveis para o admin antes de apagar a conta.</p></div></div><section class="panel team-panel"><h2>Adicionar corretor</h2><form id="team-create" class="form"><div><label>Nome</label><input name="name" placeholder="Nome da pessoa" required></div><div><label>E-mail</label><input name="email" type="email" placeholder="pessoa@email.com" required></div><div><label>Senha inicial</label><input name="password" type="password" minlength="10" placeholder="Mínimo de 10 caracteres" required></div><button class="btn primary">Adicionar à equipe</button><p class="field-help">O corretor pode editar somente o próprio perfil em Perfil → Meu perfil.</p></form></section><section class="panel team-panel"><h2>Pessoas da equipe</h2><p class="field-help">Edite dados públicos, redefina senhas, entre na conta, desative/reative ou exclua (os imóveis vão para o admin).</p><div id="team-list"><div class="skeleton-list" aria-busy="true" aria-label="Carregando equipe"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div></div></section>';
-wire();window.scrollTo(0,scrollY);if(hadSkeletonBefore&&!c.querySelector('[data-skel]')){c.classList.remove('skel-crossfade');void c.offsetWidth;c.classList.add('skel-crossfade')}if(!keepScroll&&state._lastPage){c.classList.remove('ux-page-enter');void c.offsetWidth;c.classList.add('ux-page-enter')}state._lastPage=state.page;}
+wire();window.scrollTo(0,scrollY);if(!keepScroll&&state._lastPage){c.classList.remove('ux-page-enter');void c.offsetWidth;c.classList.add('ux-page-enter')}state._lastPage=state.page;}
 /* Campos principais que faltam num imóvel (critério da Revisão rápida).
  * Suítes = 0 + já revisado (há registro em mare_review_dismissals) =
  * sem suítes, OK — não é dado faltando. Nunca revisado é sinalizado. */
@@ -2824,7 +2891,7 @@ async function uploadCroppedPhoto(sourceUrl,crop,homeId){
 function cards(list){
  if(!list.length)return hasActiveCatalogFilters()||state.query?'<div class="empty"><b>Nenhum imóvel encontrado</b><br><span>0 resultados com '+(state.query?'“'+safe(state.query)+'” e ':'')+'esses filtros. Confira a grafia ou limpe para ver todos.</span><br><br><button class="btn secondary" id="clear-filters-empty">Limpar busca e filtros</button></div>':'<div class="empty"><b>Nenhum imóvel ainda</b><br><span>Cadastre uma casa para começar.</span>'+(isAdmin()?'<br><br><button class="btn primary" data-new-home>Cadastrar imóvel</button>':'')+'</div>';
  const ordered=sortHomesAlphabetically(list);
- return '<div class="cards '+((state.viewMode==='list'||window.innerWidth<=600)?'cards-list':'cards-grid')+'" data-alpha-list="homes">'+ordered.map(p=>{
+ return '<div class="cards '+(state.viewMode==='list'?'cards-list':'cards-grid')+'" data-alpha-list="homes">'+ordered.map(p=>{
   const media=state.photos.find(f=>f.imovel_id===p.id&&f.capa&&!mediaIsVideo(f))||state.photos.find(f=>f.imovel_id===p.id&&!mediaIsVideo(f))||state.photos.find(f=>f.imovel_id===p.id);
   const galleryPhotos=state.photos.filter(f=>f.imovel_id===p.id&&!mediaIsVideo(f)).sort((a,b)=>Number(Boolean(b.capa))-Number(Boolean(a.capa))||Number(a.ordem||0)-Number(b.ordem||0));
   const crop=media&&!mediaIsVideo(media)?readPhotoCrop(media.url):{zoom:1,x:50,y:50};
@@ -2842,7 +2909,7 @@ function cards(list){
   const st=homeStatus(p);
   const privateAlias=p.apelido_privado?'<p class="private-alias">'+highlightSearch(p.apelido_privado,state.query)+'</p>':'';
   return '<div class="home-swipe-wrap"><button type="button" class="home-swipe-bg home-swipe-bg-copy" data-slide-copy="'+p.id+'" tabindex="-1" aria-label="Copiar link do anúncio">⧉ Copiar link</button><button type="button" class="home-swipe-bg home-swipe-bg-cal" data-slide-calendar="'+p.id+'" tabindex="-1" aria-label="Abrir calendário do imóvel">Calendário ▦</button><article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'"><div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+privateAlias+'<div class="card-body"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+highlightSearch(titleLine,state.query)+'</h3>'+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+''+(st?'<button type="button" class="card-status card-status-btn status-'+st.key+'" data-card-status="'+p.id+'" aria-label="Situação: '+safe(st.label)+'. Abrir calendário do imóvel">'+safe(st.label)+'</button>':'')+syncLineHtml(p)+'<div class="card-foot"><div class="card-actions">'+(p.ativo===false?'<button data-unarchive-home="'+p.id+'">Desarquivar</button>':'')+(isAdmin()?'<button data-edit="'+p.id+'">Editar</button>':'')+'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais ações">•••</button><span class="menu" role="menu">'+(isAdmin()?'<button type="button" role="menuitem" class="danger-text" data-remove-home="'+p.id+'">Excluir imóvel</button>':'')+'<button type="button" role="menuitem" data-open-public="'+p.id+'">Abrir anúncio</button><button type="button" role="menuitem" data-open-calendar="'+p.id+'">Calendário</button>'+(p.proprietario?'<button type="button" role="menuitem" data-open-owner-profile="'+safe(p.proprietario)+'">Proprietário</button>':'')+'<button type="button" role="menuitem" data-copy-public-link="'+p.id+'">Copiar link do anúncio</button><button type="button" role="menuitem" data-ask-review="'+p.id+'">Pedir avaliação</button><button type="button" role="menuitem" data-pending-reviews="'+p.id+'">Avaliações pendentes'+(state.pendingReviewCounts?.[p.id]?' ('+state.pendingReviewCounts[p.id]+')':'')+'</button><button type="button" role="menuitem" data-generate-contract="'+p.id+'">Gerar contrato</button></span></span></div></div></div></article></div>';
- }).join('')+'</div>'+(state.page==='imoveis'?alphabetRailHtml(ordered,'homes'):'');
+ }).join('')+'</div>';
 }
 
 /* Lista de imóveis: seleção de bloco com mouse e teclado.
@@ -3581,7 +3648,7 @@ function ownersPage(){
   const list=[...byKey.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   const q=String(state.ownerSearch||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const visible=list.filter(o=>!q||o.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes(q));
-  if((state.loading||!ownerProfilesLoaded)&&!list.length){state._ownersSkeleton=true;return '<div class="heading"><div><small class="kicker">CONTRATOS</small><h1>Proprietários</h1><p>Toque num proprietário para ver e editar os dados contratuais dele, ou cadastre um novo.</p></div></div><section class="panel owner-panel" data-skel aria-busy="true" aria-label="Carregando proprietários"><div class="owner-panel-head"><div class="owner-search-wrap"><input class="owner-search" type="search" disabled aria-hidden="true" placeholder="Buscar proprietário…" tabindex="-1"></div></div><div class="owner-cards" aria-hidden="true">'+Array.from({length:Math.max(6,Math.ceil(window.innerWidth/140))},()=>'<div class="owner-card skel-owner-card"><span class="owner-avatar skeleton skel-owner-avatar"></span><span class="skeleton skel-line skel-w-owner-name"></span><span class="skeleton skel-line skel-w-owner-sub"></span></div>').join('')+'</div></section>'}
+  if((state.loading||!ownerProfilesLoaded)&&!list.length){state._ownersSkeleton=true;return '<div class="heading"><div><small class="kicker">CONTRATOS</small><h1>Proprietários</h1><p>Toque num proprietário para ver e editar os dados contratuais dele, ou cadastre um novo.</p></div></div><section class="panel owner-panel"><div class="owner-cards skeleton-owner-cards" aria-busy="true" aria-label="Carregando proprietários"><div class="skeleton skeleton-owner"></div><div class="skeleton skeleton-owner"></div><div class="skeleton skeleton-owner"></div><div class="skeleton skeleton-owner"></div></div></section>'}
   return '<div class="heading"><div><small class="kicker">CONTRATOS</small><h1>Proprietários</h1><p>Toque num proprietário para ver e editar os dados contratuais dele, ou cadastre um novo.</p></div></div>'
   +'<section class="panel owner-panel"><div class="owner-panel-head"><div class="owner-search-wrap"><input class="owner-search" id="owner-search" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" placeholder="Buscar proprietário…" aria-label="Buscar proprietário" value="'+safe(state.ownerSearch||'')+'">'+(state.ownerSearch?'<button type="button" class="search-clear" id="owner-search-clear" aria-label="Limpar busca">×</button>':'')+'</div></div>'
   +'<div class="owner-cards"><button type="button" class="owner-card blank" id="owner-card-new"><span class="owner-avatar">+</span><b>Cadastrar novo</b><small>proprietário</small></button>'
@@ -3888,36 +3955,7 @@ async function load(){
  uxProgressStop();
  if(state.user){await refreshAccountSwitchStatus();shell();refreshPendingReviewCounts();}
 }
-/* Skeleton de Imóveis na MESMA forma da tela real: mesmo cabeçalho,
- * busca, Lista/Grade, filtro de situação, painel de filtros fechado e
- * a fileira toda de cartões usando as classes reais (.cards/.home-card),
- * então altura/largura/colunas são idênticas por construção e nada pula
- * quando o conteúdo entra. Quantidade preenche a tela. */
-function skeletonHomeCardHtml(){
- return '<div class="home-swipe-wrap" aria-hidden="true"><article class="home-card skel-home-card">'
-  +'<div class="cover skeleton skel-cover"></div>'
-  +'<p class="private-alias skel-alias"><span class="skeleton skel-line skel-w-alias"></span></p>'
-  +'<div class="card-body">'
-  +'<h3 class="skel-h3"><span class="skeleton skel-line skel-w-title"></span></h3>'
-  +'<p class="card-description skel-desc"><span class="skeleton skel-line"></span><span class="skeleton skel-line skel-w-desc2"></span></p>'
-  +'<div class="facts skel-facts"><span class="skeleton skel-line skel-w-facts"></span></div>'
-  +'<div class="card-foot"><div class="card-actions"><span class="skeleton skel-btn"></span><span class="skeleton skel-btn skel-btn-menu"></span></div></div>'
-  +'</div></article></div>';
-}
-function loadingHtml(){
- const list=state.viewMode==='list'||window.innerWidth<=600;
- const cols=list?1:(window.innerWidth>1050?3:2);
- const rows=list?Math.max(8,Math.min(16,Math.ceil(window.innerHeight/96)+2)):Math.max(2,Math.ceil(window.innerHeight/430));
- const count=cols*rows;
- return '<div data-skel aria-busy="true" aria-label="Carregando imóveis">'
-  +'<div class="heading imoveis-heading"><div><h1>Imóveis</h1></div></div>'
-  +'<div class="toolbar"><div class="search-box"><input type="search" disabled aria-hidden="true" placeholder="Buscar por nome, apelido ou bairro…" tabindex="-1"></div>'
-  +'<div class="view-switch" aria-hidden="true"><button type="button" disabled class="'+(state.viewMode==='list'?'active':'')+'">☷ Lista</button><button type="button" disabled class="'+(state.viewMode==='grid'?'active':'')+'">▦ Grade</button></div></div>'
-  +'<div class="status-filter" aria-hidden="true"><button type="button" disabled aria-pressed="'+String(state.statusFilter==='todos')+'">Todos</button><button type="button" disabled aria-pressed="'+String(state.statusFilter==='disponivel')+'">Disponíveis</button><button type="button" disabled aria-pressed="'+String(state.statusFilter==='reservado')+'">Reservados</button><button type="button" disabled aria-pressed="'+String(state.statusFilter==='arquivado')+'">Arquivados</button></div>'
-  +'<details class="rental-filter-panel"><summary><span>⌕ Filtros de hospedagem</span><small>Combine localização, capacidade, quartos e comodidades</small></summary></details>'
-  +'<div class="cards '+(list?'cards-list':'cards-grid')+'">'+Array.from({length:count},skeletonHomeCardHtml).join('')+'</div>'
-  +'</div>';
-}
+function loadingHtml(){return '<div class="skeleton-list" aria-busy="true" aria-label="Carregando imóveis"><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div></div>'}
 function loadErrorHtml(){return '<div class="empty load-error"><b>Não foi possível carregar os imóveis.</b><br><span>'+safe(state.loadError||'Falha de conexão. Verifique a internet e tente novamente.')+'</span><br><br><button type="button" class="btn primary" data-retry-load>Tentar novamente</button></div>'}
 function renderPageError(error){
  const html='<div class="empty load-error"><b>Algo deu errado ao mostrar esta página.</b><br><span>'+safe(error?.message||'Erro inesperado.')+'</span><br><br><button type="button" class="btn primary" onclick="location.reload()">Recarregar a página</button></div>';

@@ -771,7 +771,7 @@ html[data-theme="dark"] .owner-row small{color:var(--theme-muted)}
 .cal-home-picker:has(.cal-alpha-rail.is-collapsed){padding-right:56px}
 .cal-home-picker{position:relative;padding-right:42px}
 .cal-home-picker .cal-home-list{max-height:min(65vh,620px);overflow-y:auto;overscroll-behavior:contain}
-@media(max-width:600px){.cal-alpha-rail{right:max(1px,env(safe-area-inset-right));width:38px;max-height:none;padding:7px 2px}.cal-alpha-rail.is-collapsed{width:48px;height:48px;bottom:230px}.cal-alpha-letters button{width:34px;min-height:20px;font-size:11px}.cal-select-panel{padding-right:38px}.cal-home-picker{padding-right:40px}.view-switch{display:none}}
+@media(max-width:600px){.cal-alpha-rail{right:max(1px,env(safe-area-inset-right));width:38px;max-height:none;padding:7px 2px}.cal-alpha-rail.is-collapsed{width:48px;height:48px;bottom:230px}.cal-alpha-letters button{width:34px;min-height:20px;font-size:11px}.cal-select-panel{padding-right:16px}.cal-home-picker{padding-right:16px}}
 
 /* O índice da página Imóveis respeita os botões flutuantes inferiores. */
 .cal-alpha-rail[data-alpha-rail="homes"]{top:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:none;max-height:none}
@@ -1664,49 +1664,6 @@ html[data-theme="dark"] .cards-list .card-actions>button:hover,html[data-theme="
   .cards-list .card-actions>button,.cards-list .card-actions .btn-menu{min-height:40px;padding:7px 9px;font-size:11.5px}
 }
 
-/* ===== Skeleton espelhado (2026-12-18) =====
- * O skeleton usa as classes reais (.cards/.home-card/.owner-card/
- * .analytics-person), então ocupa exatamente o lugar do conteúdo:
- * mesma fileira, mesma altura, sem pulo. Aqui só as pecinhas internas
- * (linhas/botões) e o tom grafite quente no escuro. */
-.skel-line{display:block;height:13px;border-radius:7px}
-.skel-w-title{width:min(340px,72%);height:16px}
-.skel-w-facts{width:min(300px,62%);height:12px}
-.skel-w-desc2{width:58%}
-.skel-w-alias{width:74px;height:12px}
-.skel-desc{display:grid;gap:6px;margin:7px 0 9px}
-.skel-h3{margin:6px 0}
-.skel-facts{border:0}
-.skel-alias{border-color:transparent!important;background:transparent!important}
-.skel-btn{width:64px;height:32px;border-radius:8px}
-.skel-btn-menu{width:42px}
-.skel-cover{border-radius:0}
-/* Lista compacta: linhas dentro dos 88px, ações no mesmo canto */
-.cards-list .skel-desc{display:none}
-.cards-list .skel-h3{margin:0}
-.cards-list .skel-w-title{height:15px}
-.cards-list .skel-alias{padding:3px 8px}
-.cards-list .skel-btn{width:58px;height:38px;border-radius:9px}
-.cards-list .skel-btn-menu{width:44px}
-@media(max-width:600px){.cards-list .skel-btn{height:40px;width:52px}.cards-list .skel-btn-menu{width:40px}}
-/* Proprietários: cartão 128px da fileira horizontal, avatar 64px */
-.skel-owner-card{cursor:default}
-.skel-owner-card:hover{transform:none}
-.skel-owner-avatar{border-radius:50%}
-.skel-w-owner-name{width:76px;height:14px}
-.skel-w-owner-sub{width:52px;height:11px}
-/* Acessos: cartão de pessoa com cabeçalho + relatório */
-.skel-person{cursor:default}
-.skel-w-person-name{width:min(180px,44vw);height:16px}
-.skel-w-person-when{width:104px;height:11px;margin-left:auto}
-.skel-w-report{width:82px;height:12px}
-.skel-w-report-num{width:30px;height:12px}
-/* Escuro grafite quente (sem azul) também no shimmer */
-html[data-theme="dark"] .skeleton{background-image:linear-gradient(100deg,#37312a 40%,#4a4237 50%,#37312a 60%)}
-html[data-theme="dark"] .skel-home-card,html[data-theme="dark"] .skel-owner-card,html[data-theme="dark"] .skel-person{background:#2b2620;border-color:#4e463c}
-/* Crossfade curto quando o conteúdo troca com o skeleton */
-.skel-crossfade>*{animation:ux-fade .18s var(--ux-out)}
-@media (prefers-reduced-motion:reduce){
-  .skeleton{animation:none}
-  .skel-crossfade>*{animation:none}
-}
+/* Índice lateral A-Z é só do BancoLead — nada dele no BancoImob (2026-12-18) */
+.cal-alpha-rail,.cal-alpha-preview{display:none!important}
+.cal-select-panel:has(.cal-alpha-rail.is-collapsed),.cal-home-picker:has(.cal-alpha-rail.is-collapsed){padding-right:16px}
