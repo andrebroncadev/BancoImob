@@ -575,6 +575,7 @@ body{margin:0;min-width:320px;-webkit-font-smoothing:antialiased}
 .hero-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
 .hero-placeholder{display:grid;place-items:center;width:100%;min-height:540px;background:#273d5b;color:white}
 .hero-copy{position:relative;z-index:2;padding:clamp(24px,5vw,50px);max-width:840px}
+@media(max-width:700px){.hero-copy{padding-bottom:52px}}
 .kicker{font-size:10px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;color:#e8d6aa}
 .hero h1{font-family:'Lora',Georgia,'Times New Roman',serif;font-weight:600;font-size:clamp(34px,5.4vw,56px);line-height:1.08;letter-spacing:-.5px;margin:14px 0 10px;text-wrap:balance}
 .location{font-size:15px;margin:0;color:#f5f3ee}

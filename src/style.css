@@ -1779,3 +1779,33 @@ html[data-theme="dark"] .skel-home-card,html[data-theme="dark"] .skel-owner-card
  .toolbar .view-switch button{flex:1;min-width:0;min-height:48px;padding:8px 11px;white-space:nowrap}
  .toolbar .go-to-btn{grid-column:2;grid-row:2;flex:none;min-height:48px;min-width:0;padding:0 14px;font-size:14px;border-radius:6px}
 }
+
+/* Responsividade (2026-12-18) — correções medidas em 360/390/430/768/1024/1280/1366:
+   Acessos estourava a página no celular (coluna auto pelo nome nowrap);
+   menu de perfil cortado no topo em tela baixa; lista com período espremia
+   título/preço na fileira fixa; apelido sobre contador de fotos; cartão de
+   proprietário desalinhado; grade com apelido colado e título vazando;
+   toolbar 8px desalinhada e filtro quebrando em 360; FAB sobre filtros. */
+html,body{overflow-x:clip}
+.analytics-people{grid-template-columns:minmax(0,1fr)}
+@media(min-width:701px){.analytics-people{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.analytics-person{min-width:0}
+.analytics-person-head b{min-width:0}
+.analytics-lead-badge{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.profile-menu{max-height:calc(100dvh - 96px);overflow-y:auto;overscroll-behavior:contain;right:max(10px,calc(50% - 280px))}
+.cards-list .home-card{grid-template-rows:minmax(88px,auto)}
+.cards-list .card-body>*{flex:none}
+.cards-list .card-price-quote{flex-wrap:wrap}
+@media(max-width:600px){
+ .cards-list .home-card{grid-template-rows:minmax(76px,auto)}
+ .cards-list .home-card:has([data-unarchive-home]) .card-body{padding-right:12px;padding-bottom:52px}
+}
+.cards-list .gallery-count,.cards-list .card-video-badge{top:6px;bottom:auto}
+.owner-card{flex:0 0 164px;min-width:0}
+.cards-grid .home-card>.private-alias{margin:10px 14px 0!important}
+.cards-grid .home-card .card-body h3{line-height:1.35;min-height:calc(1.35em*2)}
+.cards-grid .card-actions{margin-left:auto}
+@media(max-width:620px){.toolbar{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:380px){.status-filter button{padding:8px 6px}}
+body:has(.rental-filter-panel[open]) .fab-new{display:none}
+.bottom-nav .nav{padding-top:2px;padding-bottom:2px}
