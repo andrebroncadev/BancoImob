@@ -1,4 +1,6 @@
 /* Endpoint server-side: valida a sessão Supabase e chama o Gemini sem expor a chave ao navegador. */
+import { checkBancoImobAccess, ACCESS_DENIED_MESSAGE } from './_access.js';
+
 const MAX_BODY = 24000;
 export const config = { maxDuration: 60 };
 const clean = value => String(value ?? '').trim().slice(0, 4000);
@@ -125,6 +127,9 @@ async function handleClassifyPhotos(req, res, { supabaseUrl, supabaseKey, gemini
   const authResponse = await fetch(supabaseUrl + '/auth/v1/user', { headers: { apikey: supabaseKey, Authorization: authorization } });
   if (!authResponse.ok) return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' });
   const user = await authResponse.json().catch(() => ({}));
+  const access = await checkBancoImobAccess({ base: supabaseUrl, publicKey: supabaseKey, serviceKey, userToken: authorization.replace(/^Bearer\s+/i, ''), user });
+  if (access === null) return res.status(503).json({ error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+  if (!access) return res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
   const isAdmin = String(user.email || '').toLowerCase() === ADMIN_EMAIL;
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const force = body.force === true;
@@ -197,6 +202,14 @@ export default async function handler(req, res) {
       headers: { apikey: supabaseKey, Authorization: authorization }
     });
     if (!authResponse.ok) return res.status(401).json({ error: 'Sua sessão expirou. Entre novamente.' });
+    const descUser = await authResponse.json().catch(() => ({}));
+    const access = await checkBancoImobAccess({
+      base: supabaseUrl, publicKey: supabaseKey,
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '',
+      userToken: authorization.replace(/^Bearer\s+/i, ''), user: descUser
+    });
+    if (access === null) return res.status(503).json({ error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+    if (!access) return res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
     const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {});
     if (raw.length > MAX_BODY) return res.status(413).json({ error: 'Os dados enviados ultrapassam o limite permitido.' });
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});

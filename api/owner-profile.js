@@ -19,6 +19,7 @@
  * ========================================================================== */
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
+import { checkBancoImobAccess, ACCESS_DENIED_MESSAGE } from './_access.js';
 
 /* ==========================================================================
  * SEÇÃO: owner-profile — proprietários + analytics
@@ -868,6 +869,12 @@ async function handler(req, res) {
     stage = 'validating BancoImob session';
     const user = await verifyUser(cfg, req.headers.authorization);
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
+    /* Trava (2026-12-18): só equipe (3 e-mails) ou corretor criado
+     * pelo admin. Conta autenticada de fora não lê proprietário,
+     * analytics nem modera avaliação. */
+    const access = await checkBancoImobAccess({ base: cfg.base, publicKey: cfg.publicKey, serviceKey: cfg.secret, user });
+    if (access === null) return respond(res, 503, { error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+    if (!access) return respond(res, 403, { error: ACCESS_DENIED_MESSAGE });
     /* Decisão do Andre (2026-12-15): corretores comuns também veem
      * Proprietários e Acessos. Continua exigindo login válido. */
 

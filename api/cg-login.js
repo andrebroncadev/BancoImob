@@ -1,6 +1,8 @@
 /* Login do Contract Generator: confirma e-mail e senha do BancoImob.
    A página do contrato preenchido é privada (dados pessoais, LGPD);
    sem login válido do BancoImob, nada abre. */
+import { checkBancoImobAccess, ACCESS_DENIED_MESSAGE } from './_access.js';
+
 const ALLOWED_ORIGINS = new Set([
   'https://contrato-generator-bronca.vercel.app',
   'https://contrato-generator-ashy.vercel.app',
@@ -38,5 +40,11 @@ export default async function handler(req, res) {
   if (!authRes || !authRes.ok) {
     return res.status(401).json({ error: 'E-mail ou senha não conferem. Use o mesmo login do BancoImob.' });
   }
+  /* Trava: só equipe ou corretor criado pelo admin abre o CG. */
+  const authData = await authRes.json().catch(() => ({}));
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  const access = await checkBancoImobAccess({ base, publicKey: key, serviceKey, userToken: authData.access_token || '', user: authData.user || { email } });
+  if (access === null) return res.status(503).json({ error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+  if (!access) return res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
   return res.status(200).json({ ok: true, email });
 }

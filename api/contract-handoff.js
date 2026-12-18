@@ -1,5 +1,6 @@
 /* API de handoff: autentica o corretor e emite um token temporário para o Contract Generator. */
 import { randomBytes, createHash } from 'node:crypto';
+import { checkBancoImobAccess, ACCESS_DENIED_MESSAGE } from './_access.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://bancoimob-bronca.vercel.app',
@@ -374,6 +375,9 @@ export default async function handler(req, res) {
       stage = 'validating session for sso pass';
       const user = await verifyUser(cfg, req.headers.authorization);
       if (!user?.id || !user?.email) return respond(res, 401, { error: 'Entre primeiro para usar o atalho já logado.' });
+      const ssoAccess = await checkBancoImobAccess({ base: cfg.base, publicKey: cfg.publicKey, serviceKey: cfg.secret, user });
+      if (ssoAccess === null) return respond(res, 503, { error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+      if (!ssoAccess) return respond(res, 403, { error: ACCESS_DENIED_MESSAGE });
       const target = String(req.body?.target || '');
       const bases = { bancoimob: 'https://bancoimob-bronca.vercel.app/', bancolead: 'https://bancolead-bronca.vercel.app/' };
       if (!bases[target]) return respond(res, 400, { error: 'Destino inválido.' });
@@ -392,6 +396,9 @@ export default async function handler(req, res) {
       stage = 'validating BancoImob session';
       const user = await verifyUser(cfg, req.headers.authorization);
       if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
+      const createAccess = await checkBancoImobAccess({ base: cfg.base, publicKey: cfg.publicKey, serviceKey: cfg.secret, user });
+      if (createAccess === null) return respond(res, 503, { error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+      if (!createAccess) return respond(res, 403, { error: ACCESS_DENIED_MESSAGE });
       const imovelId = String(req.body?.imovelId || '');
       if (!/^[0-9a-f-]{36}$/i.test(imovelId)) return respond(res, 400, { error: 'Imóvel inválido.' });
       stage = 'loading property from BancoImob';
@@ -442,7 +449,13 @@ export default async function handler(req, res) {
           headers: { 'Content-Type': 'application/json', apikey: cfg.publicKey },
           body: JSON.stringify({ email, password })
         }).catch(() => null);
-        allowed = Boolean(authRes && authRes.ok);
+        if (authRes && authRes.ok) {
+          /* Senha certa não basta: conta de fora da equipe/corretor
+           * não vê nem os nomes dos proprietários. */
+          const authData = await authRes.json().catch(() => ({}));
+          const access = await checkBancoImobAccess({ base: cfg.base, publicKey: cfg.publicKey, serviceKey: cfg.secret, userToken: authData.access_token || '', user: authData.user || { email } });
+          allowed = access === true;
+        }
       }
       if (!allowed) return respond(res, 401, { error: 'Entre com sua conta do BancoImob para ver os proprietários.' });
       stage = 'loading BancoImob owner names';

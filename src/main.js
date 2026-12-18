@@ -461,6 +461,7 @@ async function confirmLeaveAccount(verb){
 }
 async function doLogout(){
  if(!await confirmLeaveAccount('sair'))return false;
+ accessVerifiedFor=null;
  try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}
  try{await db.auth.signOut();}catch(e){}
  /* Sem rede o signOut pode não disparar o evento: sai na mão mesmo
@@ -927,13 +928,78 @@ const paintSyncLine=homeId=>{const s=bgSync[homeId];const el=document.querySelec
 
 function setup(){app.innerHTML=`
 <main class="setup"><div class="logo"><i>≈</i><b>BancoImob</b></div><section class="setup-card"><small class="kicker">PRIMEIRO ACESSO</small><h1>Seu trabalho com temporada, em um só lugar.</h1><p>O BancoImob está em teste usando tabelas próprias com prefixo mare_ no projeto Supabase atual. As tabelas do Central Imóveis ficam separadas, mas o serviço de login é compartilhado durante o teste.</p><div class="checklist"><div>✓ <span><b>Tabelas separadas</b><small>Usa tabelas mare_ sem modificar as tabelas existentes.</small></span></div><div>✓ <span><b>Login privado</b><small>Acesso com e-mail e senha, com sessão persistente neste dispositivo.</small></span></div><div>✓ <span><b>Banco protegido</b><small>Dados compartilhados entre contas autenticadas durante a fase de teste.</small></span></div></div><aside><b>Próximo passo</b><p>Configure <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> no Render para testar a versão. Só publicaremos no Vercel depois da sua aprovação. As instruções estão no README do GitHub.</p></aside><a class="btn primary full" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Abrir Supabase ↗</a><small class="fine">Nenhum dado de imóvel é salvo neste modo de configuração.</small></section><footer>BancoImob · Gestão de temporada, sem complicação.</footer></main>`}
-/* Login social: providers Google/Apple ainda NÃO habilitados no Supabase
- * (conferido em /auth/v1/settings em 18/12/2026: google=false, apple=false).
- * Para ativar: Supabase > Authentication > Providers (Google pede client
- * ID/secret do Google Cloud, gratuito; Apple pede conta Apple Developer
- * paga) e trocar OAUTH_ATIVO para true. Antes disso, garantir trava de
- * equipe no BI: hoje qualquer conta autenticada lê o catálogo. */
-const OAUTH_ATIVO=false;
+/* Login social — flags SEPARADAS (2026-12-18):
+ * - GOOGLE_LOGIN_ATIVO: o fluxo OAuth via Supabase está pronto abaixo,
+ *   mas fica DESLIGADO até o provider Google ser ligado no Supabase
+ *   (Authentication > Providers > Google, client ID/secret do Google
+ *   Cloud, gratuito) e as URLs de retorno serem liberadas lá
+ *   (https://bancoimob-bronca.vercel.app/ e http://localhost:5173/).
+ *   Ligar = trocar esta constante para true e publicar. Só isso.
+ * - APPLE_LOGIN_ATIVO: Apple segue só visual, com aviso honesto
+ *   (exigiria conta Apple Developer paga, fora do sempre-gratuito). */
+const GOOGLE_LOGIN_ATIVO=false;
+const APPLE_LOGIN_ATIVO=false;
+/* TRAVA DE ACESSO (decisão do Andre, 2026-12-18): entram só os 3
+ * e-mails da equipe ou corretor criado pelo admin na tela Equipe
+ * (app_metadata.bancoimob_role gravado pelo servidor na criação e/ou
+ * linha ativa em mare_broker_profiles). Conta de fora — cadastro
+ * público ou Google de fora da equipe — é barrada pós-login, com
+ * mensagem clara e logout, antes de carregar qualquer dado.
+ * Anúncio público e /creci não passam por aqui: seguem públicos.
+ * Espelho no servidor: api/_access.js + migration
+ * 20261218190000_trava_equipe_corretor.sql (RLS restritiva). */
+const TEAM_EMAILS=['andrebronca@gmail.com','andrebronca60@gmail.com','ericabronca@gmail.com'];
+let accessVerifiedFor=null,accessCheckInFlight=null,lastSnapshotAccountId=null,oauthReturnError='';
+async function verifyBancoImobAccess(user){
+ if(!user?.id)return false;
+ if(TEAM_EMAILS.includes(String(user.email||'').trim().toLowerCase()))return true;
+ const hasRole=Boolean(user.app_metadata?.bancoimob_role);
+ let result=await db.from('mare_broker_profiles').select('user_id,is_active').eq('user_id',user.id).maybeSingle();
+ if(result.error&&/is_active/i.test(result.error.message||''))result=await db.from('mare_broker_profiles').select('user_id').eq('user_id',user.id).maybeSingle();
+ if(result.error){
+  /* Não deu para confirmar: corretor com papel do admin entra; quem
+   * já tem snapshot neste aparelho (já entrou antes) também — falha
+   * de consulta não tranca legítimo. Sem nenhum sinal, inconclusivo. */
+  if(hasRole)return true;
+  const snap=await loadSnapshot(user.id).catch(()=>null);
+  return snap&&(snap.homes||[]).length?true:null;
+ }
+ if(result.data)return result.data.is_active!==false;
+ return hasRole;
+}
+async function barBancoImobAccess(message){
+ const barredId=state.user?.id||null;
+ accessVerifiedFor=null;manualLeave=true;
+ if(barredId&&lastSnapshotAccountId===barredId){
+  /* Snapshot era da própria conta barrada: apaga, para não reabrir
+   * offline com dado que ela não devia ter. Snapshot de outra conta
+   * (legítima, neste aparelho) fica intacto e volta a ser o último. */
+  await clearSnapshot(barredId);await clearCovers();
+  rememberLastAccount(null);lastSnapshotAccountId=null;offlineCoversSignature='';
+ }else if(lastSnapshotAccountId){
+  rememberLastAccount(lastSnapshotAccountId);
+ }
+ state.user=null;sessionValid=false;state.homes=[];state.photos=[];state.reservations=[];state.prices=[];state.brokerProfile=null;
+ try{await db.auth.signOut();}catch(e){}
+ login(message);
+}
+async function ensureBancoImobAccess(){
+ const user=state.user;
+ if(!user)return false;
+ if(accessVerifiedFor===user.id)return true;
+ if(accessCheckInFlight?.id===user.id)return accessCheckInFlight.promise;
+ const promise=(async()=>{
+  const access=await verifyBancoImobAccess(user).catch(()=>null);
+  if(state.user?.id!==user.id)return false; /* trocou de conta no meio */
+  if(access===true){accessVerifiedFor=user.id;rememberLastAccount(user.id);return true;}
+  await barBancoImobAccess(access===false
+   ?'Esta conta não tem acesso ao BancoImob. O acesso é só para a equipe e corretores cadastrados pelo administrador.'
+   :'Não consegui confirmar seu acesso agora. Tenta entrar de novo em instantes.');
+  return false;
+ })();
+ accessCheckInFlight={id:user.id,promise};
+ try{return await promise;}finally{if(accessCheckInFlight?.promise===promise)accessCheckInFlight=null;}
+}
 const LEGAL_PRIVACIDADE=`<h2>Política de privacidade</h2><p>O BancoImob é um sistema interno de trabalho do corretor André Bronca, usado só pela equipe autorizada. Esta página explica, de forma simples, como os dados são tratados, seguindo a LGPD.</p>
 <h3>Quais dados ficam aqui</h3><p>Dados de imóveis (fotos, preços, datas e reservas), de proprietários e de clientes interessados, além do nome, e-mail, foto e documento profissional (CRECI) dos corretores da equipe.</p>
 <h3>Para que servem</h3><p>Só para o trabalho de corretagem e locação por temporada: atender clientes e proprietários, organizar imóveis, datas, valores e contratos. Nada é vendido nem usado para publicidade de terceiros.</p>
@@ -974,10 +1040,18 @@ document.querySelector('#emailToggle').onclick=e=>{
 };
 document.querySelectorAll('[data-oauth]').forEach(b=>b.onclick=async()=>{
  if(!requireOnline('entrar'))return;
- const provider=b.dataset.oauth,nome=provider==='google'?'Google':'Apple';
- if(!OAUTH_ATIVO){const p=fb();p.textContent='Login com '+nome+' ainda não ativado — usa e-mail por enquanto.';p.className='bronca-feedback';return}
- const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:location.origin}});
- if(error){const p=fb();p.textContent='Não foi possível entrar com '+nome+'. Usa e-mail por enquanto.';p.className='bronca-feedback error'}
+ const provider=b.dataset.oauth;
+ if(provider==='apple'&&!APPLE_LOGIN_ATIVO){const p=fb();p.textContent='Login com Apple ainda não está disponível — usa e-mail por enquanto.';p.className='bronca-feedback';return}
+ if(provider==='google'&&!GOOGLE_LOGIN_ATIVO){const p=fb();p.textContent='Login com Google ainda não ativado — usa e-mail por enquanto.';p.className='bronca-feedback';return}
+ /* OAuth via Supabase: volta para a raiz desta origem (produção ou
+  * localhost), a sessão é detectada na URL (detectSessionInUrl) e a
+  * trava pós-login roda em ensureBancoImobAccess antes do catálogo.
+  * prompt=select_account: sempre deixa escolher a conta Google, para
+  * não entrar sem querer com a conta pessoal errada. */
+ const original=b.innerHTML;
+ uxSetBusy(b,true,provider==='google'?'Abrindo o Google…':'Abrindo…');
+ const {error}=await db.auth.signInWithOAuth({provider,options:{redirectTo:location.origin+'/',queryParams:{prompt:'select_account'}}});
+ if(error){uxSetBusy(b,false);b.innerHTML=original;const p=fb();p.textContent='Não foi possível entrar com '+(provider==='google'?'Google':'Apple')+'. Usa e-mail por enquanto.';p.className='bronca-feedback error'}
 });
 document.querySelector('#forgot-password').onclick=async()=>{
 if(!requireOnline('recuperar a senha'))return;
@@ -4672,6 +4746,9 @@ async function loadInner(){
   if(sessionValid)gateTerms();
   return;
  }
+ /* Trava pós-login: equipe ou corretor do admin, senão barra com
+  * mensagem + logout antes de buscar qualquer dado do catálogo. */
+ if(!await ensureBancoImobAccess())return;
  /* Local-first também online: se já há snapshot na tela, ele fica
   * visível enquanto o servidor responde (sem skeleton por cima). */
  const hadLocal=state.homes.length>0;
@@ -4856,12 +4933,23 @@ if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname))
   * Falha de auth/refresh NUNCA apaga snapshot/capas: só logout ou
   * troca de conta MANUAL (confirmLeaveAccount) limpa. */
  let bootSnapshotShown=false;
+ /* Retorno do OAuth com erro (ex.: pessoa cancelou no Google ou o
+  * provider recusou): limpa a URL e mostra o aviso na tela de login,
+  * em vez de deixar parâmetro de erro pendurado no endereço. */
+ try{
+  const hashParams=new URLSearchParams(location.hash.replace(/^#/,'' )),queryParams=new URLSearchParams(location.search);
+  if(hashParams.get('error')||queryParams.get('error')){
+   oauthReturnError='Não foi possível entrar com Google. Usa e-mail por enquanto.';
+   history.replaceState(null,'',location.pathname);
+  }
+ }catch(e){}
  const showSnapshotBoot=async()=>{
   const accountId=lastAccountId();
   if(!accountId)return false;
   const snap=await loadSnapshot(accountId);
   if(!snap||!(snap.homes||[]).length)return false;
   state.user=snap.user||{id:accountId,email:'',user_metadata:{}};
+  lastSnapshotAccountId=accountId;
   applySnapshot(snap);
   bootSnapshotShown=true;
   state.loading=false;state.loadError=null;
@@ -4887,8 +4975,8 @@ if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname))
    * snapshot, sem apagar nada. */
   sessionValid=false;
   if(manualLeave){manualLeave=false;state.user=null;login();return;}
-  if(bootSnapshotShown||state.homes.length){updatePendingCount();return;}
-  showSnapshotBoot().then(shown=>{if(!shown)login();});
+  if(bootSnapshotShown||state.homes.length){if(oauthReturnError){say(oauthReturnError,true);oauthReturnError='';}updatePendingCount();return;}
+  showSnapshotBoot().then(shown=>{if(!shown){login(oauthReturnError);oauthReturnError='';}});
  });
  (async()=>{
   const shown=await showSnapshotBoot();
@@ -4907,7 +4995,7 @@ if(!ready){setup()}else if(/^\/imovel\/[0-9a-f-]{36}$/i.test(location.pathname))
     rememberLastAccount(state.user.id);requestPersistentStorage();
     load();
    }else if(!shown&&!bootSnapshotShown){
-    login();
+    login(oauthReturnError);oauthReturnError='';
    }else{
     updatePendingCount();
    }

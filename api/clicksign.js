@@ -9,6 +9,7 @@ const ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:5173'
 ]);
 import { createHash } from 'node:crypto';
+import { checkBancoImobAccess, ACCESS_DENIED_MESSAGE } from './_access.js';
 
 const SIGN_AS = new Set(['lessor', 'lessee', 'broker', 'witness']);
 
@@ -80,6 +81,17 @@ export default async function handler(req, res) {
     if (!authRes || !authRes.ok) {
       return res.status(401).json({ error: 'E-mail ou senha do BancoImob não conferem. Confira e tente de novo.' });
     }
+    /* Trava: só equipe ou corretor criado pelo admin gasta documento
+     * da Clicksign. (O caminho com handoffToken já nasce de sessão
+     * barrada na criação do passe, em contract-handoff.) */
+    const authData = await authRes.json().catch(() => ({}));
+    const access = await checkBancoImobAccess({
+      base: supaBase, publicKey: supaKey,
+      serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '',
+      userToken: authData.access_token || '', user: authData.user || { email: authEmail }
+    });
+    if (access === null) return res.status(503).json({ error: 'Não consegui confirmar seu acesso agora. Tente de novo em instantes.' });
+    if (!access) return res.status(403).json({ error: ACCESS_DENIED_MESSAGE });
   }
   const filename = String(body.filename || 'Contrato de locação.pdf').slice(0, 160);
   const contentBase64 = String(body.contentBase64 || '');
