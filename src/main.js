@@ -681,28 +681,40 @@ function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
- /* Menu Perfil: Ferramentas por ÚLTIMO, lá embaixo perto da ilha e do
-  * polegar (pedido do Andre) — é o grupo mais usado. Conta e Outros sistemas ficam acima;
-  * Logout mora no canto superior do Info. */
+ /* Menu Perfil enxuto (Hick): 5 entradas no primeiro nível. O uso
+  * diário fica visível (Meu perfil, Proprietários, Acessos); o resto
+  * mora em dois submenus com voltar — Ferramentas por ÚLTIMO, lá
+  * embaixo perto da ilha e do polegar (pedido do Andre), e Conta e
+  * sistemas logo acima. Nada some: tudo em 2 toques. Logout segue no
+  * canto superior do Info. */
  const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
  const pendingTotal=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
- return accountAction
-  +'<div class="tools-group" role="presentation">Conta</div>'
+ const back=title=>'<button type="button" class="profile-menu-back" data-menu-back aria-label="Voltar"><span aria-hidden="true">‹</span> '+title+'</button>';
+ return '<div class="profile-menu-panel" data-menu-panel="root">'
+  +accountAction
   +'<button type="button" id="profile-settings">♙ Meu perfil</button>'
-  +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
-  +'<button type="button" id="profile-about">ⓘ Info</button>'
-  +'<div class="tools-group" role="presentation">Outros sistemas</div>'
-  +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
-  +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
-  +'<div class="tools-group" role="presentation">Ferramentas</div>'
   +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
   +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
+  +'<button type="button" data-open-panel="account" aria-haspopup="true">◎ Conta e sistemas<span class="submenu-arrow" aria-hidden="true">›</span></button>'
+  +'<button type="button" data-open-panel="tools" aria-haspopup="true">⚒ Ferramentas'+(pendingTotal?'<span class="acessos-badge">'+pendingTotal+'</span>':'')+'<span class="submenu-arrow" aria-hidden="true">›</span></button>'
+  +'</div>'
+  +'<div class="profile-menu-panel" data-menu-panel="tools" hidden>'
+  +back('Ferramentas')
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
   +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +(isAdmin()?'<button type="button" id="profile-apply-class">▦ Aplicar classificação das fotos</button>':'')
   +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
-  +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'');
+  +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'')
+  +'</div>'
+  +'<div class="profile-menu-panel" data-menu-panel="account" hidden>'
+  +back('Conta e sistemas')
+  +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
+  +'<button type="button" id="profile-about">ⓘ Info</button>'
+  +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
+  +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
+  +'<a href="https://bronca-workspace.vercel.app/" target="_blank" rel="noreferrer">▦ Central de ferramentas ↗</a>'
+  +'</div>';
 }
 
 const ACCOUNT_SWITCH_FLAG='bi:conta-acessada-pelo-admin';
@@ -767,7 +779,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening)refreshPendingReviewCounts()};profileMenu.onclick=e=>e.stopPropagation();const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const applyClassBtn=document.querySelector('#profile-apply-class');if(applyClassBtn)applyClassBtn.onclick=()=>{setMenu(false);applyPhotoClassification()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else armNavBall()};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening){showPanel('root');refreshPendingReviewCounts()}};profileMenu.onclick=e=>e.stopPropagation();const showPanel=name=>{profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!==name})};profileMenu.querySelectorAll('[data-open-panel]').forEach(b=>b.onclick=()=>showPanel(b.dataset.openPanel));profileMenu.querySelectorAll('[data-menu-back]').forEach(b=>b.onclick=()=>showPanel('root'));const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const applyClassBtn=document.querySelector('#profile-apply-class');if(applyClassBtn)applyClassBtn.onclick=()=>{setMenu(false);applyPhotoClassification()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
