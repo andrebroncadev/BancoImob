@@ -216,7 +216,6 @@ function localizacaoHtml(centro, id) {
   return '<section class="section location-section" data-track-section="localizacao">' +
     '<div class="section-head"><div class="section-kicker">Onde fica</div><h2>Localização aproximada</h2></div>' +
     '<p class="location-note">Localização aproximada. O círculo mostra a região da casa, não o endereço. O endereço exato é passado depois da reserva confirmada.</p>' +
-    (reg.entrada ? '<p class="location-entrada">Entrada ' + reg.entrada + ' da praia</p>' : '') +
     '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true"></span></div>' +
     '<h3 class="places-title">Lugares por perto, na lista abaixo</h3><ol class="places">' + lugares + '</ol>' +
     '<h4 class="places-fontes-title">Fontes dos lugares por perto</h4><ul class="places-fontes">' + fontes + '</ul></section>';
@@ -905,11 +904,11 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 @media(max-width:700px){.video-player{border-radius:12px}}
 
 .location-map{position:relative;aspect-ratio:1/1;max-height:520px;border-radius:16px;overflow:hidden;box-shadow:var(--shadow-layered-sm);background:#e8e2d4}
-.location-map iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.location-map iframe{position:absolute;left:0;top:-28px;width:100%;height:calc(100% + 56px);border:0}
 .location-circle{position:absolute;left:50%;top:50%;width:46%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(26,115,232,.18);border:2px solid rgba(26,115,232,.85);pointer-events:none}
 .location-note{margin:14px 2px 0;line-height:1.55;opacity:.85}
 .places-title{margin:26px 0 12px;font-size:19px}
-.location-entrada{font-weight:700;margin:10px 2px}.places{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.places{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .places-fontes{opacity:.75;font-size:13px;line-height:1.6;padding-left:18px}.places-fontes-title{margin:22px 0 6px;font-size:15px}.place-card{display:flex;flex-direction:column;border-radius:14px;overflow:hidden;text-decoration:none;color:inherit;background:var(--card,#fffefa);box-shadow:var(--shadow-layered-sm);transition:transform .25s cubic-bezier(.22,1,.36,1)}
 .place-card:active{transform:scale(.98)}
 @media(hover:hover){.place-card:hover{transform:translateY(-3px)}}
