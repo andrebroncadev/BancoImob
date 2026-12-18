@@ -269,6 +269,49 @@ function positionNavIndicator(animate=true){const navEl=document.querySelector('
  anim.onfinish=()=>{ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';anim.cancel()};
 }
 window.addEventListener('resize',()=>positionNavIndicator(false));
+/* Ilha encolhe ao rolar pra baixo e volta ao rolar pra cima/topo.
+ * O estado vive fora do DOM porque o shell remonta a navegação a
+ * cada troca de página; a classe é reaplicada no shell(). */
+let navCompact=false,navLastY=window.scrollY||0,navScrollTick=false;
+function applyNavCompact(){const n=document.querySelector('.bottom-nav');if(n)n.classList.toggle('nav-compact',navCompact)}
+window.addEventListener('scroll',()=>{if(navScrollTick)return;navScrollTick=true;requestAnimationFrame(()=>{navScrollTick=false;const y=window.scrollY||0,dy=y-navLastY;if(y<70)navCompact=false;else if(dy>10)navCompact=true;else if(dy<-10)navCompact=false;if(Math.abs(dy)>4)navLastY=y;applyNavCompact()})},{passive:true});
+/* Deslizar muda de aba: gesto claramente horizontal na área principal
+ * troca pra aba vizinha (a pílula acompanha pelo glide de sempre).
+ * Não briga com rolagem vertical (pan-y), galeria, sliders horizontais,
+ * slide options dos cartões nem campos: quem tem gesto horizontal
+ * próprio fica fora. Sem completar o limiar, volta com elástico. */
+const TAB_ORDER=['imoveis','precos-datas','revisar'];
+function uxSwipeTabs(mainEl){
+ if(!mainEl||mainEl.dataset.uxTabs)return;mainEl.dataset.uxTabs='1';
+ let sx=0,sy=0,dx=0,active=false,drag=false;
+ const excluded=t=>!t||!t.closest||t.closest('input,textarea,select,[contenteditable],a,button,.cover-gallery,.owner-cards,.home-card,.review-card,.backdrop,.profile-menu,.menu,.cal-grid,.cal-alpha-rail,[data-review-swipe]');
+ const hScrollable=t=>{let el=t;while(el&&el!==mainEl){if(el.scrollWidth>el.clientWidth+6){const ox=getComputedStyle(el).overflowX;if(ox==='auto'||ox==='scroll')return true}el=el.parentElement}return false};
+ mainEl.addEventListener('pointerdown',e=>{active=false;drag=false;dx=0;
+  if(e.pointerType==='mouse')return;
+  if(!TAB_ORDER.includes(state.page))return;
+  if(document.querySelector('.backdrop,.crop-backdrop,.room-backdrop'))return;
+  if(excluded(e.target)||hScrollable(e.target))return;
+  sx=e.clientX;sy=e.clientY;active=true;
+ },{passive:true});
+ mainEl.addEventListener('pointermove',e=>{if(!active)return;const mx=e.clientX-sx,my=e.clientY-sy;
+  if(!drag){if(Math.abs(my)>10&&Math.abs(my)>=Math.abs(mx)){active=false;return}
+   if(Math.abs(mx)<18||Math.abs(mx)<Math.abs(my)*1.8)return;drag=true}
+  dx=mx;const shown=Math.sign(dx)*Math.min(30,Math.abs(dx)*.32);
+  const c=document.querySelector('#content');if(c){c.style.transition='none';c.style.transform='translateX('+shown+'px)'}
+ },{passive:true});
+ const end=()=>{if(!active)return;active=false;const c=document.querySelector('#content');
+  if(c){c.style.transition='transform .32s cubic-bezier(.22,1.36,.36,1)';c.style.transform='';
+   setTimeout(()=>{if(c.isConnected){c.style.transition=''}},340)}
+  if(!drag)return;drag=false;
+  if(Math.abs(dx)<72)return;
+  const idx=TAB_ORDER.indexOf(state.page),next=idx+(dx<0?1:-1);
+  if(next<0||next>=TAB_ORDER.length)return;
+  state.page=TAB_ORDER[next];if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}
+  navCompact=false;shell();window.scrollTo(0,0);
+ };
+ mainEl.addEventListener('pointerup',end,{passive:true});
+ mainEl.addEventListener('pointercancel',end,{passive:true});
+}
 function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
@@ -338,7 +381,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){button.disabled=false;button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();loadAnalyticsBadge();}
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal">${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open))};profileBtn.onclick=e=>{e.stopPropagation();setMenu(profileMenu.hidden)};profileMenu.onclick=e=>e.stopPropagation();const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme()};const logoutBtn=document.querySelector('#profile-logout');if(logoutBtn)logoutBtn.onclick=()=>{try{sessionStorage.removeItem(ACCOUNT_SWITCH_FLAG)}catch{}db.auth.signOut()};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -795,7 +838,7 @@ function analyticsHomeName(id) {
 }
 const analyticsClickLabels = {
   share_click: 'Compartilhar/copiar', expand_click: 'Ver mais', location_click: 'Localização',
-  gallery_open: 'Galeria', counter_click: 'Contador de fotos', slider_open: 'Slider de fotos', slider_nav: 'Navegação no slider', room_click: 'Fotos de cômodo', like_click: 'Gostei', dislike_click: 'Não gostei', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Quero reservar', phone_click: 'Telefone', contact_click: 'Contato',
+  gallery_open: 'Galeria', counter_click: 'Contador de fotos', slider_open: 'Slider de fotos', slider_nav: 'Navegação no slider', room_click: 'Fotos de cômodo', like_click: 'Gostei', dislike_click: 'Não gostei', reaction_remove: 'Removeu o like/dislike', reserve_click: 'Falar com o corretor', phone_click: 'Telefone', contact_click: 'Contato',
   availability_click: 'Disponibilidade'
 };
 const analyticsSectionLabel = { fotos: 'viu as fotos', descricao: 'leu a descrição', contato: 'chegou ao contato', fim: 'foi até o fim' };
@@ -1239,7 +1282,7 @@ function analyticsEventLabel(event) {
   if (event.tipo === 'like_click') return 'Deu like (Gostei)';
   if (event.tipo === 'dislike_click') return 'Deu dislike (Não gostei)';
   if (event.tipo === 'reaction_remove') return 'Removeu o like/dislike';
-  if (event.tipo === 'reserve_click') return 'Tocou em Quero reservar';
+  if (event.tipo === 'reserve_click') return 'Tocou em Falar com o corretor';
   if (event.tipo === 'room_click') { const roomPhrase = { sala: 'da Sala', cozinha: 'da Cozinha', quarto: 'do Quarto', suite: 'da Suíte', banheiro: 'do Banheiro', piscina: 'da Piscina', sauna: 'da Sauna', varanda: 'da Varanda', 'area-externa': 'da Área externa', fachada: 'da Fachada', outros: 'de outros espaços' }; return 'Viu fotos ' + (roomPhrase[event.ambiente] || 'do cômodo'); }
   if (event.tipo === 'engagement') {
     const parts = [

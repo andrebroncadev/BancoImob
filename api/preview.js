@@ -279,31 +279,28 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       '<div class="mosaic">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div>' +
       '<div class="strip">' + rest.map((item, i) => figureHtml(item, i + 1)).join('') + '</div></section>'
     : '';
-  const factsHtml = facts.map(fact => '<span class="fact">' + escapeHtml(fact) + '</span>').join('');
+  const factsHtml = facts.map((fact, i) => '<span class="fact assemble" style="--i:' + i + '">' + escapeHtml(fact) + '</span>').join('');
   const amenityRoom = { 'piscina': 'piscina', 'piscina privativa': 'piscina', 'sauna': 'sauna', 'varanda': 'varanda', 'churrasqueira': 'area-externa' };
   const amenitiesHtml = amenities.length
-    ? '<section class="section"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map(item => {
+    ? '<section class="section"><div class="section-head"><span class="kicker">Conforto e lazer</span><h2>Comodidades</h2></div><div class="tags">' + amenities.map((item, i) => {
         const room = amenityRoom[String(item).toLowerCase()];
         return room && roomsPresent.some(r => r.slug === room)
-          ? '<button type="button" class="tag-btn" data-room="' + room + '">' + escapeHtml(item) + ' · ver fotos</button>'
-          : '<span>' + escapeHtml(item) + '</span>';
+          ? '<button type="button" class="tag-btn assemble" style="--i:' + i + '" data-room="' + room + '">' + escapeHtml(item) + ' · ver fotos</button>'
+          : '<span class="assemble" style="--i:' + i + '">' + escapeHtml(item) + '</span>';
       }).join('') + '</div></section>'
     : '';
-  /* Quero reservar: abre o WhatsApp do Andre com uma mensagem curta,
-   * só quebrando o gelo, com o nome do anúncio (título público, nunca
-   * o apelido privado). Sem lista de dados: a pessoa pede o que
-   * precisa enviar e o Andre conduz. Sem BANCOIMOB_WHATSAPP_NUMBER
-   * configurada, o botão não aparece — nunca número inventado. */
+  /* Falar com o corretor: abre o WhatsApp dele com a caixa de
+   * mensagem VAZIA (sem ?text=) — só abre o contato, quem escreve é
+   * a pessoa. "Reservar" era forte demais (pedido do Andre).
+   * Sem número configurado, o botão não aparece. */
   const broker = listing?.corretor && typeof listing.corretor === 'object' ? listing.corretor : {};
   const hasBrokerProfile = Boolean(broker.nome || broker.creci || broker.foto_url);
   const whatsNumber = String(broker.whatsapp || (!hasBrokerProfile ? process.env.BANCOIMOB_WHATSAPP_NUMBER : '') || '').replace(/\D/g, '');
-  const reserveMessage = [
-    'Olá! Quero reservar o anúncio “' + name + '”. Me conta o que você precisa que eu te envie para fazer a reserva?',
-    origin + '/imovel/' + id + (UUID.test(String(brokerId || '')) ? '?corretor=' + encodeURIComponent(brokerId) : '')
-  ].join('\n');
+  const brokerFirstName = String(broker.nome || '').trim().split(/\s+/)[0] || '';
+  const talkLabel = brokerFirstName ? 'Falar com ' + brokerFirstName : 'Falar com o corretor';
   const whatsIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.6.2-.9l.5-.6c.1-.2.1-.4 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.9.9-1.1 2.2-.2 3.9a11.6 11.6 0 0 0 4.5 4c1.7.8 2.4.9 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2 0-.1-.2-.2-.5-.3z"/></svg>';
   const reserveHtml = /^\d{10,15}$/.test(whatsNumber)
-    ? '<div class="reserve-bar"><a class="reserve-btn" id="reserve-btn" href="https://wa.me/' + whatsNumber + '?text=' + encodeURIComponent(reserveMessage) + '" target="_blank" rel="noopener">' + whatsIcon + '<span>Quero reservar</span></a></div><div class="reserve-spacer" aria-hidden="true"></div>'
+    ? '<div class="reserve-bar"><a class="reserve-btn" id="reserve-btn" href="https://wa.me/' + whatsNumber + '" target="_blank" rel="noopener">' + whatsIcon + '<span>' + escapeHtml(talkLabel) + '</span></a></div><div class="reserve-spacer" aria-hidden="true"></div>'
     : '';
   const documentUrl = (() => {
     try {
@@ -559,6 +556,26 @@ button{transition:transform .12s ease,opacity .15s ease,box-shadow .15s ease}
 button:hover{opacity:.92}
 button:active,a:active{transform:scale(.98)}
 a:focus-visible,button:focus-visible{outline:2px solid #2f6fb2;outline-offset:2px;border-radius:8px}
+
+/* ===== Layered shadows + anúncio se montando (2026-12-18) =====
+ * Sombras em camadas: várias sombras suaves empilhadas (contato,
+ * ambiente e profundidade), tintadas de navy no claro e pretas no
+ * escuro. Comodidades deslizam da direita e assentam onde já ficam
+ * (facts no hero, tags abaixo), em sequência curta, uma vez só;
+ * depois tudo estático. Botão de WhatsApp sobe do bottom crescendo. */
+:root{--shadow-layered:0 1px 2px rgba(23,52,91,.06),0 4px 10px rgba(23,52,91,.07),0 12px 28px rgba(23,52,91,.10),0 28px 56px rgba(23,52,91,.10);--shadow-layered-sm:0 1px 2px rgba(23,52,91,.05),0 3px 8px rgba(23,52,91,.07),0 10px 24px rgba(23,52,91,.09);--shadow-layered-btn:0 1px 2px rgba(15,60,35,.10),0 4px 12px rgba(15,60,35,.14),0 14px 32px rgba(15,60,35,.18)}
+body{overflow-x:hidden}
+.hero{box-shadow:var(--shadow-layered)}
+.description,.creci-card,.review-card{box-shadow:var(--shadow-layered-sm)}
+.reactions,.photo-count,.gallery-btn,.room-chip,.tags span,.tags .tag-btn,.mosaic figure,.strip figure{box-shadow:var(--shadow-layered-sm)}
+.reserve-btn{box-shadow:var(--shadow-layered-btn)}
+.broker-contact-card img,.broker-contact-placeholder{box-shadow:var(--shadow-layered-sm)}
+@keyframes assemble-in{from{opacity:0;transform:translateX(64px)}60%{opacity:1}to{opacity:1;transform:none}}
+.assemble{animation:assemble-in .55s cubic-bezier(.22,1.2,.36,1) backwards;animation-delay:calc(120ms + var(--i,0)*55ms)}
+@keyframes talk-rise{from{opacity:0;transform:translateY(88px) scale(.78)}60%{opacity:1}to{opacity:1;transform:none}}
+.reserve-btn{animation:talk-rise .6s cubic-bezier(.22,1.3,.36,1) .35s backwards;transform-origin:left bottom}
+@media (prefers-color-scheme:dark){:root{--shadow-layered:0 1px 2px rgba(0,0,0,.35),0 4px 10px rgba(0,0,0,.32),0 12px 28px rgba(0,0,0,.36),0 28px 56px rgba(0,0,0,.40);--shadow-layered-sm:0 1px 2px rgba(0,0,0,.32),0 3px 8px rgba(0,0,0,.30),0 10px 24px rgba(0,0,0,.34);--shadow-layered-btn:0 1px 2px rgba(0,0,0,.40),0 4px 12px rgba(0,0,0,.38),0 14px 32px rgba(0,0,0,.44)}}
+@media (prefers-reduced-motion:reduce){.assemble,.reserve-btn{animation:none}}
 </style>
 </head>
 <body>
@@ -958,7 +975,7 @@ ${foto ? '<img src="' + escapeHtml(foto) + '" alt="Foto de ' + escapeHtml(nome) 
 
 ${docHtml}
 
-${/^\d{10,15}$/.test(whats) ? '<p style="text-align:center"><a class="btn" href="https://wa.me/' + whats + '?text=' + encodeURIComponent('Olá, ' + nome + '! Vi sua página do CRECI e quero falar sobre uma reserva.') + '" target="_blank" rel="noopener">Falar com ' + escapeHtml(nome.split(' ')[0]) + ' no WhatsApp</a></p>' : ''}
+${/^\d{10,15}$/.test(whats) ? '<p style="text-align:center"><a class="btn" href="https://wa.me/' + whats + '" target="_blank" rel="noopener">Falar com ' + escapeHtml(nome.split(' ')[0]) + ' no WhatsApp</a></p>' : ''}
 <footer>BancoImob · Atendimento com corretor registrado no CRECI</footer>
 </main>
 </body>
