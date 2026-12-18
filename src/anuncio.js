@@ -12,15 +12,13 @@ const db = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey, {
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
 }[char]));
-const isVideo = item => /^video(?::|$)/i.test(String(item?.legenda || '')) ||
-  /(?:youtube\.com|youtu\.be|vimeo\.com)/i.test(String(item?.url || '')) ||
-  /\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(String(item?.url || ''));
-// Capa (poster) do vídeo: legenda "VIDEO:<url do poster>"; YouTube tem
-// miniatura pública derivável. Vídeo antigo sem poster usa o 1º frame.
+// Vídeo é só YouTube incorporado; registro antigo de arquivo fica fora.
+const isVideo = item => Boolean(videoUrl(item?.url));
+const isLegacyVideo = item => !isVideo(item) && (/^video(?::|$)/i.test(String(item?.legenda || '')) ||
+  /\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(String(item?.url || '')));
+// Miniatura pública do YouTube derivável do link.
 const posterUrl = item => {
-  const match = String(item?.legenda || '').match(/^video:(https?:\/\/\S+)$/i);
-  if (match) return match[1];
-  const yt = String(item?.url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^/?&]+)/);
+  const yt = String(item?.url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([^/?&]+)/);
   return yt ? 'https://img.youtube.com/vi/' + yt[1] + '/hqdefault.jpg' : '';
 };
 const videoUrl = raw => {
@@ -28,13 +26,9 @@ const videoUrl = raw => {
     const url = new URL(raw);
     const host = url.hostname.replace(/^www\./,'');
     if (host === 'youtu.be') return 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(url.pathname.split('/').filter(Boolean)[0] || '');
-    if (['youtube.com','m.youtube.com','youtube-nocookie.com'].includes(host)) {
-      const videoId = url.searchParams.get('v') || url.pathname.match(/\/(?:embed|shorts)\/([^/?]+)/)?.[1];
+    if (['youtube.com','m.youtube.com','music.youtube.com','youtube-nocookie.com'].includes(host)) {
+      const videoId = url.searchParams.get('v') || url.pathname.match(/\/(?:embed|shorts|live)\/([^/?]+)/)?.[1];
       return videoId ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(videoId) : '';
-    }
-    if (['vimeo.com','player.vimeo.com'].includes(host)) {
-      const videoId = url.pathname.match(/\/(?:video\/)?(\d+)/)?.[1];
-      return videoId ? 'https://player.vimeo.com/video/' + videoId : '';
     }
   } catch {}
   return '';
@@ -207,7 +201,7 @@ async function render() {
 
 function renderListing(home, media) {
   const photos = (media || []).filter(item => item.url);
-  const images = photos.filter(item => !isVideo(item));
+  const images = photos.filter(item => !isVideo(item) && !isLegacyVideo(item));
   const videos = photos.filter(isVideo);
   const cover = images.find(item => item.capa) || images[0] || null;
   const heroVideo = !cover ? (videos[0] || null) : null;
@@ -285,9 +279,7 @@ function renderListing(home, media) {
   const hero = cover
     ? '<img class="hero-photo" src="' + esc(cover.url) + '" alt="Foto de capa de ' + esc(title) + '" fetchpriority="high" decoding="async">'
     : heroVideo
-      ? (videoUrl(heroVideo.url)
-        ? '<iframe class="hero-video" src="' + esc(videoUrl(heroVideo.url)) + '" title="Vídeo do imóvel" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
-        : '<video class="hero-video" src="' + esc(heroVideo.url) + '"' + (posterUrl(heroVideo) ? ' poster="' + esc(posterUrl(heroVideo)) + '"' : '') + ' controls playsinline preload="metadata"></video>')
+      ? '<iframe class="hero-video" src="' + esc(videoUrl(heroVideo.url)) + '" title="Vídeo do imóvel" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
       : '<div class="empty-photo">Foto de capa ainda não cadastrada</div>';
   const rest = ordered.slice(1);
   // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
@@ -302,9 +294,8 @@ function renderListing(home, media) {
   const videoGallery = videos.length
     ? '<section class="section"><div class="section-head"><div class="section-kicker">Em vídeo</div><h2>Vídeos do imóvel</h2></div><div class="videos">' + videos.map((item, index) => {
       const embed = videoUrl(item.url);
-      return '<figure>' + (embed
-        ? '<iframe src="' + esc(embed) + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>'
-        : '<video src="' + esc(item.url) + '"' + (posterUrl(item) ? ' poster="' + esc(posterUrl(item)) + '"' : '') + ' controls playsinline preload="metadata"></video>') +
+      return '<figure>' +
+        '<iframe src="' + esc(embed) + '" title="Vídeo do imóvel ' + (index + 1) + '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>' +
         '<figcaption>Vídeo ' + (index + 1) + '</figcaption></figure>';
     }).join('') + '</div></section>'
     : '';

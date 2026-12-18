@@ -10,16 +10,14 @@ function isPublicImage(photo) {
     const u = new URL(photo.url);
     return u.protocol === 'https:' &&
       !/\.(mp4|mov|webm|m4v|avi|m3u8)$/i.test(u.pathname) &&
-      !/(youtube\.com|youtu\.be|vimeo\.com)/i.test(u.hostname);
+      !/(youtube\.com|youtu\.be)/i.test(u.hostname);
   } catch { return false; }
 }
 
-// Vídeo no anúncio: legenda "VIDEO" ou "VIDEO:<url do poster (capa)>".
-// Sem fotos, a capa do vídeo vira a capa do anúncio (hero e og:image).
+// Vídeo no anúncio é só YouTube incorporado (sem link, sem opção de
+// vídeo). Registro antigo de arquivo/Vimeo fica fora da exibição.
 function videoPosterUrl(photo) {
-  const match = String(photo?.legenda || '').match(/^video:(https?:\/\/\S+)$/i);
-  if (match) return match[1];
-  const yt = String(photo?.url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^/?&]+)/);
+  const yt = String(photo?.url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/))([^/?&]+)/);
   return yt ? 'https://img.youtube.com/vi/' + yt[1] + '/hqdefault.jpg' : '';
 }
 
@@ -29,21 +27,16 @@ function videoEmbedUrl(raw) {
     if (!['https:', 'http:'].includes(u.protocol)) return '';
     const host = u.hostname.toLowerCase().replace(/^www\./, '');
     if (host === 'youtu.be') { const id = u.pathname.split('/').filter(Boolean)[0]; return id ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) : ''; }
-    if (['youtube.com', 'm.youtube.com', 'youtube-nocookie.com'].includes(host)) {
-      const id = u.searchParams.get('v') || u.pathname.match(/\/(?:embed|shorts)\/([^/?]+)/)?.[1];
+    if (['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com'].includes(host)) {
+      const id = u.searchParams.get('v') || u.pathname.match(/\/(?:embed|shorts|live)\/([^/?]+)/)?.[1];
       return id ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) : '';
     }
-    if (['vimeo.com', 'player.vimeo.com'].includes(host)) {
-      const id = u.pathname.match(/\/(?:video\/)?(\d+)/)?.[1];
-      return id ? 'https://player.vimeo.com/video/' + id : '';
-    }
-    return /\.(mp4|webm|mov|m4v)$/i.test(u.pathname) ? u.href : '';
+    return '';
   } catch { return ''; }
 }
 
 function isPublicVideo(photo) {
-  if (!photo?.url) return false;
-  return /^video(?::|$)/i.test(String(photo.legenda || '')) || Boolean(videoEmbedUrl(photo.url));
+  return Boolean(photo?.url && videoEmbedUrl(photo.url));
 }
 
 function isSupabaseStorageImage(photo) {
@@ -348,14 +341,10 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
     ? '<div class="hero-placeholder">Fotos em breve</div>'
     : heroItem.type === 'image'
       ? '<img class="hero-image" src="' + escapeHtml(heroItem.url) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async">' + (heroItem.ambiente ? '<span class="room-tag room-tag-hero">' + roomLabelOf(heroItem.ambiente) + '</span>' : '')
-      : heroItem.poster
-        ? '<img class="hero-image" src="' + escapeHtml(heroItem.poster) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async"><span class="hero-play" aria-hidden="true">▶</span>'
-        : heroItem.embed && !/\.(mp4|webm|mov|m4v)(?:$|\?)/i.test(heroItem.embed)
-          ? '<div class="hero-placeholder">Vídeo do imóvel</div><span class="hero-play" aria-hidden="true">▶</span>'
-          : '<video class="hero-image" src="' + escapeHtml(heroItem.url) + '" preload="metadata" muted playsinline></video><span class="hero-play" aria-hidden="true">▶</span>';
+      : '<img class="hero-image" src="' + escapeHtml(heroItem.poster) + '" alt="' + escapeHtml(name) + '" fetchpriority="high" decoding="async"><span class="hero-play" aria-hidden="true">▶</span>';
   // Sem figcaption: nenhum nome de foto na galeria. O índice é a posição
   // dentro de `ordered` (a capa é 0), não dentro de `rest`. Vídeo entra
-  // como miniatura (poster) com play; o arquivo só carrega no lightbox.
+  // como miniatura do YouTube com play; o embed só carrega no lightbox.
   const figureHtml = (item, index) => item.type === 'video'
     ? '<figure class="video-figure" data-lb="' + index + '"' + (item.ambiente ? ' data-ambiente="' + item.ambiente + '"' : '') + '>' +
       (item.poster
@@ -695,7 +684,7 @@ html{scroll-behavior:smooth}
 .video-thumb-placeholder{display:grid;place-items:center;width:100%;aspect-ratio:4/3;background:linear-gradient(140deg,#273d5b,#17345b);color:#e8d6aa;font-size:13px;font-weight:700}
 .photo-grid-body figure{position:relative}
 .photo-grid-body .video-thumb-placeholder{aspect-ratio:16/9}
-.lightbox video,.lightbox iframe{width:min(100%,1100px);max-height:100%;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:8px;background:#111}
+.lightbox iframe{width:min(100%,1100px);max-height:100%;aspect-ratio:16/9;object-fit:contain;border:0;border-radius:8px;background:#111}
 @media(max-width:700px){.lb-stage{padding:64px 10px 8px}.lightbox-bar{padding-left:12px;padding-right:12px}.lightbox-bar button{padding:12px 6px;font-size:14px}.lb-hint{font-size:12px;max-width:calc(100vw - 24px)}}
 .lightbox [hidden]{display:none!important}
 @media(max-width:700px){
@@ -808,18 +797,16 @@ ${avaliar?'':reserveHtml}
 <div class="lightbox" id="lightbox" role="dialog" aria-label="Fotos do imóvel" aria-hidden="true">
 <button class="lightbox-close" id="lightbox-close" aria-label="Fechar">×</button>
 <div class="lb-stage"><img id="lightbox-img" src="" alt="" decoding="async">
-<video id="lightbox-video" controls playsinline preload="none" hidden></video>
 <iframe id="lightbox-frame" title="Vídeo do imóvel" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen hidden></iframe></div>
 <div class="lb-hint" id="lightbox-hint" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11.5V6a1.8 1.8 0 0 1 3.6 0v4.5"/><path d="M12.6 10.5V5.2a1.8 1.8 0 0 1 3.6 0V12"/><path d="M16.2 11V7a1.8 1.8 0 0 1 3.6 0v6.5c0 4-2.6 7-6.8 7S6 17.8 5 14.6L3.6 10.4A1.8 1.8 0 0 1 6.9 9L9 12"/></svg><span>Deslize o dedo ou toque em Próxima</span></div>
 <div class="lightbox-bar"><div class="lb-scrub" id="lightbox-scrub" role="slider" aria-label="Escolher foto"><span id="lightbox-caption"></span><span class="lb-scrub-track"><i id="lightbox-scrub-fill"></i><b id="lightbox-scrub-thumb"></b></span></div><div class="lb-buttons"><button id="lightbox-prev" type="button">‹ Anterior</button><button id="lightbox-close-bottom" type="button">Fechar</button><button id="lightbox-next" type="button">Próxima ›</button></div></div>
 </div>
 <script>
 (function(){
-var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var vid=document.getElementById('lightbox-video');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var sliderFilter='';var ROOM_LABELS={fachada:'Fachada',piscina:'Piscina',sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',varanda:'Varanda',churrasqueira:'Churrasqueira',sauna:'Sauna','area-externa':'Área externa',garagem:'Garagem',vista:'Vista',outros:'Outros'};
-function stopMedia(){if(vid){vid.pause();vid.removeAttribute('src');vid.load();}if(frame)frame.removeAttribute('src');}
-function show(n){if(!view.length)return;i=(n+view.length)%view.length;var item=view[i];stopMedia();img.hidden=true;vid.hidden=true;frame.hidden=true;
-if(item.type==='video'&&item.embed&&!/\\.(mp4|webm|mov|m4v)(?:$|\\?)/i.test(item.embed)){frame.src=item.embed;frame.hidden=false;}
-else if(item.type==='video'){vid.src=item.url;if(item.poster)vid.poster=item.poster;else vid.removeAttribute('poster');vid.hidden=false;}
+var LB=${lightboxData};var box=document.getElementById('lightbox');var img=document.getElementById('lightbox-img');var frame=document.getElementById('lightbox-frame');var cap=document.getElementById('lightbox-caption');var i=0;var sx=null;var view=LB;var gridFilter='';var sliderFilter='';var ROOM_LABELS={fachada:'Fachada',piscina:'Piscina',sala:'Sala',cozinha:'Cozinha',quarto:'Quarto',suite:'Suíte',banheiro:'Banheiro',varanda:'Varanda',churrasqueira:'Churrasqueira',sauna:'Sauna','area-externa':'Área externa',garagem:'Garagem',vista:'Vista',outros:'Outros'};
+function stopMedia(){if(frame)frame.removeAttribute('src');}
+function show(n){if(!view.length)return;i=(n+view.length)%view.length;var item=view[i];stopMedia();img.hidden=true;frame.hidden=true;
+if(item.type==='video'&&item.embed){frame.src=item.embed;frame.hidden=false;}
 else{img.src=item.url;img.alt='Foto do imóvel';img.hidden=false;}
 cap.textContent=(i+1)+' / '+view.length+(item.ambiente&&ROOM_LABELS[item.ambiente]?' · '+ROOM_LABELS[item.ambiente]:'');var ratio=view.length>1?(i/(view.length-1)):0;if(scrubFill)scrubFill.style.width=(ratio*100)+'%';if(scrubThumb)scrubThumb.style.left=(ratio*100)+'%';if(scrub)scrub.style.display=view.length>1?'':'none';if(hint)hint.hidden=hintSeen||view.length<2;box.classList.add('open');box.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';}
 function hide(){stopMedia();box.classList.remove('open');box.setAttribute('aria-hidden','true');document.body.style.overflow='';}

@@ -510,7 +510,8 @@ async function handler(req, res) {
     if (videoRaw) {
       try {
         const candidate = new URL(videoRaw, current);
-        if (candidate.protocol === 'https:') video = candidate.toString();
+        // Vídeo só do YouTube: arquivo/Vimeo da origem não entra.
+        if (candidate.protocol === 'https:' && /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(candidate.hostname)) video = candidate.toString();
       } catch {}
     }
     // Remove interface chrome before extracting text so the importer receives listing details, not page controls.

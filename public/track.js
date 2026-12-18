@@ -133,7 +133,7 @@
       }
       function resolveScroller(target) {
         if (!target || !target.closest) return null;
-        if (target.closest('input,select,textarea,iframe,video,[contenteditable="true"],.lightbox,.lb-scrub,.bi-name-wrap')) return null;
+        if (target.closest('input,select,textarea,iframe,[contenteditable="true"],.lightbox,.lb-scrub,.bi-name-wrap')) return null;
         var horiz = target.closest('.strip,.room-chips');
         if (horiz) return { el: horiz, axis: 'x', target: horiz, maxPull: 84 };
         return verticalConfig(target);
@@ -857,7 +857,7 @@
     function photoSurface(event) {
       var t = event.target;
       if (!t.closest) return null;
-      if (t.closest('[data-reactions],.bi-heart-btn,button,a,video,iframe,#photo-count,#gallery-open,.lb-scrub,.lightbox-bar,.photo-grid-head')) return null;
+      if (t.closest('[data-reactions],.bi-heart-btn,button,a,iframe,#photo-count,#gallery-open,.lb-scrub,.lightbox-bar,.photo-grid-head')) return null;
       var fig = t.closest('[data-lb],[data-grid-lb]');
       if (fig) return { el: fig, hold: true };
       var lbImg = t.closest('#lightbox-img');
@@ -914,7 +914,7 @@
       wireHeart();
       watchCaption();
       measureScroll();
-      if (document.querySelector('#hero img, #hero video, .hero-photo, .hero-video')) notePhoto(0, 0);
+      if (document.querySelector('#hero img, .hero-photo')) notePhoto(0, 0);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
     else wire();
