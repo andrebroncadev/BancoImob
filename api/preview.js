@@ -855,6 +855,7 @@ html{scroll-behavior:smooth}
 a,button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 a{transition:opacity .15s cubic-bezier(.22,1,.36,1)}
 a:hover{opacity:.82;text-decoration:underline;text-underline-offset:3px}
+a.broker-instagram,a.broker-instagram:hover,a.broker-instagram:focus,a.broker-instagram:active{text-decoration:none}
 button{transition:transform .14s cubic-bezier(.22,1,.36,1),opacity .15s cubic-bezier(.22,1,.36,1),box-shadow .15s cubic-bezier(.22,1,.36,1)}
 button:hover{opacity:.92}
 button:active,a:active{transform:scale(.97)}
@@ -1280,7 +1281,7 @@ function instagramLinkHtml(handle, url, style) {
   if (!href && clean) href = 'https://instagram.com/' + clean;
   if (!clean && !href) return '';
   const label = clean ? '@' + clean : 'Instagram';
-  return '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer" style="' + style + '">' + IG_LOGO + '<span>' + escapeHtml(label) + '</span></a>';
+  return '<a class="broker-instagram" href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer" style="' + style + '">' + IG_LOGO + '<span>' + escapeHtml(label) + '</span></a>';
 }
 
 async function getBrokerProfile(brokerId) {
@@ -1369,6 +1370,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:8px 0}
 .btn{display:inline-block;margin-top:14px;background:#1e6b4a;color:#fff;text-decoration:none;font-weight:700;border-radius:999px;padding:13px 22px}
 .btn.secondary{background:#17345b}
 .small{font-size:14px;color:#5b6f84}
+a.broker-instagram,a.broker-instagram:hover,a.broker-instagram:focus,a.broker-instagram:active{text-decoration:none}
 footer{text-align:center;color:#5b6f84;font-size:14px;margin-top:28px}
 @media(prefers-color-scheme:dark){body{background:#101820;color:#e6edf5}.card{background:#182635;border-color:#2a3d52}h1,h2,.broker b{color:#cfe2f5}.lead,.small,footer{color:#a9bccd}.chevron{background:#ffffff;color:#17345b;border-color:#ffffff;box-shadow:0 4px 14px rgba(0,0,0,.40)}}
 </style>
