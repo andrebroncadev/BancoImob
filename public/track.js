@@ -13,6 +13,292 @@
     var imovelId = (pathMatch && pathMatch[1]) || new URLSearchParams(location.search).get('id') || '';
     if (!UUID.test(imovelId)) return;
 
+    /* ===== Elástico abençoado no anúncio (2026-12-18) =====
+     * Mesmo motor do BancoImob (src/elastic.js), aqui embutido porque o
+     * anúncio público é HTML do servidor e este é o script que ele e o
+     * anúncio interno já carregam. Resistência progressiva, spring
+     * ~0,5s interrompível, clique suprimido após puxada (double-tap de
+     * like continua: toque sem arrastar não é puxada), reduced-motion
+     * desliga. Onde: página do anúncio, faixa de fotos e chips de
+     * cômodo nas pontas, grade de fotos. Lightbox fica fora: o deslize
+     * de foto manda. */
+    (function biElasticAnuncio() {
+      try {
+        var style = document.createElement('style');
+        style.textContent =
+          'html,body{overscroll-behavior-y:none}' +
+          '.strip,.room-chips{overscroll-behavior-x:contain}' +
+          '.photo-grid-body{overscroll-behavior:contain}' +
+          '.bi-elastic-active{--bi-pull-x:0px;--bi-pull-y:0px}' +
+          '.bi-elastic-active>*{transform:translate3d(var(--bi-pull-x,0px),var(--bi-pull-y,0px),0);transition:none!important;will-change:transform}';
+        (document.head || document.documentElement).appendChild(style);
+      } catch (e) {}
+
+      /*BI_ELASTIC_MATH_START*/
+      var M = (function () {
+        function resist(raw, maxPull) {
+          if (!raw) return 0;
+          var a = Math.abs(raw);
+          return Math.sign(raw) * maxPull * (1 - Math.exp(-a / (maxPull * 1.15)));
+        }
+        function inverseResist(visual, maxPull) {
+          if (!visual) return 0;
+          var ratio = Math.min(.985, Math.abs(visual) / maxPull);
+          return Math.sign(visual) * (-maxPull * 1.15 * Math.log(1 - ratio));
+        }
+        function pullStep(state, delta) {
+          var raw = state.raw, scroll = state.scroll,
+            maxScroll = state.maxScroll, manual = state.manual;
+          function clampScroll(v) { return Math.max(0, Math.min(maxScroll, v)); }
+          function scrollStep(d) {
+            var desired = -d;
+            var next = clampScroll(scroll + desired);
+            var actual = next - scroll;
+            scroll = next;
+            var leftover = -(desired - actual);
+            if (leftover) raw = leftover;
+            return true;
+          }
+          var prevent = false;
+          if (raw !== 0) {
+            var nextRaw = raw + delta;
+            if ((raw > 0 && nextRaw <= 0) || (raw < 0 && nextRaw >= 0)) {
+              raw = 0; manual = true;
+              prevent = scrollStep(nextRaw);
+            } else { raw = nextRaw; prevent = true; }
+          } else if (manual) {
+            prevent = scrollStep(delta);
+          } else if ((scroll <= 0 && delta > 0) || (scroll >= maxScroll - .5 && delta < 0)) {
+            raw = delta; prevent = true;
+          }
+          return { raw: raw, scroll: scroll, maxScroll: maxScroll, manual: manual, prevent: prevent };
+        }
+        function springStep(state, dtMs) {
+          var k = 180, c = 18.5, x = state.x, v = state.v;
+          var steps = 4, dt = Math.min(32, Math.max(1, dtMs)) / 1000 / steps;
+          for (var i = 0; i < steps; i++) {
+            var a = -k * x - c * v;
+            v += a * dt; x += v * dt;
+          }
+          return { x: x, v: v, done: Math.abs(x) < .4 && Math.abs(v) < 14 };
+        }
+        return { resist: resist, inverseResist: inverseResist, pullStep: pullStep, springStep: springStep };
+      })();
+      /*BI_ELASTIC_MATH_END*/
+
+      var reducedMq = window.matchMedia
+        ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+      var spring = null, momentum = null, suppressClickUntil = 0, g = null;
+      document.addEventListener('click', function (e) {
+        if (Date.now() < suppressClickUntil) {
+          e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0;
+        }
+      }, true);
+      function cancelSpring(clearIt) {
+        if (!spring) return null;
+        cancelAnimationFrame(spring.raf);
+        var s = spring; spring = null;
+        if (clearIt) s.clear();
+        return s;
+      }
+      function cancelMomentum() {
+        if (momentum) { cancelAnimationFrame(momentum.raf); momentum = null; }
+      }
+      function startSpring(apply, clear, x, v, target) {
+        cancelSpring(true);
+        var s = { apply: apply, clear: clear, x: x, v: v, target: target, raf: 0, last: performance.now() };
+        spring = s;
+        var frame = function (now) {
+          if (spring !== s) return;
+          var next = M.springStep(s, now - s.last);
+          s.last = now; s.x = next.x; s.v = next.v;
+          if (next.done) { spring = null; clear(); return; }
+          apply(s.x);
+          s.raf = requestAnimationFrame(frame);
+        };
+        s.raf = requestAnimationFrame(frame);
+      }
+      function verticalConfig(target) {
+        var grid = target.closest('.photo-grid');
+        if (grid && grid.classList.contains('open')) {
+          var body = grid.querySelector('.photo-grid-body');
+          return body ? { el: body, axis: 'y', target: body, maxPull: 88 } : null;
+        }
+        if (document.body.style.overflow === 'hidden') return null;
+        if (document.querySelector('.photo-grid.open,.lightbox.open,.bi-name-wrap')) return null;
+        var content = document.querySelector('main.container,.page');
+        if (content && content.contains(target))
+          return { el: document.scrollingElement || document.documentElement, axis: 'y', target: content, maxPull: 104, page: true };
+        return null;
+      }
+      function resolveScroller(target) {
+        if (!target || !target.closest) return null;
+        if (target.closest('input,select,textarea,iframe,video,[contenteditable="true"],.lightbox,.lb-scrub,.bi-name-wrap')) return null;
+        var horiz = target.closest('.strip,.room-chips');
+        if (horiz) return { el: horiz, axis: 'x', target: horiz, maxPull: 84 };
+        return verticalConfig(target);
+      }
+      function metrics(cfg) {
+        if (cfg.axis === 'x')
+          return { scroll: cfg.el.scrollLeft, max: Math.max(0, cfg.el.scrollWidth - cfg.el.clientWidth) };
+        var max = cfg.page
+          ? Math.max(0, cfg.el.scrollHeight - window.innerHeight)
+          : Math.max(0, cfg.el.scrollHeight - cfg.el.clientHeight);
+        return { scroll: cfg.el.scrollTop, max: max };
+      }
+      function setScroll(cfg, value) {
+        if (cfg.axis === 'x') cfg.el.scrollLeft = value; else cfg.el.scrollTop = value;
+      }
+      function applyVisual(cfg, visual) {
+        cfg.target.classList.add('bi-elastic-active');
+        cfg.target.style.setProperty(cfg.axis === 'x' ? '--bi-pull-x' : '--bi-pull-y', visual.toFixed(1) + 'px');
+      }
+      function clearVisual(cfg) {
+        cfg.target.classList.remove('bi-elastic-active');
+        cfg.target.style.removeProperty('--bi-pull-x');
+        cfg.target.style.removeProperty('--bi-pull-y');
+      }
+      document.addEventListener('touchstart', function (e) {
+        if (reducedMq.matches || e.touches.length !== 1) { g = null; return; }
+        cancelMomentum();
+        var cfg = resolveScroller(e.target);
+        if (!cfg) { g = null; return; }
+        var startRaw = 0;
+        if (spring && spring.target === cfg.target) {
+          var s = cancelSpring(false);
+          startRaw = M.inverseResist(s.x, cfg.maxPull);
+        } else cancelSpring(true);
+        var t = e.touches[0], m = metrics(cfg);
+        g = {
+          cfg: cfg, target: e.target, startX: t.clientX, startY: t.clientY,
+          lastX: t.clientX, lastY: t.clientY, lastT: performance.now(),
+          axisLocked: false, dead: false,
+          state: { raw: startRaw, scroll: m.scroll, maxScroll: m.max, manual: false },
+          visual: M.resist(startRaw, cfg.maxPull),
+          maxVisual: Math.abs(M.resist(startRaw, cfg.maxPull)),
+          velocity: 0, raf: 0, pending: null
+        };
+        if (startRaw) applyVisual(cfg, g.visual);
+      }, { passive: true });
+      function scheduleApply(gesture, visual) {
+        gesture.pending = visual;
+        if (gesture.raf) return;
+        gesture.raf = requestAnimationFrame(function () {
+          gesture.raf = 0;
+          if (gesture.pending !== null) applyVisual(gesture.cfg, gesture.pending);
+          gesture.pending = null;
+        });
+      }
+      document.addEventListener('touchmove', function (e) {
+        if (!g || g.dead || e.touches.length !== 1) return;
+        var t = e.touches[0];
+        var dxTotal = t.clientX - g.startX, dyTotal = t.clientY - g.startY;
+        if (!g.axisLocked) {
+          if (Math.max(Math.abs(dxTotal), Math.abs(dyTotal)) < 7) return;
+          var horizontal = Math.abs(dxTotal) > Math.abs(dyTotal) * 1.15;
+          var vertical = Math.abs(dyTotal) > Math.abs(dxTotal) * 1.15;
+          if (g.cfg.axis === 'x' && vertical) {
+            var vert = verticalConfig(g.target);
+            if (!vert) { g.dead = true; return; }
+            clearVisual(g.cfg); g.cfg = vert;
+            var m = metrics(vert);
+            g.state = { raw: 0, scroll: m.scroll, maxScroll: m.max, manual: false };
+            g.axisLocked = true;
+          } else if (g.cfg.axis === 'y' && horizontal) { g.dead = true; return; }
+          else if (horizontal || vertical) g.axisLocked = true;
+          else return;
+          g.lastX = t.clientX; g.lastY = t.clientY; g.lastT = performance.now();
+          return;
+        }
+        var now = performance.now(), dt = Math.max(1, now - g.lastT);
+        var delta = g.cfg.axis === 'x' ? t.clientX - g.lastX : t.clientY - g.lastY;
+        g.lastX = t.clientX; g.lastY = t.clientY; g.lastT = now;
+        if (!delta) return;
+        g.velocity = g.velocity * .65 + (delta / dt) * .35;
+        if (!g.state.manual && g.state.raw === 0) {
+          var mm = metrics(g.cfg);
+          g.state.scroll = mm.scroll; g.state.maxScroll = mm.max;
+        }
+        var next = M.pullStep(g.state, delta);
+        g.state = next;
+        if (next.prevent) {
+          e.preventDefault();
+          if (next.manual || next.raw !== 0) setScroll(g.cfg, next.scroll);
+        }
+        g.visual = M.resist(next.raw, g.cfg.maxPull);
+        g.maxVisual = Math.max(g.maxVisual, Math.abs(g.visual));
+        if (next.raw !== 0 || g.visual !== 0) scheduleApply(g, g.visual);
+        else if (g.pending !== null || g.cfg.target.classList.contains('bi-elastic-active')) scheduleApply(g, 0);
+      }, { passive: false });
+      function release(cancelled) {
+        if (!g) return;
+        var gesture = g; g = null;
+        if (gesture.raf) cancelAnimationFrame(gesture.raf);
+        var cfg = gesture.cfg, state = gesture.state;
+        if (gesture.maxVisual > 14) suppressClickUntil = Date.now() + 420;
+        if (reducedMq.matches) { clearVisual(cfg); return; }
+        if (state.raw !== 0 || gesture.visual !== 0) {
+          var x = M.resist(state.raw, cfg.maxPull);
+          var v = cancelled ? 0 : Math.max(-900, Math.min(900, gesture.velocity * 1000 * .42));
+          startSpring(function (val) { applyVisual(cfg, val); },
+            function () { clearVisual(cfg); }, x, v, cfg.target);
+          return;
+        }
+        clearVisual(cfg);
+        if (!cancelled && state.manual && Math.abs(gesture.velocity) > .32) {
+          var scrollV = -gesture.velocity, last = performance.now();
+          var m = { raf: 0 }; momentum = m;
+          var frame = function (now) {
+            if (momentum !== m) return;
+            var dt = Math.min(32, now - last); last = now;
+            scrollV *= Math.exp(-dt / 300);
+            var cur = metrics(cfg);
+            var wanted = cur.scroll + scrollV * dt;
+            var clamped = Math.max(0, Math.min(cur.max, wanted));
+            setScroll(cfg, clamped);
+            if (clamped !== wanted && Math.abs(scrollV) > .25) {
+              momentum = null;
+              var pull = -Math.sign(scrollV) * Math.min(34, Math.abs(scrollV) * 16);
+              startSpring(function (val) { applyVisual(cfg, val); },
+                function () { clearVisual(cfg); }, pull, 0, cfg.target);
+              return;
+            }
+            if (Math.abs(scrollV) < .02) { momentum = null; return; }
+            m.raf = requestAnimationFrame(frame);
+          };
+          m.raf = requestAnimationFrame(frame);
+        }
+      }
+      document.addEventListener('touchend', function () { release(false); }, { passive: true });
+      document.addEventListener('touchcancel', function () { release(true); }, { passive: true });
+
+      /* Esc fecha grade/lightbox (já fechava) e o foco volta pra quem
+       * abriu; fechar no botão também devolve o foco. */
+      var opener = null;
+      document.addEventListener('click', function (e) {
+        var t = e.target.closest && e.target.closest('#gallery-open,[data-room],#photo-count,#hero,[data-lb]');
+        if (t && !t.closest('.photo-grid,.lightbox')) opener = t;
+        if (e.target.closest && e.target.closest('#photo-grid-close,#lightbox-close,#lightbox-close-bottom')) {
+          var back = opener;
+          setTimeout(function () {
+            if (back && back.isConnected && back.focus) {
+              try { back.focus({ preventScroll: true }); } catch (err) {}
+            }
+          }, 60);
+        }
+      }, true);
+      document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' || !opener) return;
+        var back = opener;
+        setTimeout(function () {
+          if (back && back.isConnected && back.focus &&
+              !document.querySelector('.photo-grid.open,.lightbox.open')) {
+            try { back.focus({ preventScroll: true }); } catch (err) {}
+          }
+        }, 60);
+      });
+    })();
+
     function store(kind, key) {
       try { return window[kind].getItem(key) || ''; } catch (e) { return ''; }
     }

@@ -1327,3 +1327,49 @@ img{background:var(--theme-surface-2)}
 @keyframes tools-in{from{opacity:0;transform:translateY(6px) scale(.97);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
 .profile-menu:not([hidden]),.ctx-menu{animation:tools-in .24s cubic-bezier(.22,1,.36,1)}
 @media (prefers-reduced-motion:reduce){.profile-menu:not([hidden]),.ctx-menu{animation:none}.profile-menu button:active,.profile-menu a:active,.ctx-menu button:active{transform:none}}
+
+/* ===== Elástico abençoado + melhorias (2026-12-18) =====
+ * overscroll none/contain: glow e pull-to-refresh do Chrome não
+ * competem com o rubber-band nosso (o puxe-para-atualizar é nosso,
+ * com progresso). Identidade intacta: creme 60, navy 30, dourado 10,
+ * sem roxo no escuro. Filhos via CSS var: FAB/rail fixos acompanham a
+ * puxada sem virar containing-block (transform no pai os prenderia). */
+html,body{overscroll-behavior-y:none}
+.owner-cards,.cover-gallery,.review-gallery-track{overscroll-behavior-x:contain}
+.backdrop,.crop-backdrop,.room-backdrop,.modal,.analytics-sheet-list,.cal-home-list,.menu.menu-portal{overscroll-behavior:contain}
+.bi-elastic-active{--bi-pull-x:0px;--bi-pull-y:0px}
+.bi-elastic-active>*{transform:translate3d(var(--bi-pull-x,0px),var(--bi-pull-y,0px),0);transition:none!important;will-change:transform}
+/* Modal/popups que rolam por dentro: o próprio cartão estica. */
+.modal.bi-elastic-active,.bronca-legal-panel.bi-elastic-active{will-change:transform;transition:none!important}
+/* Puxe-para-atualizar: pílula navy, anel que fecha com o progresso,
+   dourado só quando arma (o "importa" da tela). */
+.bi-ptr{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top));z-index:10045;display:flex;align-items:center;gap:9px;padding:9px 15px 9px 11px;border-radius:999px;background:var(--theme-navy,#17345b);color:#f7f5ef;font-size:13px;font-weight:700;box-shadow:0 10px 28px rgba(8,19,34,.3);opacity:0;transform:translate(-50%,-14px) scale(.96);transition:opacity .2s var(--ux-out),transform .28s var(--ux-out);pointer-events:none}
+.bi-ptr.show{opacity:1;transform:translate(-50%,0) scale(1)}
+.bi-ptr-ring{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(247,245,239,.3);border-top-color:#f7f5ef;transform:rotate(calc(var(--bi-ptr-p,0)*300deg));transition:border-color .15s}
+.bi-ptr.armed .bi-ptr-ring{border-color:var(--theme-gold,#b49350);border-top-color:var(--theme-gold,#b49350)}
+.bi-ptr.busy .bi-ptr-ring{animation:ux-spin .7s linear infinite}
+html[data-theme="dark"] .bi-ptr{background:#1c2735;border:1px solid var(--theme-line,#3a4c66)}
+/* Toast com Desfazer: ação dourada, alvo de 44px (Fitts). */
+.toast{display:flex;align-items:center;gap:12px}
+.toast .toast-undo{flex:0 0 auto;min-height:44px;padding:8px 14px;border:0;border-radius:9px;background:var(--theme-gold,#b49350);color:#fffefa;font:inherit;font-weight:800;cursor:pointer;transition:transform .16s var(--ux-out)}
+.toast .toast-undo:active{transform:scale(.94)}
+html[data-theme="dark"] .toast .toast-undo{color:#131b26}
+/* Busca: limpar rápido + destaque do termo (sem acento casa igual). */
+.search-box .search-clear,.owner-search-wrap .search-clear{position:absolute;right:46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:50%;background:var(--theme-surface-2,#f1ebdd);color:var(--theme-text,#22303f);font-size:19px;line-height:1;cursor:pointer}
+.owner-search-wrap{position:relative;flex:1;min-width:0}
+.owner-search-wrap .owner-search{width:100%;padding-right:48px}
+.owner-search-wrap .search-clear{right:5px}
+.search-box input{padding-right:88px}
+.bi-mark{background:color-mix(in srgb,var(--theme-gold,#b49350) 42%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.owner-empty{flex:1 0 min(300px,86vw);align-self:stretch;display:grid;align-content:center;gap:6px;padding:16px;border:1.5px dashed var(--theme-line,#e6ddcb);border-radius:16px;color:var(--theme-muted,#6f7377);font-size:.9rem}
+.owner-empty b{color:var(--theme-text,#22303f)}
+.owner-empty .btn{justify-self:start;margin-top:4px;min-height:44px}
+/* Offline discreto acima da ilha, com tentar de novo. */
+.bi-offline{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));z-index:10044;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:92vw;padding:9px 9px 9px 15px;border-radius:999px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#22303f);border:1px solid var(--theme-gold,#b49350);box-shadow:0 10px 28px rgba(8,19,34,.22);font-size:.82rem;font-weight:650}
+.bi-offline[hidden]{display:none}
+.bi-offline button{min-height:40px;padding:7px 13px;border:0;border-radius:999px;background:var(--theme-navy,#17345b);color:#f7f5ef;font:inherit;font-weight:800;cursor:pointer}
+@media (prefers-reduced-motion:reduce){
+  .bi-ptr{transition:opacity .01s}
+  .bi-ptr.busy .bi-ptr-ring{animation-duration:1.6s}
+  .toast .toast-undo{transition:none}
+}
