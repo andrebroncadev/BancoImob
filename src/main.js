@@ -10,6 +10,27 @@ const ready = Boolean(url && key);
 const db = ready ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
 const app = document.querySelector('#app');
 const themeKey='bronca-unified-theme';
+const uiScaleKey='bronca-ui-scale';
+const uiScaleOptions=[['0.9','Pequeno'],['1','Padrão'],['1.1','Grande']];
+function applyUiScale(value,save=false){
+ const scale=uiScaleOptions.some(([v])=>v===String(value))?String(value):'1';
+ document.documentElement.style.zoom=scale;
+ document.querySelectorAll('[data-ui-scale]').forEach(btn=>{
+  const active=btn.dataset.uiScale===scale;
+  btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false');
+ });
+ if(save)try{localStorage.setItem(uiScaleKey,scale)}catch(e){}
+}
+(function initUiScale(){
+ let scale='1';try{scale=localStorage.getItem(uiScaleKey)||'1'}catch(e){}
+ applyUiScale(scale);
+ window.addEventListener('storage',e=>{if(e.key===uiScaleKey)applyUiScale(e.newValue||'1')});
+})();
+document.addEventListener('click',e=>{
+ const btn=e.target.closest&&e.target.closest('[data-ui-scale]');
+ if(!btn)return;
+ applyUiScale(btn.dataset.uiScale,true);
+});
 /* TEMA: sem botão flutuante (ele ficava por cima da barra inferior). O
  * controle vive no menu de perfil, aberto pelo avatar na navegação. */
 function applyTheme(theme){const root=document.documentElement;root.dataset.theme=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=theme==='dark'?'☀ Modo claro':'☾ Modo escuro'});}
@@ -1191,6 +1212,7 @@ function profileMenuHtml(){
   +'</div>'
   +'<div class="profile-menu-panel" data-menu-panel="account" hidden>'
   +back('Conta e sistemas')
+  +'<div class="ui-scale-setting"><span>Tamanho da interface</span><div role="group" aria-label="Tamanho da interface">'+uiScaleOptions.map(([value,label])=>'<button type="button" data-ui-scale="'+value+'" aria-pressed="'+(document.documentElement.style.zoom===value?'true':'false')+'" class="'+(document.documentElement.style.zoom===value?'active':'')+'">'+label+'</button>').join('')+'</div></div>'
   +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
   +'<button type="button" id="profile-push" aria-pressed="false">🔔 Notificações: …</button>'
   +'<button type="button" id="profile-about">ⓘ Info</button>'
