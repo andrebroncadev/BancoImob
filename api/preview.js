@@ -143,25 +143,25 @@ const LUGARES_JUQUEHY = [
 ['Farias Boulevard','Shopping novo','Boulevard novo com restaurantes, bar, doceria e lojas.','https://fariasboulevard.com.br/','https://fariasboulevard.com.br/assets/fachada-ClQzd0Kc.png',2.2],
   ['Padaria A Portuguesinha','Padaria','Pão francês, café da manhã e empório no centrinho.','https://www.instagram.com/padaria.aportuguesinha','https://pub-43e3cd445a874ae7aa4bf2cfe3146b68.r2.dev/entorno/thumbs/padadaria-A-Portuguesinha.webp',2.8],
   ['New Supermarket','Mercado','Supermercado com açougue, hortifruti, padaria e mercearia.','https://www.instagram.com/newsupermarketjuquehy','https://pub-43e3cd445a874ae7aa4bf2cfe3146b68.r2.dev/entorno/thumbs/supermarket.webp',3],
-  ['Cacau Show','Chocolates','Chocolates, trufas e presentes dentro do Shopping Monjolo.','https://www.instagram.com/loja.cacaushowjuquehy_','https://www.villamaritima.com.br/biblioteca/originais/4293_shoppingmonjolo.jpg',1.5],
+  ['Cacau Show','Chocolates','Chocolates, trufas e presentes dentro do Shopping Monjolo.','https://www.instagram.com/loja.cacaushowjuquehy_','https://lh3.googleusercontent.com/p/AF1QipMRhhxfcJWusI4r5wtbDGvfr_NE8CyY5iDKvhFN=w1024-h640-k-n-rw',1.5],
   ['Malha 7','Academia','Academia pra manter o treino nas férias.','https://www.akademias.com.br/sobre/malhasete-juquehy-academia-sao-sebastiao-sp','https://www.akademias.com.br/imgempresas/malhasete-juquehy-academia-1326-vcwn.jpg',4.2],
-  ['Jacques Janine','Salão de beleza','Salão pra cabelo e produção antes de sair.','https://www.solutudo.com.br/empresas/sp/s-sebastiao/saloes-de-beleza/jacques-janine-juquehy-21765317','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',4.9],
+  ['Jacques Janine','Salão de beleza','Salão pra cabelo e produção antes de sair.','https://www.solutudo.com.br/empresas/sp/s-sebastiao/saloes-de-beleza/jacques-janine-juquehy-21765317','https://www.instagram.com/p/DSHspCeERcN/media/?size=l',4.9],
   ['Patinetes elétricos Adventure','Mobilidade','Patinetes compartilhados com estações em Juquehy, pelo app Adventure Mobi.','https://www.saosebastiao.sp.gov.br/noticia.asp?id=N1282026171850','https://sfo3.digitaloceanspaces.com/pmss/geral/common/2026814165011185343-1786739386.jpg',2.5],
   ['Soul Hops','Bar e restaurante','Cervejas e comida entre as entradas do centrinho.','https://soulhops.com.br/juquehy','https://cdn.corner.inc/place-photo/google-gallery/1952495/f447a34043c9d0692f714063a8904268.jpeg',2.5],
-  ['Restaurante Família Oliveira','Restaurante','Comida brasileira e frutos do mar no centrinho.','https://seja.tripmundao.com/juquehy/onde-comer/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2.6],
+  ['Restaurante Família Oliveira','Restaurante','Comida brasileira e frutos do mar no centrinho.','https://seja.tripmundao.com/juquehy/onde-comer/','https://dynamic-media.tacdn.com/media/photo-o/14/d0/c1/ed/fachada-atualiz.jpg',2.6],
   ['Bistrô Juquehy','Restaurante','Cozinha contemporânea perto do acesso do centrinho.','http://bistrojuquehy.accon.app/menu','https://cdn.corner.inc/place-photo/google-gallery/1802788/31106f00f9e36a8db4e0ec3c713468b9.jpeg',3.2],
   ['Sevá Cervejaria e Restaurante','Cervejaria e restaurante','Casa nova de cerveja e comida na avenida da praia.','https://sevajuquehy.com.br/','https://sevajuquehy.com.br/images/fotos/essencia.webp',3.7],
-  ['Empório Jão','Mercado e empório','Empório e mercado pra compras rápidas.','https://www.ifood.com.br/delivery/sao-sebastiao-sp/emporio-jao-juquehy/08919660-8f2a-4331-95c3-fba638b01861','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2],
-  ['Sorvetes Rocha','Sorveteria','Sorvete pra refrescar depois da praia.','https://sorvetesrocha.com.br/onde-encontrar/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2],
-  ['Rochinha Sorvetes','Sorveteria','Sorvetes e picolés no centrinho.','https://sorvetesrochinha.com.br/onde-encontrar/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2.6],
-  ['Venice Juquehy','Restaurante e pizza','Pizza e restaurante no centrinho.','https://www.instagram.com/explore/locations/806289624986268','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2.8],
-  ['Farmácia Juquehy','Farmácia','Farmácia dentro do Shopping Monjolo.','https://www.ifood.com.br/delivery/sao-sebastiao-sp/farmacia-juquehy-juquehy/81195e78-ae51-44f6-90e6-fbb41197b090','https://www.villamaritima.com.br/biblioteca/originais/4293_shoppingmonjolo.jpg',1.5],
-  ['Laundromat','Lavanderia','Lavanderia self-service no Shopping Monjolo.','https://lojas.laundromat.com.br/laundromat-lavanderia-self-service-juquehy-s-o-sebasti-o-sp','https://www.villamaritima.com.br/biblioteca/originais/4293_shoppingmonjolo.jpg',1.5],
+  ['Empório Jão','Mercado e empório','Empório e mercado pra compras rápidas.','https://www.ifood.com.br/delivery/sao-sebastiao-sp/emporio-jao-juquehy/08919660-8f2a-4331-95c3-fba638b01861','https://www.instagram.com/p/CA2_B0ABKLW/media/?size=l',2],
+  ['Sorvetes Rocha','Sorveteria','Sorvete pra refrescar depois da praia.','https://sorvetesrocha.com.br/onde-encontrar/','https://www.instagram.com/p/Dano1JLOB03/media/?size=l',2],
+  ['Rochinha Sorvetes','Sorveteria','Sorvetes e picolés no centrinho.','https://sorvetesrochinha.com.br/onde-encontrar/','https://itin-dev.wanderlogstatic.com/freeImage/4MzlnePFMUhoz2u9Iy3irbScqTfNgfwR',2.6],
+  ['Venice Juquehy','Restaurante e pizza','Pizza e restaurante no centrinho.','https://www.instagram.com/explore/locations/806289624986268','https://img.magicpin.com/lh3/wdTqHslu0uFEwtEJT7mVObmmzUD29ezoNLaJwWU4_W3ZiDD1ALt4fa7cNcRWaPDRK5XGhsISwE9mhXlTLo9-GQ9mSSYFOX9--YYTEC3jmw',2.8],
+  ['Farmácia Juquehy','Farmácia','Farmácia dentro do Shopping Monjolo.','https://www.ifood.com.br/delivery/sao-sebastiao-sp/farmacia-juquehy-juquehy/81195e78-ae51-44f6-90e6-fbb41197b090','https://www.farmaciajuquehy.com/assets/img/2.jpeg',1.5],
+  ['Laundromat','Lavanderia','Lavanderia self-service no Shopping Monjolo.','https://lojas.laundromat.com.br/laundromat-lavanderia-self-service-juquehy-s-o-sebasti-o-sp','https://businessmonster-midia.s3.us-east-1.amazonaws.com/fotos/390/1600X800_8fe7416d123c7fdaa897cfad9e68bd1e_1600X800448796fad7e01f91b64d24bf5e542fd1ImagemdoWhatsAppde2024-05-14s0927112a778407jpgjpg.jpg',1.5],
   ['Paradis by Louise et Louis','Restaurante','Restaurante de pousada que recebe quem não é hóspede.','https://www.louiselouis.com.br/restaurante','https://chezlouiseetlouis.com.br/wp-content/uploads/2026/07/WhatsApp-Image-2024-12-07-at-20.28.57-1-scaled.jpeg',8.3],
-  ['Maraô','Restaurante','Brasa, mar, pizza e pasta do grupo Badauê.','https://www.instagram.com/restaurantemarao','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',11],
-  ['Sapore di Mare','Restaurante','Frutos do mar no canto oeste da praia.','https://pt-br.facebook.com/restaurantesaporedimare','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',11.5],
+  ['Maraô','Restaurante','Brasa, mar, pizza e pasta do grupo Badauê.','https://www.instagram.com/restaurantemarao','https://img.magicpin.com/lh3/-KI0S80AI_HgNj-c7ybuzlPncFAQQBgVXht4cRS4etxZ8ft3PRj3JB3kcdxtJhOHC95pY88N_hqNXZYhYruaRNpg6ts4FBpS5-19blsa',11],
+  ['Sapore di Mare','Restaurante','Frutos do mar no canto oeste da praia.','https://pt-br.facebook.com/restaurantesaporedimare','https://api.pico.com.br/storage/v1/object/public/uploads/google-photos/sapore-di-mare-restaurante-juquehy.jpg',11.5],
   ['Boteco Badauê','Bar pé na areia','Bar de praia no canto oeste.','https://www.instagram.com/botecobadaue','https://static2.menufyy.com/boteco-badaue-albums-1.jpg',13],
-  ['DÉIA Cozinha Autoral','Restaurante','Cozinha autoral dentro da Øko Villa.','https://www.instagram.com/_deia.juquehy/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',12.5],
+  ['DÉIA Cozinha Autoral','Restaurante','Cozinha autoral dentro da Øko Villa.','https://www.instagram.com/_deia.juquehy/','https://img.magicpin.com/lh3/RB73pbqUFgRt9saIQEryVBMpkrLavT4mgrosvr0Gqt2PI0QeJ0G7UXdlxZQsqBYgzhPUISLyhi5y6HaXEctkvWMrHClK2EAlkoFdUQrVWw',12.5],
   ['Feira de Artesanato','Artesanato','Peças locais e lembranças da região, no fim da tarde.','https://turismosaosebastiao.com.br/compras-e-artesanatos','https://sfo3.digitaloceanspaces.com/pmss/geral/images/tourism/portal-pages/capa-artesanato-5-1774290390.jpg',2]
 ];
 /* Região/entrada por imóvel (pesquisa 18/12; entrada exata só onde
@@ -967,10 +967,11 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
  * coração explode no Gostei, lugares de Juquehy com zoom na foto,
  * CTA convidando com pulsar discreto, barra de progresso dourada.
  * Só transform/opacity/filter; reduced-motion desliga tudo. */
+.life-pct{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:121;pointer-events:none;font:700 11px/1 system-ui,sans-serif;color:#f6f1e7;background:rgba(23,52,91,.82);border:1px solid rgba(232,214,170,.5);border-radius:999px;padding:6px 9px;backdrop-filter:blur(6px)}
 .life-progress{position:fixed;top:0;left:0;height:3px;width:100%;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#b49350,#e8d6aa);z-index:120;pointer-events:none}
-html.life-init .section,html.life-init .broker-contact,html.life-init .reactions-row{opacity:0;transform:translateY(22px);filter:blur(3px)}
+html.life-init .section,html.life-init .broker-contact,html.life-init .reactions-row{opacity:.18;transform:translateY(14px);filter:blur(2px)}
 html.life-init .section.life-in,html.life-init .broker-contact.life-in,html.life-init .reactions-row.life-in{opacity:1;transform:none;filter:blur(0);transition:opacity .6s cubic-bezier(.22,1,.36,1),transform .6s cubic-bezier(.22,1,.36,1),filter .6s cubic-bezier(.22,1,.36,1)}
-html.life-init .place-card,html.life-init .review-card{opacity:0;transform:translateY(18px) scale(.98)}
+html.life-init .place-card,html.life-init .review-card{opacity:.25;transform:translateY(12px) scale(.99)}
 html.life-init .place-card.life-in,html.life-init .review-card.life-in{opacity:1;transform:none;transition:opacity .55s cubic-bezier(.22,1,.36,1) calc(var(--i,0)*70ms),transform .55s cubic-bezier(.22,1,.36,1) calc(var(--i,0)*70ms)}
 .place-card{overflow:hidden}
 .place-card img{transition:transform .6s cubic-bezier(.22,1,.36,1)}
@@ -1165,12 +1166,13 @@ var calm=false;try{calm=window.matchMedia('(prefers-reduced-motion: reduce)').ma
 if(calm)return;
 document.documentElement.classList.add('life-init');
 var bar=document.createElement('div');bar.className='life-progress';document.body.appendChild(bar);
+var pct=null;try{var team=['andrebronca@gmail.com','andrebronca60@gmail.com','ericabronca@gmail.com'];var sess='';for(var k=0;k<localStorage.length;k++){var key=localStorage.key(k);if(key&&key.indexOf('auth-token')>-1)sess+=localStorage.getItem(key)||'';}if(team.some(function(e){return sess.toLowerCase().indexOf(e)>-1;})){pct=document.createElement('div');pct.className='life-pct';pct.textContent='0%';document.body.appendChild(pct);}}catch(e){}
 var ticking=false;
-function progress(){ticking=false;var h=document.documentElement;var max=h.scrollHeight-window.innerHeight;bar.style.transform='scaleX('+(max>0?Math.min(1,(window.scrollY||0)/max):0)+')';}
+function progress(){ticking=false;var h=document.documentElement;var max=h.scrollHeight-window.innerHeight;var p=max>0?Math.min(1,Math.max(0,(window.scrollY||0)/max)):0;bar.style.transform='scaleX('+p+')';if(pct)pct.textContent=Math.round(p*100)+'%';}
 window.addEventListener('scroll',function(){if(!ticking){ticking=true;requestAnimationFrame(progress);}},{passive:true});progress();
 var targets=document.querySelectorAll('.section,.broker-contact,.reactions-row,.place-card,.review-card');
 targets.forEach(function(el,i){if(el.classList.contains('place-card')||el.classList.contains('review-card'))el.style.setProperty('--i',i%6);});
-if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){en.target.classList.add('life-in');io.unobserve(en.target);}});},{threshold:.12,rootMargin:'0px 0px -6% 0px'});targets.forEach(function(el){io.observe(el);});}
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){en.target.classList.add('life-in');io.unobserve(en.target);}});},{threshold:0,rootMargin:'0px 0px 45% 0px'});targets.forEach(function(el){io.observe(el);});}
 else targets.forEach(function(el){el.classList.add('life-in');});
 /* Contadores dos facts do hero: número sobe uma vez ao aparecer */
 document.querySelectorAll('.fact').forEach(function(f){
