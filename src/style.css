@@ -1960,3 +1960,62 @@ html[data-theme="dark"] .home-swipe-bg-cal{background:#1d2c47;color:#e8cf96}
 @keyframes life-chip-in{from{transform:scale(.92)}to{transform:scale(1)}}
 button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
 @media (prefers-reduced-motion:reduce){.home-card,.owner-card,.bottom-nav .nav.active>span:first-child,button.chip-active{animation:none}.home-card .cover>img,.btn,.fab-new{transition:none}}
+
+/* ===== Lista no celular: botões de ação (2026-12-19, pedido do Andre) =====
+ * Só BI em lista até 600px. Antes Editar/Compartilhar/••• ficavam
+ * espremidos à direita, por cima do texto, com 40px de altura.
+ * Agora a fileira de ações ocupa a largura toda do cartão, embaixo
+ * da foto e dos dados: Hick (Compartilhar é a ação principal, navy;
+ * Editar secundário creme; ••• terciário), Fitts (48px de altura,
+ * ••• com 52px de largura, respiro de 8px) e Jakub (press elástico
+ * curto, foco dourado visível). Grade e notebook intocados. */
+@media(max-width:600px){
+ .cards-list .home-card{padding-bottom:70px}
+ .cards-list .card-body{padding:10px 12px 4px;justify-content:flex-start}
+ .cards-list .home-card:has([data-unarchive-home]) .card-body{padding-right:12px;padding-bottom:4px}
+ .cards-list .home-card>.private-alias{bottom:76px}
+ .cards-list .card-foot{
+  position:absolute;left:12px;right:12px;bottom:11px;top:auto;
+  transform:none;padding:0;width:auto;
+ }
+ .cards-list .card-actions{display:flex;align-items:stretch;gap:8px;width:100%;flex-wrap:nowrap}
+ .cards-list .card-actions>button{
+  flex:1 1 0;min-width:0;min-height:48px;padding:0 10px;
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  border-radius:12px;font-size:13.5px;font-weight:750;letter-spacing:.01em;
+  background:#f7f3e9;border:1px solid #e3d8bf;color:#17345b;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease,border-color .15s ease;
+ }
+ .cards-list .card-actions>button.btn-share{
+  flex:1.45 1 0;background:#17345b;border-color:#17345b;color:#fff8ea;
+  box-shadow:0 6px 16px rgba(23,52,95,.22);
+ }
+ .cards-list .card-actions>button.btn-share .plane-icon{color:#d9b96c}
+ .cards-list .card-actions .menu-wrap{flex:0 0 52px;display:flex}
+ .cards-list .card-actions .btn-menu{
+  flex:1;min-width:52px;min-height:48px;padding:0;border-radius:12px;
+  font-size:15px;font-weight:800;letter-spacing:2px;
+  background:#f7f3e9;border:1px solid #e3d8bf;color:#17345b;
+  transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease,border-color .15s ease;
+ }
+ .cards-list .card-actions>button:active,.cards-list .card-actions .btn-menu:active{transform:scale(.96)}
+ .cards-list .card-actions>button:focus-visible,.cards-list .card-actions .btn-menu:focus-visible{
+  outline:2px solid var(--theme-gold,#b49350);outline-offset:2px;
+ }
+ html[data-theme="dark"] .cards-list .card-actions>button,
+ html[data-theme="dark"] .cards-list .card-actions .btn-menu{
+  background:var(--theme-surface-2);border-color:var(--theme-line);color:var(--theme-text);
+ }
+ html[data-theme="dark"] .cards-list .card-actions>button.btn-share{
+  background:#eadfc6;border-color:#eadfc6;color:#17324f;
+  box-shadow:0 6px 16px rgba(0,0,0,.35);
+ }
+ html[data-theme="dark"] .cards-list .card-actions>button.btn-share .plane-icon{color:#8a6a24}
+ .cards-list .skel-btn{flex:1 1 0;width:auto;height:48px;border-radius:12px}
+ .cards-list .skel-btn-menu{flex:0 0 52px;width:52px}
+}
+@media(max-width:600px) and (prefers-reduced-motion:reduce){
+ .cards-list .card-actions>button,.cards-list .card-actions .btn-menu{transition:none}
+ .cards-list .card-actions>button:active,.cards-list .card-actions .btn-menu:active{transform:none}
+}
