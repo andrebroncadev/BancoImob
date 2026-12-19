@@ -1938,3 +1938,25 @@ html[data-theme="dark"] .home-swipe-bg-owner{background:#10331f;color:#7fd39a}
 html[data-theme="dark"] .home-swipe-bg-cal{background:#1d2c47;color:#e8cf96}
 @media (prefers-reduced-motion:reduce){.card-copy-corner .copy-icon,.card-copy-corner .copy-check,.card-copy-corner .copy-tip{transition:none}}
 .cards-list .home-card .card-body h3,.cards-list .home-card .card-body .facts{padding-right:58px}
+
+/* ===== Site com vida (2026-12-19, pedido do Andre) =====
+ * Interação percebida nas telas principais: cartões entram em
+ * sequência, capa com zoom suave, botão elástico ao toque, ilha
+ * pipoca na aba ativa, chip ativo assentando. Só transform/
+ * opacity/filter; reduced-motion desliga. */
+@keyframes life-card-in{from{opacity:0;transform:translateY(14px) scale(.99);filter:blur(3px)}to{opacity:1;transform:none;filter:blur(0)}}
+.home-card,.owner-card{animation:life-card-in .5s cubic-bezier(.22,1,.36,1) backwards}
+.home-card:nth-child(2),.owner-card:nth-child(2){animation-delay:45ms}
+.home-card:nth-child(3),.owner-card:nth-child(3){animation-delay:90ms}
+.home-card:nth-child(4),.owner-card:nth-child(4){animation-delay:135ms}
+.home-card:nth-child(5),.owner-card:nth-child(5){animation-delay:180ms}
+.home-card:nth-child(6),.owner-card:nth-child(6){animation-delay:225ms}
+.home-card .cover>img{transition:transform .6s cubic-bezier(.22,1,.36,1)}
+@media(hover:hover){.home-card:hover .cover>img{transform:scale(1.05)}.home-card:hover{transform:translateY(-2px)}}
+.btn,.fab-new{transition:transform .28s cubic-bezier(.34,1.56,.64,1),background .18s ease,opacity .18s ease}
+.btn:active,.fab-new:active{transform:scale(.95)}
+@keyframes life-nav-pop{0%{transform:scale(1)}45%{transform:scale(1.16) translateY(-2px)}100%{transform:scale(1)}}
+.bottom-nav .nav.active>span:first-child,.bottom-nav .nav[aria-current="page"]>span:first-child{animation:life-nav-pop .45s cubic-bezier(.34,1.56,.64,1)}
+@keyframes life-chip-in{from{transform:scale(.92)}to{transform:scale(1)}}
+button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.home-card,.owner-card,.bottom-nav .nav.active>span:first-child,button.chip-active{animation:none}.home-card .cover>img,.btn,.fab-new{transition:none}}
