@@ -2025,3 +2025,43 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  .cards-list .card-actions>button,.cards-list .card-actions .btn-menu{transition:none}
  .cards-list .card-actions>button:active,.cards-list .card-actions .btn-menu:active{transform:none}
 }
+
+
+/* Correção da miniatura — somente lista no celular.
+   Aumenta a área útil, alinha a capa à linha e padroniza o recorte
+   sem afetar grade, notebook ou outras telas. */
+@media(max-width:600px){
+ .cards-list .home-card{
+  grid-template-columns:120px minmax(0,1fr)!important;
+  grid-template-rows:90px!important;
+ }
+ .cards-list .home-card>.cover{
+  grid-area:cover;
+  width:120px!important;
+  height:90px!important;
+  min-width:120px;
+  min-height:90px;
+  aspect-ratio:4/3!important;
+  align-self:stretch;
+  justify-self:start;
+  overflow:hidden;
+ }
+ .cards-list .home-card>.cover>img,
+ .cards-list .home-card>.cover .cover-gallery,
+ .cards-list .home-card>.cover .cover-gallery img,
+ .cards-list .home-card>.cover>video,
+ .cards-list .home-card>.cover .video-cover{
+  display:block;
+  width:100%!important;
+  height:100%!important;
+  min-width:0;
+  min-height:0;
+  object-fit:cover!important;
+  object-position:50% 50%!important;
+ }
+ .cards-list .home-card>.cover .cover-gallery{
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+ }
+}
