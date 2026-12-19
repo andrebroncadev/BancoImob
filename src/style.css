@@ -2161,3 +2161,9 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
 .ui-scale-ticks{display:flex;justify-content:space-between;align-items:center;margin:0 9px;color:var(--theme-muted,#777);font-size:10px;line-height:1.2;font-variant-numeric:tabular-nums}
 .ui-scale-ticks span{min-width:28px;text-align:center;white-space:nowrap;opacity:.68}
 .ui-scale-ticks span.active{color:var(--theme-ink,var(--theme-navy,#17345b));font-weight:800;opacity:1}
+
+/* Menu do perfil refinado: largura confortável, rolagem interna e
+ * separador antes de Conta e sistemas. */
+.profile-menu{width:min(330px,calc(100vw - 24px));max-height:min(76dvh,600px);overflow-y:auto;overscroll-behavior:contain}
+.profile-menu [data-open-panel="account"]{margin-top:6px;border-top:1px solid var(--theme-line,#e4e4e0);border-radius:0 0 10px 10px}
+.profile-menu .ui-scale-setting{padding:10px 12px 6px}
