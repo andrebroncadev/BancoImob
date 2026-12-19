@@ -1210,10 +1210,6 @@ function profileMenuHtml(){
   +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
   +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
   +'<button type="button" data-open-panel="account" aria-haspopup="true">◎ Conta e sistemas<span class="submenu-arrow" aria-hidden="true">›</span></button>'
-  +'<button type="button" data-open-panel="tools" aria-haspopup="true">⚒ Ferramentas'+(pendingTotal?'<span class="acessos-badge">'+pendingTotal+'</span>':'')+'<span class="submenu-arrow" aria-hidden="true">›</span></button>'
-  +'</div>'
-  +'<div class="profile-menu-panel" data-menu-panel="tools" hidden>'
-  +back('Ferramentas')
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
   +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
