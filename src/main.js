@@ -23,9 +23,8 @@ function applyUiScale(value,save=false){
  if(slider)slider.value=String(uiScaleOptions.findIndex(([v])=>v===scale));
  const label=document.querySelector('[data-ui-scale-label]');
  if(label)label.textContent=uiScaleOptions.find(([v])=>v===scale)?.[1]||'80%';
- document.querySelectorAll('[data-ui-scale-dot]').forEach(dot=>{
-  const active=Number(dot.dataset.uiScaleDot)===uiScaleOptions.findIndex(([v])=>v===scale);
-  dot.classList.toggle('active',active);
+ document.querySelectorAll('[data-ui-scale-tick]').forEach(tick=>{
+  tick.classList.toggle('active',Number(tick.dataset.uiScaleTick)===uiScaleOptions.findIndex(([v])=>v===scale));
  });
  if(save)try{localStorage.setItem(uiScaleKey,scale)}catch(e){}
 }
