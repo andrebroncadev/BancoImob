@@ -11,10 +11,10 @@ const db = ready ? createClient(url, key, { auth: { persistSession: true, autoRe
 const app = document.querySelector('#app');
 const themeKey='bronca-unified-theme';
 const uiScaleKey='bronca-ui-scale';
-const uiScaleOptions=[['0.7','Muito pequeno'],['0.8','Pequeno'],['0.9','Médio'],['1','Grande'],['1.1','Muito grande']];
-let currentUiScale='0.9';
+const uiScaleOptions=[['0.6','60%'],['0.7','70%'],['0.8','80%'],['0.9','90%'],['1','100%']];
+let currentUiScale='0.8';
 function applyUiScale(value,save=false){
- const scale=uiScaleOptions.some(([v])=>v===String(value))?String(value):'0.9';
+ const scale=String(value)==='1.1'?'1':(uiScaleOptions.some(([v])=>v===String(value))?String(value):'0.8');
  currentUiScale=scale;
  /* O zoom no BODY evita o comportamento inconsistente do zoom no elemento
   * raiz em algumas versões do Chrome/Android e mantém a escala no app inteiro. */
@@ -22,7 +22,7 @@ function applyUiScale(value,save=false){
  const slider=document.querySelector('[data-ui-scale-slider]');
  if(slider)slider.value=String(uiScaleOptions.findIndex(([v])=>v===scale));
  const label=document.querySelector('[data-ui-scale-label]');
- if(label)label.textContent=uiScaleOptions.find(([v])=>v===scale)?.[1]||'Médio';
+ if(label)label.textContent=uiScaleOptions.find(([v])=>v===scale)?.[1]||'80%';
  document.querySelectorAll('[data-ui-scale-dot]').forEach(dot=>{
   const active=Number(dot.dataset.uiScaleDot)===uiScaleOptions.findIndex(([v])=>v===scale);
   dot.classList.toggle('active',active);
@@ -30,13 +30,13 @@ function applyUiScale(value,save=false){
  if(save)try{localStorage.setItem(uiScaleKey,scale)}catch(e){}
 }
 (function initUiScale(){
- let scale='0.9';try{scale=localStorage.getItem(uiScaleKey)||'0.9'}catch(e){}
+ let scale='0.8';try{scale=localStorage.getItem(uiScaleKey)||'0.8'}catch(e){}
  applyUiScale(scale);
- window.addEventListener('storage',e=>{if(e.key===uiScaleKey)applyUiScale(e.newValue||'0.9')});
+ window.addEventListener('storage',e=>{if(e.key===uiScaleKey)applyUiScale(e.newValue||'0.8')});
 })();
 document.addEventListener('input',e=>{
  const slider=e.target.closest&&e.target.closest('[data-ui-scale-slider]');
- if(slider)applyUiScale(uiScaleOptions[Number(slider.value)]?.[0]||'0.9',true);
+ if(slider)applyUiScale(uiScaleOptions[Number(slider.value)]?.[0]||'0.8',true);
 },true);
 document.addEventListener('change',e=>{
  const slider=e.target.closest&&e.target.closest('[data-ui-scale-slider]');
@@ -1195,12 +1195,8 @@ function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
- /* Menu Perfil enxuto (Hick): 5 entradas no primeiro nível. O uso
-  * diário fica visível (Meu perfil, Proprietários, Acessos); o resto
-  * mora em dois submenus com voltar — Ferramentas por ÚLTIMO, lá
-  * embaixo perto da ilha e do polegar (pedido do Andre), e Conta e
-  * sistemas logo acima. Nada some: tudo em 2 toques. Logout segue no
-  * canto superior do Info. */
+ /* Menu de perfil: ações principais no primeiro nível; ferramentas
+  * agrupadas no submenu próprio; configurações em Conta e sistemas. */
  const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
  const pendingTotal=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
  const back=title=>'<button type="button" class="profile-menu-back" data-menu-back aria-label="Voltar"><span aria-hidden="true">‹</span> '+title+'</button>';
@@ -1210,6 +1206,10 @@ function profileMenuHtml(){
   +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
   +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
   +'<button type="button" data-open-panel="account" aria-haspopup="true">◎ Conta e sistemas<span class="submenu-arrow" aria-hidden="true">›</span></button>'
+  +'<button type="button" data-open-panel="tools" aria-haspopup="true">⚒ Ferramentas'+(pendingTotal?'<span class="acessos-badge">'+pendingTotal+'</span>':'')+'<span class="submenu-arrow" aria-hidden="true">›</span></button>'
+  +'</div>'
+  +'<div class="profile-menu-panel" data-menu-panel="tools" hidden>'
+  +back('Ferramentas')
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
   +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
@@ -1219,13 +1219,10 @@ function profileMenuHtml(){
   +'</div>'
   +'<div class="profile-menu-panel" data-menu-panel="account" hidden>'
   +back('Conta e sistemas')
-  +'<div class="ui-scale-setting"><div class="ui-scale-heading"><span>Tamanho da interface</span><strong data-ui-scale-label>'+((uiScaleOptions.find(([v])=>v===currentUiScale)||uiScaleOptions[2])[1])+'</strong></div><div class="ui-scale-slider-wrap"><input data-ui-scale-slider type="range" min="0" max="4" step="1" value="'+uiScaleOptions.findIndex(([v])=>v===currentUiScale)+'" aria-label="Tamanho da interface" /><div class="ui-scale-dots" aria-hidden="true">'+uiScaleOptions.map(([value,label],i)=>'<span data-ui-scale-dot="'+i+'" class="'+(value===currentUiScale?'active':'')+'"></span>').join('')+'</div><div class="ui-scale-ends"><small>Menor</small><small>Maior</small></div></div></div>'
+  +'<div class="ui-scale-setting"><div class="ui-scale-heading"><span>Tamanho da interface</span><strong data-ui-scale-label>'+((uiScaleOptions.find(([v])=>v===currentUiScale)||uiScaleOptions[2])[1])+'</strong></div><div class="ui-scale-slider-wrap"><input data-ui-scale-slider type="range" min="0" max="4" step="1" value="'+uiScaleOptions.findIndex(([v])=>v===currentUiScale)+'" aria-label="Tamanho da interface" /><div class="ui-scale-ticks" aria-hidden="true">'+uiScaleOptions.map(([value,label],i)=>'<span data-ui-scale-tick="'+i+'" class="'+(value===currentUiScale?'active':'')+'">'+label+'</span>').join('')+'</div></div></div>'
   +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
   +'<button type="button" id="profile-push" aria-pressed="false">🔔 Notificações: …</button>'
   +'<button type="button" id="profile-about">ⓘ Info</button>'
-  +'<button type="button" id="profile-bancolead">◉ BancoLead ↗</button>'
-  +'<a href="https://contrato-generator-bronca.vercel.app/" target="_blank" rel="noreferrer">✎ Contratos (CG) ↗</a>'
-  +'<a href="https://bronca-workspace.vercel.app/" target="_blank" rel="noreferrer">▦ Central de ferramentas ↗</a>'
   +'</div>';
 }
 
