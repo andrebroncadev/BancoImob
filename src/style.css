@@ -1971,7 +1971,9 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  * curto, foco dourado visível). Grade e notebook intocados. */
 @media(max-width:600px){
  .cards-list .home-card{padding-bottom:70px}
- .cards-list .card-body{padding:10px 12px 4px;justify-content:flex-start}
+ /* position:static: a fileira de ações ancora no cartão inteiro,
+  * não no corpo (senão volta a espremer sobre o texto). */
+ .cards-list .card-body{position:static;padding:10px 12px 4px;justify-content:flex-start}
  .cards-list .home-card:has([data-unarchive-home]) .card-body{padding-right:12px;padding-bottom:4px}
  .cards-list .home-card>.private-alias{bottom:76px}
  .cards-list .card-foot{
