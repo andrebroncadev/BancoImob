@@ -2088,3 +2088,13 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  .cards-list .home-card,.cards-list .home-card *{touch-action:pan-y}
  .cards-list .cover-gallery{overflow-x:hidden}
 }
+
+/* Deslize começando sobre a foto/título (lista no celular): a galeria
+ * não recebe o gesto, a imagem não arrasta como arquivo e o texto não
+ * seleciona — quem recebe é o cartão. Toque na foto segue abrindo o
+ * anúncio pelo elemento da capa. */
+@media(max-width:600px){
+ .cards-list .home-card{user-select:none;-webkit-user-select:none}
+ .cards-list .cover-gallery{pointer-events:none}
+ .cards-list .home-card img{-webkit-user-drag:none}
+}
