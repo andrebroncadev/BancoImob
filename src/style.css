@@ -2098,3 +2098,34 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  .cards-list .cover-gallery{pointer-events:none}
  .cards-list .home-card img{-webkit-user-drag:none}
 }
+
+/* Barra de ordenação dos imóveis (gerenciador de arquivos): fileira
+ * rolável de critérios, ativo em navy com seta dourada, alvos 48px. */
+.home-sort-bar{
+ display:flex;align-items:center;gap:8px;
+ margin:12px 0 14px;padding:2px;
+ overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+}
+.home-sort-bar::-webkit-scrollbar{display:none}
+.home-sort-label{
+ flex:0 0 auto;font-size:10px;font-weight:800;letter-spacing:.12em;
+ text-transform:uppercase;color:var(--theme-muted,#77756f);
+}
+.home-sort-bar button{
+ flex:0 0 auto;min-height:48px;padding:0 16px;border-radius:999px;
+ display:inline-flex;align-items:center;gap:6px;
+ background:#f7f3e9;border:1px solid #e3d8bf;color:#17345b;
+ font-size:13.5px;font-weight:750;white-space:nowrap;cursor:pointer;
+ transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease,border-color .15s ease,color .15s ease;
+}
+.home-sort-bar button:active{transform:scale(.96)}
+.home-sort-bar button:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px}
+.home-sort-bar button.is-active{background:#17345b;border-color:#17345b;color:#f7f3e9}
+.home-sort-arrow{color:var(--theme-gold,#b49350);font-size:15px;line-height:1}
+html[data-theme="dark"] .home-sort-bar button{background:#1c2735;border-color:#3a4c66;color:#f4f1e8}
+html[data-theme="dark"] .home-sort-bar button.is-active{background:#eadfc6;border-color:#eadfc6;color:#17324f}
+html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
+@media(prefers-reduced-motion:reduce){
+ .home-sort-bar button{transition:none}
+ .home-sort-bar button:active{transform:none}
+}
