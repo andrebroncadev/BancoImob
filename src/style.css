@@ -1975,7 +1975,11 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
   * não no corpo (senão volta a espremer sobre o texto). */
  .cards-list .card-body{position:static;padding:10px 12px 4px;justify-content:flex-start}
  .cards-list .home-card:has([data-unarchive-home]) .card-body{padding-right:12px;padding-bottom:4px}
- .cards-list .home-card>.private-alias{bottom:76px}
+ /* Apelido logo acima do Compartilhar (pedido do Andre): alinhado
+  * à borda direita do botão, fora da foto. */
+ .cards-list .home-card>.private-alias{
+  left:auto;right:72px;bottom:65px;max-width:min(220px,60%);
+ }
  .cards-list .card-foot{
   position:absolute;left:12px;right:12px;bottom:11px;top:auto;
   transform:none;padding:0;width:auto;
