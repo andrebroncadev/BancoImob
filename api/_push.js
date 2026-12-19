@@ -50,21 +50,26 @@ async function subscriptionsForImovel(imovelId) {
 }
 
 async function sendToSubs(subs, payload) {
-  if (!subs.length || !vapidReady()) return;
+  if (!subs.length) return { sent: 0, failed: 0, errors: [] };
+  if (!vapidReady()) return { sent: 0, failed: subs.length, errors: ['vapid-ausente'] };
   const body = JSON.stringify(payload);
+  let sent = 0; const errors = [];
   await Promise.allSettled(subs.map(async sub => {
     try {
       await webpush.sendNotification(
         { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
         body, { TTL: 3600 }
       );
+      sent++;
     } catch (error) {
+      errors.push(String(error?.statusCode || error?.message || 'erro').slice(0, 80));
       /* Assinatura morta (app desinstalado/permissão revogada): limpa. */
       if (error && (error.statusCode === 404 || error.statusCode === 410)) {
         await rest('push_subscriptions?app=eq.bancoimob&endpoint=eq.' + encodeURIComponent(sub.endpoint), { method: 'DELETE' });
       }
     }
   }));
+  return { sent, failed: errors.length, errors };
 }
 
 export async function notifyImovelEvent({ imovelId, title, body, url, tag }) {
@@ -144,6 +149,14 @@ export async function handlePushRoute(req, res) {
         + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'DELETE' });
     }
     return res.status(200).json({ ok: true });
+  }
+
+  if (route === 'push-test') {
+    const sr = await rest('push_subscriptions?select=endpoint,p256dh,auth&app=eq.bancoimob&user_id=eq.' + encodeURIComponent(user.id));
+    const subs = sr && sr.ok ? await sr.json().catch(() => []) : [];
+    if (!subs.length) return res.status(200).json({ ok: false, sent: 0, error: 'Nenhum aparelho assinado nesta conta. Ative as notificações neste aparelho primeiro.' });
+    const result = await sendToSubs(subs, { title: 'BancoImob', body: 'Notificação de teste: está funcionando neste aparelho. ✓', url: '/', tag: 'bi-teste-' + Date.now() });
+    return res.status(200).json({ ok: result.sent > 0, ...result });
   }
 
   return res.status(404).json({ error: 'Rota desconhecida.' });

@@ -83,3 +83,22 @@ export async function disablePush(db) {
   }
   return 'off';
 }
+
+/* Reafirma a assinatura deste aparelho na conta logada (troca de
+ * conta/chave antiga não deixa o push apontando pra outra pessoa). */
+export async function syncPush(db) {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
+    const reg = await registerServiceWorker();
+    const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+    if (!sub) return;
+    await fetch('/api/preview?__route=push-subscribe', { method: 'POST', headers: await authHeaders(db), body: JSON.stringify(sub.toJSON()) }).catch(() => {});
+  } catch { /* bônus */ }
+}
+
+export async function testPush(db) {
+  const r = await fetch('/api/preview?__route=push-test', { method: 'POST', headers: await authHeaders(db), body: '{}' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Não foi possível enviar o teste.');
+  return d;
+}
