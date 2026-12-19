@@ -18,7 +18,7 @@ function applyUiScale(value,save=false){
  currentUiScale=scale;
  /* O zoom no BODY evita o comportamento inconsistente do zoom no elemento
   * raiz em algumas versões do Chrome/Android e mantém a escala no app inteiro. */
- document.body.style.zoom=scale;
+ document.body.style.zoom=scale;requestAnimationFrame(()=>{if(typeof positionNavIndicator==='function')positionNavIndicator(false)});
  const slider=document.querySelector('[data-ui-scale-slider]');
  if(slider)slider.value=String(uiScaleOptions.findIndex(([v])=>v===scale));
  const label=document.querySelector('[data-ui-scale-label]');
@@ -1122,8 +1122,8 @@ function bottomNavHtml(){
  * Sem posição anterior (primeira entrada) ou com reduced-motion, ele
  * já nasce no item ativo, sem animar. */
 let navIndicatorFrom=null;
-function captureNavIndicator(){const navEl=document.querySelector('.bottom-nav'),ind=navEl&&navEl.querySelector('.nav-indicator');if(!navEl||!ind||!ind.classList.contains('is-on'))return;const nr=navEl.getBoundingClientRect(),ir=ind.getBoundingClientRect();navIndicatorFrom={left:ir.left-nr.left,width:ir.width}}
-function positionNavIndicator(animate=true){const navEl=document.querySelector('.bottom-nav');if(!navEl)return;const ind=navEl.querySelector('.nav-indicator'),active=navEl.querySelector('.nav.active');if(!ind||!active)return;const nr=navEl.getBoundingClientRect(),ar=active.getBoundingClientRect();const target={left:ar.left-nr.left+6,width:Math.max(0,ar.width-12)};const from=navIndicatorFrom;navIndicatorFrom=null;const reduced=uxReducedMotion();if(!animate||reduced||!from||Math.abs(from.left-target.left)<1){ind.style.transition='none';ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';ind.classList.add('is-on');requestAnimationFrame(()=>{ind.style.transition=''});return}
+function captureNavIndicator(){const navEl=document.querySelector('.bottom-nav'),ind=navEl&&navEl.querySelector('.nav-indicator');if(!navEl||!ind||!ind.classList.contains('is-on'))return;navIndicatorFrom={left:ind.offsetLeft,width:ind.offsetWidth}}
+function positionNavIndicator(animate=true){const navEl=document.querySelector('.bottom-nav');if(!navEl)return;const ind=navEl.querySelector('.nav-indicator'),active=navEl.querySelector('.nav.active');if(!ind||!active)return;const nr={width:navEl.offsetWidth};const target={left:active.offsetLeft+6,width:Math.max(0,active.offsetWidth-12)};const from=navIndicatorFrom;navIndicatorFrom=null;const reduced=uxReducedMotion();if(!animate||reduced||!from||Math.abs(from.left-target.left)<1){ind.style.transition='none';ind.style.transform='translateX('+target.left+'px)';ind.style.width=target.width+'px';ind.classList.add('is-on');requestAnimationFrame(()=>{ind.style.transition=''});return}
  /* Glide com stretch: a pílula estica (scaleX) e amassa (scaleY) no
   * caminho, proporcional à distância, e assenta com spring. A tela
   * remonta a cada troca, então `from` é o rect visual capturado antes
