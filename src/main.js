@@ -226,7 +226,7 @@ function applySnapshot(snap){
  state.homes=snap.homes||[];state.photos=snap.photos||[];
  state.reservations=snap.reservations||[];state.prices=snap.prices||[];
  state.brokerProfile=snap.brokerProfile||state.brokerProfile;
- if(Array.isArray(snap.ownerProfiles)&&snap.ownerProfiles.length){state.ownerProfiles=snap.ownerProfiles;ownerProfilesLoaded=true;}
+ if(Array.isArray(snap.ownerProfiles)&&snap.ownerProfiles.length){state.ownerProfiles=snap.ownerProfiles;/* snapshot é só placeholder: NÃO marca carregado, senão contato cadastrado depois nunca aparece */}
  state.reviewDismissals=snap.reviewDismissals||[];
  state.pendingReviewCounts=snap.pendingReviewCounts||{};
  state.pendingReviews=snap.pendingReviews||[];
@@ -4422,7 +4422,8 @@ function ownersPage(){
   +(q&&!visible.length?'<div class="owner-empty" role="status"><b>Nenhum proprietário com “'+safe(state.ownerSearch)+'”</b><span>Confira a grafia ou limpe a busca para ver todos.</span><button type="button" class="btn secondary" id="owner-search-clear-empty">Limpar busca</button></div>':list.length?'':'<p class="field-help">Nenhum proprietário ainda. Cadastre um imóvel com proprietário ou use o cartão Cadastrar novo.</p>')
   +'</div></section>';
 }
-function ownerProfileModal(ownerName){
+async function ownerProfileModal(ownerName){
+  await ensureOwnerProfiles();
   const existing=(state.ownerProfiles||[]).find(o=>String(o.owner_name||'').toLowerCase()===String(ownerName||'').toLowerCase());
   const d=existing?.details||{};
   const ov=document.createElement('div');ov.className='backdrop';
