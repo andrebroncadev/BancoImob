@@ -929,11 +929,12 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
  * reduced-motion desliga o parallax. */
 .site-header{position:sticky;top:0;z-index:70;transition:box-shadow .25s ease}
 .site-header.is-scrolled{box-shadow:0 6px 24px rgba(23,52,91,.14)}
+.hero{clip-path:inset(var(--hero-inset,20px) round var(--hero-radius,30px));transform:scale(var(--hero-scale,1));opacity:var(--hero-opacity,1);will-change:clip-path,transform,opacity}
 .hero-image{transform:scale(1.14) translateY(var(--parallax-y,0px));will-change:transform}
-.hero-copy{transform:translateY(var(--parallax-copy,0px));will-change:transform}
+.hero-copy{transform:translateY(var(--parallax-copy,0px));opacity:var(--hero-copy-opacity,1);will-change:transform,opacity}
 .gallery-head{position:sticky;top:66px;z-index:40;padding:10px 0;background:rgba(247,245,239,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:0 0 14px 14px}
 @media (prefers-color-scheme:dark){.gallery-head{background:rgba(16,24,32,.88)}.site-header.is-scrolled{box-shadow:0 6px 24px rgba(0,0,0,.4)}}
-@media (prefers-reduced-motion:reduce){.hero-image,.hero-copy{transform:none}}
+@media (prefers-reduced-motion:reduce){.hero{clip-path:none;transform:none;opacity:1}.hero-image,.hero-copy{transform:none;opacity:1}}
 </style>
 </head>
 <body>
@@ -1080,6 +1081,20 @@ function update(){
   var progress=Math.max(-1,Math.min(1,-r.top/Math.max(1,r.height)));
   heroEl.style.setProperty('--parallax-y',(progress*34).toFixed(1)+'px');
   heroEl.style.setProperty('--parallax-copy',(progress*-14).toFixed(1)+'px');
+  /* Expanding hero reveal + shrinking na saída: começa menor, com
+   * margem e cantos arredondados; rolando, expande até a borda;
+   * continuando, encolhe e some suave ao sair. Só clip-path/
+   * transform/opacity, sem prender a rolagem. */
+  var span=Math.max(1,r.height);
+  var expand=Math.max(0,Math.min(1,y/(span*0.42)));
+  var shrink=Math.max(0,Math.min(1,(y-span*0.42)/(span*0.58)));
+  var ease=function(t){return t*t*(3-2*t);};
+  var inset=(1-ease(expand))*20+ease(shrink)*26;
+  heroEl.style.setProperty('--hero-inset',inset.toFixed(1)+'px');
+  heroEl.style.setProperty('--hero-radius',(18+inset*0.7).toFixed(1)+'px');
+  heroEl.style.setProperty('--hero-scale',(1-ease(shrink)*0.06).toFixed(3));
+  heroEl.style.setProperty('--hero-opacity',(1-ease(shrink)*0.25).toFixed(3));
+  heroEl.style.setProperty('--hero-copy-opacity',(1-ease(shrink)*0.85).toFixed(3));
 }
 function onScroll(){if(!ticking){ticking=true;requestAnimationFrame(update);}}
 window.addEventListener('scroll',onScroll,{passive:true});
