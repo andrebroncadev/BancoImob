@@ -55,12 +55,28 @@ export async function enablePush(db) {
   await navigator.serviceWorker.ready;
   const cfg = await fetch('/api/preview?__route=push-config', { cache: 'no-store' }).then(r => r.json()).catch(() => ({}));
   if (!cfg.publicKey) throw new Error('Notificações ainda não ativadas no servidor.');
+  const key = urlBase64ToUint8Array(cfg.publicKey);
   let sub = await reg.pushManager.getSubscription();
+  /* Assinatura antiga com outra chave trava o subscribe novo
+   * ("Registration failed - push service error"): cancela e refaz. */
+  const sameKey = sub && sub.options && sub.options.applicationServerKey
+    && new Uint8Array(sub.options.applicationServerKey).join(',') === key.join(',');
+  if (sub && !sameKey) { await sub.unsubscribe().catch(() => {}); sub = null; }
   if (!sub) {
-    sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(cfg.publicKey)
-    });
+    try {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    } catch (error) {
+      /* Segunda tentativa limpa: registra de novo e assina outra vez. */
+      const fresh = await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => reg);
+      await navigator.serviceWorker.ready;
+      const old = await fresh.pushManager.getSubscription().catch(() => null);
+      if (old) await old.unsubscribe().catch(() => {});
+      try {
+        sub = await fresh.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      } catch (error2) {
+        throw new Error('O navegador recusou registrar o push (' + (error2.name || 'erro') + ': ' + (error2.message || error.message || '') + '). Feche e reabra o app e tente de novo; se persistir, limpe os dados do site nas configurações do Chrome.');
+      }
+    }
   }
   const r = await fetch('/api/preview?__route=push-subscribe', {
     method: 'POST', headers: await authHeaders(db), body: JSON.stringify(sub.toJSON())
@@ -82,23 +98,4 @@ export async function disablePush(db) {
     await sub.unsubscribe().catch(() => {});
   }
   return 'off';
-}
-
-/* Reafirma a assinatura deste aparelho na conta logada (troca de
- * conta/chave antiga não deixa o push apontando pra outra pessoa). */
-export async function syncPush(db) {
-  try {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window) || Notification.permission !== 'granted') return;
-    const reg = await registerServiceWorker();
-    const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
-    if (!sub) return;
-    await fetch('/api/preview?__route=push-subscribe', { method: 'POST', headers: await authHeaders(db), body: JSON.stringify(sub.toJSON()) }).catch(() => {});
-  } catch { /* bônus */ }
-}
-
-export async function testPush(db) {
-  const r = await fetch('/api/preview?__route=push-test', { method: 'POST', headers: await authHeaders(db), body: '{}' });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || 'Não foi possível enviar o teste.');
-  return d;
 }
