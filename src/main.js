@@ -4349,9 +4349,11 @@ async function ensureOwnerProfiles(silent){
     const token=session.data.session?.access_token;
     if(token){const response=await fetch('/api/owner-profile?action=list',{headers:{Authorization:'Bearer '+token}});
     const data=await response.json();
-    if(response.ok&&Array.isArray(data.owners))state.ownerProfiles=data.owners;}
-    ownerProfilesLoaded=true;
-  }catch(e){ownerProfilesLoaded=true;/* degradado: lista pelos imóveis, sem loop de skeleton */}
+    if(response.ok&&Array.isArray(data.owners)){state.ownerProfiles=data.owners;ownerProfilesLoaded=true;}}
+    /* Sem token ou resposta ruim NÃO marca como carregado: a próxima
+     * chamada (abrir Proprietários, deslizar) tenta de novo. Marcar
+     * aqui fazia os contatos sumirem a sessão inteira. */
+  }catch(e){/* idem: degrada agora, tenta de novo depois */}
   if(!silent)uxProgressStop();
   return state.ownerProfiles;
   })();
