@@ -11,26 +11,37 @@ const db = ready ? createClient(url, key, { auth: { persistSession: true, autoRe
 const app = document.querySelector('#app');
 const themeKey='bronca-unified-theme';
 const uiScaleKey='bronca-ui-scale';
-const uiScaleOptions=[['0.9','Pequeno'],['1','Padrão'],['1.1','Grande']];
+const uiScaleOptions=[['0.7','Muito pequeno'],['0.8','Pequeno'],['0.9','Médio'],['1','Grande'],['1.1','Muito grande']];
+let currentUiScale='0.9';
 function applyUiScale(value,save=false){
- const scale=uiScaleOptions.some(([v])=>v===String(value))?String(value):'1';
- document.documentElement.style.zoom=scale;
- document.querySelectorAll('[data-ui-scale]').forEach(btn=>{
-  const active=btn.dataset.uiScale===scale;
-  btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',active?'true':'false');
+ const scale=uiScaleOptions.some(([v])=>v===String(value))?String(value):'0.9';
+ currentUiScale=scale;
+ /* O zoom no BODY evita o comportamento inconsistente do zoom no elemento
+  * raiz em algumas versões do Chrome/Android e mantém a escala no app inteiro. */
+ document.body.style.zoom=scale;
+ const slider=document.querySelector('[data-ui-scale-slider]');
+ if(slider)slider.value=String(uiScaleOptions.findIndex(([v])=>v===scale));
+ const label=document.querySelector('[data-ui-scale-label]');
+ if(label)label.textContent=uiScaleOptions.find(([v])=>v===scale)?.[1]||'Médio';
+ document.querySelectorAll('[data-ui-scale-dot]').forEach(dot=>{
+  const active=Number(dot.dataset.uiScaleDot)===uiScaleOptions.findIndex(([v])=>v===scale);
+  dot.classList.toggle('active',active);
  });
  if(save)try{localStorage.setItem(uiScaleKey,scale)}catch(e){}
 }
 (function initUiScale(){
- let scale='1';try{scale=localStorage.getItem(uiScaleKey)||'1'}catch(e){}
+ let scale='0.9';try{scale=localStorage.getItem(uiScaleKey)||'0.9'}catch(e){}
  applyUiScale(scale);
- window.addEventListener('storage',e=>{if(e.key===uiScaleKey)applyUiScale(e.newValue||'1')});
+ window.addEventListener('storage',e=>{if(e.key===uiScaleKey)applyUiScale(e.newValue||'0.9')});
 })();
-document.addEventListener('click',e=>{
- const btn=e.target.closest&&e.target.closest('[data-ui-scale]');
- if(!btn)return;
- applyUiScale(btn.dataset.uiScale,true);
-});
+document.addEventListener('input',e=>{
+ const slider=e.target.closest&&e.target.closest('[data-ui-scale-slider]');
+ if(slider)applyUiScale(uiScaleOptions[Number(slider.value)]?.[0]||'0.9',true);
+},true);
+document.addEventListener('change',e=>{
+ const slider=e.target.closest&&e.target.closest('[data-ui-scale-slider]');
+ if(slider)applyUiScale(uiScaleOptions[Number(slider.value)]?.[0]||'0.9',true);
+},true);
 /* TEMA: sem botão flutuante (ele ficava por cima da barra inferior). O
  * controle vive no menu de perfil, aberto pelo avatar na navegação. */
 function applyTheme(theme){const root=document.documentElement;root.dataset.theme=theme;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=theme==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=theme==='dark'?'☀ Modo claro':'☾ Modo escuro'});}
@@ -1212,7 +1223,7 @@ function profileMenuHtml(){
   +'</div>'
   +'<div class="profile-menu-panel" data-menu-panel="account" hidden>'
   +back('Conta e sistemas')
-  +'<div class="ui-scale-setting"><span>Tamanho da interface</span><div role="group" aria-label="Tamanho da interface">'+uiScaleOptions.map(([value,label])=>'<button type="button" data-ui-scale="'+value+'" aria-pressed="'+(document.documentElement.style.zoom===value?'true':'false')+'" class="'+(document.documentElement.style.zoom===value?'active':'')+'">'+label+'</button>').join('')+'</div></div>'
+  +'<div class="ui-scale-setting"><div class="ui-scale-heading"><span>Tamanho da interface</span><strong data-ui-scale-label>'+((uiScaleOptions.find(([v])=>v===currentUiScale)||uiScaleOptions[2])[1])+'</strong></div><div class="ui-scale-slider-wrap"><input data-ui-scale-slider type="range" min="0" max="4" step="1" value="'+uiScaleOptions.findIndex(([v])=>v===currentUiScale)+'" aria-label="Tamanho da interface" /><div class="ui-scale-dots" aria-hidden="true">'+uiScaleOptions.map(([value,label],i)=>'<span data-ui-scale-dot="'+i+'" class="'+(value===currentUiScale?'active':'')+'"></span>').join('')+'</div><div class="ui-scale-ends"><small>Menor</small><small>Maior</small></div></div></div>'
   +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
   +'<button type="button" id="profile-push" aria-pressed="false">🔔 Notificações: …</button>'
   +'<button type="button" id="profile-about">ⓘ Info</button>'
