@@ -67,20 +67,6 @@ async function sendToSubs(subs, payload) {
   }));
 }
 
-/* Anti-spam da visita: já houve pageview do mesmo visitante+imóvel nas
- * últimas 6h além dos que acabaram de entrar neste lote? */
-export async function pushCooldownActive({ imovelId, visitorId, eventType, batchCount, hours = 6 }) {
-  const since = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-  const q = 'mare_anuncio_eventos?select=id&imovel_id=eq.' + encodeURIComponent(imovelId)
-    + '&visitor_id=eq.' + encodeURIComponent(visitorId)
-    + '&event_type=eq.' + encodeURIComponent(eventType)
-    + '&created_at=gte.' + encodeURIComponent(since) + '&limit=50';
-  const r = await rest(q, { headers: { Prefer: 'count=exact' } });
-  if (!r || !r.ok) return false;
-  const rows = await r.json().catch(() => []);
-  return Array.isArray(rows) && rows.length > batchCount;
-}
-
 export async function notifyImovelEvent({ imovelId, title, body, url, tag }) {
   try {
     const { subs, titulo } = await subscriptionsForImovel(imovelId);

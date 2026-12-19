@@ -1,4 +1,4 @@
-import { handlePushRoute, notifyImovelEvent, pushCooldownActive } from './_push.js';
+import { handlePushRoute, notifyImovelEvent } from './_push.js';
 
 const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1378,10 +1378,11 @@ async function handleTrackEvent(req, res) {
     }
     if (response.ok) {
       /* Push para o corretor dono + admin. Regra do Andre:
-       * - visita: 1x por pessoa+imóvel a cada 6h; visita da equipe
-       *   logada (Andre/Érica) não notifica;
-       * - Gostei, Quero reservar, contato/telefone: sempre na hora,
-       *   sem cooldown. Beacon não bloqueia a página do visitante. */
+       * - todo acesso ao anúncio notifica no app web, mesmo se a
+       *   pessoa já acessou antes; só a visita da equipe logada
+       *   (Andre/Érica) não notifica;
+       * - Gostei, Quero reservar, contato/telefone: sempre na hora.
+       *   Beacon não bloqueia a página do visitante. */
       const PUSH_EVENTS = {
         pageview: r => ({ title: 'Nova visita', body: (r.visitor_name ? r.visitor_name + ' abriu' : 'Alguém abriu') + ' o anúncio de {titulo}.' }),
         like_click: r => ({ title: 'Gostei novo', body: (r.visitor_name || 'Um visitante') + ' gostou de {titulo}.' }),
@@ -1397,11 +1398,6 @@ async function handleTrackEvent(req, res) {
         const combo = row.imovel_id + '|' + row.visitor_id + '|' + row.event_type;
         if (seen.has(combo)) continue;
         seen.add(combo);
-        if (row.event_type === 'pageview') {
-          const batchCount = rows.filter(r => r.imovel_id === row.imovel_id && r.visitor_id === row.visitor_id && r.event_type === 'pageview').length;
-          const cooling = await pushCooldownActive({ imovelId: row.imovel_id, visitorId: row.visitor_id, eventType: 'pageview', batchCount, hours: 6 }).catch(() => false);
-          if (cooling) continue;
-        }
         const msg = make(row);
         await notifyImovelEvent({ imovelId: row.imovel_id, title: msg.title, body: msg.body, url: '/?push=acessos', tag: 'bi-' + row.event_type + '-' + row.imovel_id });
       }
