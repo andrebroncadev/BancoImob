@@ -2129,3 +2129,7 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
  .home-sort-bar button{transition:none}
  .home-sort-bar button:active{transform:none}
 }
+
+
+/* Controle de escala compartilhado com o BancoLead. */
+.ui-scale-setting{padding:9px 10px 12px;margin:2px 0 7px;border-bottom:1px solid var(--theme-line,#e4e4e0)}.ui-scale-setting>span{display:block;margin:0 0 8px;font-size:11px;font-weight:800;color:var(--theme-muted,#777)}.ui-scale-setting>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.ui-scale-setting button{min-width:0;padding:8px 4px;border:1px solid var(--theme-line,#ddd);border-radius:8px;background:var(--theme-surface-2,#f2f2f0);color:var(--theme-text,#28292d);font-size:11px;font-weight:700;cursor:pointer}.ui-scale-setting button.active{background:var(--theme-ink,#17345b);border-color:var(--theme-ink,#17345b);color:#fff}
