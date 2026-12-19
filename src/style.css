@@ -1970,7 +1970,7 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  * ••• com 52px de largura, respiro de 8px) e Jakub (press elástico
  * curto, foco dourado visível). Grade e notebook intocados. */
 @media(max-width:600px){
- .cards-list .home-card{padding-bottom:90px}
+ .cards-list .home-card{padding-bottom:70px}
  /* position:static: a fileira de ações ancora no cartão inteiro,
   * não no corpo (senão volta a espremer sobre o texto). */
  .cards-list .card-body{position:static;padding:10px 12px 4px;justify-content:flex-start}
@@ -1980,21 +1980,6 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  .cards-list .home-card>.private-alias{
   left:auto;right:72px;bottom:65px;max-width:min(220px,60%);
  }
- /* Contato do proprietário no cartão (pedido do Andre): chip verde
-  * de WhatsApp à esquerda, na mesma faixa do apelido, 48px. */
- .cards-list .card-owner-contact{
-  position:absolute;left:12px;bottom:63px;z-index:3;
-  display:inline-flex;align-items:center;gap:7px;
-  min-height:48px;padding:0 16px;border-radius:999px;
-  background:#e2f4e7;border:1px solid #bfe6cc;color:#146c36;
-  font-size:13.5px;font-weight:750;white-space:nowrap;cursor:pointer;
-  box-shadow:0 6px 16px rgba(20,108,54,.16);
-  transition:transform .16s cubic-bezier(.34,1.56,.64,1),background-color .15s ease;
- }
- .cards-list .card-owner-contact span{font-size:16px;line-height:1}
- .cards-list .card-owner-contact:active{transform:scale(.96)}
- .cards-list .card-owner-contact:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px}
- html[data-theme="dark"] .cards-list .card-owner-contact{background:#10331f;border-color:#1f5c38;color:#7fd39a}
  .cards-list .card-foot{
   position:absolute;left:12px;right:12px;bottom:11px;top:auto;
   transform:none;padding:0;width:auto;
@@ -2040,11 +2025,6 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  .cards-list .card-actions>button,.cards-list .card-actions .btn-menu{transition:none}
  .cards-list .card-actions>button:active,.cards-list .card-actions .btn-menu:active{transform:none}
 }
-
-/* Botão de contato do proprietário: só na lista pelo celular. */
-.card-owner-contact{display:none}
-@media(max-width:600px){.cards-list .card-owner-contact{display:inline-flex}}
-@media(max-width:600px) and (prefers-reduced-motion:reduce){.cards-list .card-owner-contact{transition:none}.cards-list .card-owner-contact:active{transform:none}}
 
 /* Correção da miniatura — somente lista no celular.
    Aumenta a área útil, alinha a capa à linha e padroniza o recorte
@@ -2098,4 +2078,13 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
  .cards-list .home-card>.cover .video-cover{
   border-radius:inherit;
  }
+}
+
+/* Deslize do cartão na lista pelo celular (pedido do Andre): o gesto
+ * horizontal vale em qualquer parte do cartão — foto/galeria e botões
+ * inclusive — e o vertical segue rolando a página. Sem isso a galeria
+ * e os botões engoliam o arrasto e o deslize nunca revelava nada. */
+@media(max-width:600px){
+ .cards-list .home-card,.cards-list .home-card *{touch-action:pan-y}
+ .cards-list .cover-gallery{overflow-x:hidden}
 }
