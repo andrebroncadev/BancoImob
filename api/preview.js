@@ -921,6 +921,19 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 .place-body span{font-size:14px;line-height:1.45;opacity:.82}
 @media(max-width:700px){.places{grid-template-columns:1fr 1fr;gap:10px}.place-body{padding:10px}.place-body span{display:none}}
 @media (prefers-color-scheme:dark){.place-card{background:#182230}}
+/* Parallax + sticky do anúncio (2026-12-19, pedido do Andre):
+ * hero com parallax suave ao rolar (foto anda mais devagar que a
+ * página, texto acompanha um pouco), header grudado no topo e
+ * cabeçalho da galeria (título + chips de cômodo) sticky enquanto
+ * as fotos passam. Nada prende o usuário: sem scroll-jacking,
+ * reduced-motion desliga o parallax. */
+.site-header{position:sticky;top:0;z-index:70;transition:box-shadow .25s ease}
+.site-header.is-scrolled{box-shadow:0 6px 24px rgba(23,52,91,.14)}
+.hero-image{transform:scale(1.14) translateY(var(--parallax-y,0px));will-change:transform}
+.hero-copy{transform:translateY(var(--parallax-copy,0px));will-change:transform}
+.gallery-head{position:sticky;top:66px;z-index:40;padding:10px 0;background:rgba(247,245,239,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:0 0 14px 14px}
+@media (prefers-color-scheme:dark){.gallery-head{background:rgba(16,24,32,.88)}.site-header.is-scrolled{box-shadow:0 6px 24px rgba(0,0,0,.4)}}
+@media (prefers-reduced-motion:reduce){.hero-image,.hero-copy{transform:none}}
 </style>
 </head>
 <body>
@@ -1049,6 +1062,29 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+})();
+/* Parallax do hero + sombra do header sticky: só transform, via
+ * rAF, sem prender a rolagem. Reduced-motion = sem parallax. */
+(function(){
+var header=document.querySelector('.site-header');
+var heroEl=document.getElementById('hero');
+var calm=false;try{calm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}
+var ticking=false;
+function update(){
+  ticking=false;
+  var y=window.scrollY||0;
+  if(header)header.classList.toggle('is-scrolled',y>8);
+  if(calm||!heroEl)return;
+  var r=heroEl.getBoundingClientRect();
+  if(r.bottom<0||r.top>window.innerHeight)return;
+  var progress=Math.max(-1,Math.min(1,-r.top/Math.max(1,r.height)));
+  heroEl.style.setProperty('--parallax-y',(progress*34).toFixed(1)+'px');
+  heroEl.style.setProperty('--parallax-copy',(progress*-14).toFixed(1)+'px');
+}
+function onScroll(){if(!ticking){ticking=true;requestAnimationFrame(update);}}
+window.addEventListener('scroll',onScroll,{passive:true});
+window.addEventListener('resize',onScroll,{passive:true});
+update();
 })();
 var gc=document.getElementById('photo-grid-close');if(gc)gc.addEventListener('click',function(){gridClose(true);});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.classList.contains('open')&&!box.classList.contains('open'))gridClose(true);});
