@@ -2065,3 +2065,18 @@ button.chip-active{animation:life-chip-in .3s cubic-bezier(.34,1.56,.64,1)}
   overflow:hidden;
  }
 }
+
+/* Cantos arredondados em todos os lados da miniatura. */
+@media(max-width:600px){
+ .cards-list .home-card>.cover{
+  border-radius:10px!important;
+  overflow:hidden!important;
+ }
+ .cards-list .home-card>.cover>img,
+ .cards-list .home-card>.cover .cover-gallery,
+ .cards-list .home-card>.cover .cover-gallery img,
+ .cards-list .home-card>.cover>video,
+ .cards-list .home-card>.cover .video-cover{
+  border-radius:inherit;
+ }
+}
