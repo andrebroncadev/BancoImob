@@ -171,10 +171,25 @@ export async function notifyBancoLead(payload) {
   const secret = process.env.PUSH_NOTIFY_SECRET || '';
   if (!secret) return;
   try {
+    /* O BancoLead não mantém SUPABASE_SERVICE_ROLE_KEY no próprio
+     * projeto. O BI já possui acesso server-side ao Supabase: encaminha
+     * somente as assinaturas do app BL pelo canal autenticado, e o BL
+     * filtra os destinatários e assina o push com sua própria VAPID. */
+    let ownerId = payload.ownerId || null;
+    if (!ownerId && payload.leadId) {
+      const leadResponse = await rest('bancolead_leads?id=eq.' + encodeURIComponent(payload.leadId) + '&select=created_by&limit=1');
+      if (leadResponse && leadResponse.ok) {
+        const rows = await leadResponse.json().catch(() => []);
+        ownerId = rows[0]?.created_by || null;
+      }
+    }
+    const sr = await rest('push_subscriptions?select=endpoint,p256dh,auth,user_id,user_email&app=eq.bancolead');
+    const subscriptions = sr && sr.ok ? await sr.json().catch(() => []) : [];
+    if (!Array.isArray(subscriptions) || !subscriptions.length) return;
     await fetch('https://bancolead-bronca.vercel.app/api/push/notify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-push-secret': secret },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, ownerId, subscriptions }),
       signal: AbortSignal.timeout(4000)
     });
   } catch { /* push é bônus */ }
