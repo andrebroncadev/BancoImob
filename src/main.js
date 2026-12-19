@@ -1194,10 +1194,12 @@ function profileMenuHtml(){
  const accountAction=state.accountSwitch?.active
   ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
   : '';
- /* Menu ao tocar na foto, do jeito de antes (pedido do Andre):
-  * ferramentas internas direto no primeiro nível, sem links para
-  * outras ferramentas; Conta e sistemas guarda o tamanho da
-  * interface, tema, notificações e Info. */
+ /* Menu Perfil enxuto (Hick): 5 entradas no primeiro nível. O uso
+  * diário fica visível (Meu perfil, Proprietários, Acessos); o resto
+  * mora em dois submenus com voltar — Ferramentas por ÚLTIMO, lá
+  * embaixo perto da ilha e do polegar (pedido do Andre), e Conta e
+  * sistemas logo acima. Nada some: tudo em 2 toques. Logout segue no
+  * canto superior do Info. */
  const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
  const pendingTotal=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
  const back=title=>'<button type="button" class="profile-menu-back" data-menu-back aria-label="Voltar"><span aria-hidden="true">‹</span> '+title+'</button>';
@@ -1206,13 +1208,17 @@ function profileMenuHtml(){
   +'<button type="button" id="profile-settings">♙ Meu perfil</button>'
   +'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>'
   +'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>'
+  +'<button type="button" data-open-panel="account" aria-haspopup="true">◎ Conta e sistemas<span class="submenu-arrow" aria-hidden="true">›</span></button>'
+  +'<button type="button" data-open-panel="tools" aria-haspopup="true">⚒ Ferramentas'+(pendingTotal?'<span class="acessos-badge">'+pendingTotal+'</span>':'')+'<span class="submenu-arrow" aria-hidden="true">›</span></button>'
+  +'</div>'
+  +'<div class="profile-menu-panel" data-menu-panel="tools" hidden>'
+  +back('Ferramentas')
   +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
   +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
   +(isAdmin()?'<button type="button" id="profile-apply-class">▦ Aplicar classificação das fotos</button>':'')
   +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
   +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'')
-  +'<button type="button" data-open-panel="account" aria-haspopup="true">◎ Conta e sistemas<span class="submenu-arrow" aria-hidden="true">›</span></button>'
   +'</div>'
   +'<div class="profile-menu-panel" data-menu-panel="account" hidden>'
   +back('Conta e sistemas')
