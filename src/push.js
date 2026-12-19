@@ -99,3 +99,51 @@ export async function disablePush(db) {
   }
   return 'off';
 }
+
+
+// Reassina silenciosamente após login, sem abrir prompt de permissão.
+// Também sincroniza no servidor a conta atualmente autenticada.
+export async function syncPush(db) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return 'off';
+    const reg = await registerServiceWorker();
+    if (!reg) return 'off';
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription().catch(() => null);
+    if (!sub) return 'off';
+
+    const cfg = await fetch('/api/preview?__route=push-config', { cache: 'no-store' })
+      .then(r => r.json()).catch(() => ({}));
+    if (!cfg.publicKey) return 'off';
+    const key = urlBase64ToUint8Array(cfg.publicKey);
+    const sameKey = sub.options?.applicationServerKey
+      && new Uint8Array(sub.options.applicationServerKey).join(',') === key.join(',');
+    if (!sameKey) {
+      await sub.unsubscribe().catch(() => {});
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    }
+
+    const response = await fetch('/api/preview?__route=push-subscribe', {
+      method: 'POST',
+      headers: await authHeaders(db),
+      body: JSON.stringify(sub.toJSON())
+    });
+    if (!response.ok) return 'off';
+    return 'on';
+  } catch (error) {
+    console.warn('[BancoImob push] sync', error?.message || error);
+    return 'off';
+  }
+}
+
+// Teste explícito acionado pelo usuário no menu Perfil.
+export async function testPush(db) {
+  const response = await fetch('/api/preview?__route=push-test', {
+    method: 'POST',
+    headers: await authHeaders(db),
+    body: JSON.stringify({})
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Não foi possível testar as notificações.');
+  return data;
+}
