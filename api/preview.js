@@ -140,6 +140,28 @@ const LUGARES_JUQUEHY = [
   ['Café Amarula','Café e confeitaria','Cafés, croissants e tortas pra manhã ou pausa da tarde.','https://www.instagram.com/amarula.br','https://dynamic-media.tacdn.com/media/photo-o/13/90/28/86/photo1jpg.jpg',2.5],
   ['Gelateria Originale','Gelateria','Gelato pra sobremesa depois da praia ou do jantar.','https://www.instagram.com/originalegelato','https://dynamic-media.tacdn.com/media/photo-o/11/85/a1/ff/juquehy-shopping-gelateria.jpg',2.5],
   ['Costa Azul Supermercado','Mercado','Supermercado completo: hortifruti, açougue, padaria e bebidas.','https://www.smcostaazul.com.br/','https://viajantesemfim.com.br/wp-content/uploads/2026/08/783857958_27873910702302002_8260156624261037422_n.jpg',2.5],
+['Farias Boulevard','Shopping novo','Boulevard novo com restaurantes, bar, doceria e lojas.','https://fariasboulevard.com.br/','https://fariasboulevard.com.br/assets/fachada-ClQzd0Kc.png',2.2],
+  ['Padaria A Portuguesinha','Padaria','Pão francês, café da manhã e empório no centrinho.','https://www.instagram.com/padaria.aportuguesinha','https://pub-43e3cd445a874ae7aa4bf2cfe3146b68.r2.dev/entorno/thumbs/padadaria-A-Portuguesinha.webp',2.8],
+  ['New Supermarket','Mercado','Supermercado com açougue, hortifruti, padaria e mercearia.','https://www.instagram.com/newsupermarketjuquehy','https://pub-43e3cd445a874ae7aa4bf2cfe3146b68.r2.dev/entorno/thumbs/supermarket.webp',3],
+  ['Cacau Show','Chocolates','Chocolates, trufas e presentes dentro do Shopping Monjolo.','https://www.instagram.com/loja.cacaushowjuquehy_','https://www.villamaritima.com.br/biblioteca/originais/4293_shoppingmonjolo.jpg',1.5],
+  ['Malha 7','Academia','Academia pra manter o treino nas férias.','https://www.akademias.com.br/sobre/malhasete-juquehy-academia-sao-sebastiao-sp','https://www.akademias.com.br/imgempresas/malhasete-juquehy-academia-1326-vcwn.jpg',4.2],
+  ['Jacques Janine','Salão de beleza','Salão pra cabelo e produção antes de sair.','https://www.solutudo.com.br/empresas/sp/s-sebastiao/saloes-de-beleza/jacques-janine-juquehy-21765317','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',4.9],
+  ['Patinetes elétricos Adventure','Mobilidade','Patinetes compartilhados com estações em Juquehy, pelo app Adventure Mobi.','https://www.saosebastiao.sp.gov.br/noticia.asp?id=N1282026171850','https://sfo3.digitaloceanspaces.com/pmss/geral/common/2026814165011185343-1786739386.jpg',2.5],
+  ['Soul Hops','Bar e restaurante','Cervejas e comida entre as entradas do centrinho.','https://soulhops.com.br/juquehy','https://cdn.corner.inc/place-photo/google-gallery/1952495/f447a34043c9d0692f714063a8904268.jpeg',2.5],
+  ['Restaurante Família Oliveira','Restaurante','Comida brasileira e frutos do mar no centrinho.','https://seja.tripmundao.com/juquehy/onde-comer/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2.6],
+  ['Bistrô Juquehy','Restaurante','Cozinha contemporânea perto do acesso do centrinho.','http://bistrojuquehy.accon.app/menu','https://cdn.corner.inc/place-photo/google-gallery/1802788/31106f00f9e36a8db4e0ec3c713468b9.jpeg',3.2],
+  ['Sevá Cervejaria e Restaurante','Cervejaria e restaurante','Casa nova de cerveja e comida na avenida da praia.','https://sevajuquehy.com.br/','https://sevajuquehy.com.br/images/fotos/essencia.webp',3.7],
+  ['Empório Jão','Mercado e empório','Empório e mercado pra compras rápidas.','https://www.ifood.com.br/delivery/sao-sebastiao-sp/emporio-jao-juquehy/08919660-8f2a-4331-95c3-fba638b01861','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2],
+  ['Sorvetes Rocha','Sorveteria','Sorvete pra refrescar depois da praia.','https://sorvetesrocha.com.br/onde-encontrar/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2],
+  ['Rochinha Sorvetes','Sorveteria','Sorvetes e picolés no centrinho.','https://sorvetesrochinha.com.br/onde-encontrar/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2.6],
+  ['Venice Juquehy','Restaurante e pizza','Pizza e restaurante no centrinho.','https://www.instagram.com/explore/locations/806289624986268','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',2.8],
+  ['Farmácia Juquehy','Farmácia','Farmácia dentro do Shopping Monjolo.','https://www.ifood.com.br/delivery/sao-sebastiao-sp/farmacia-juquehy-juquehy/81195e78-ae51-44f6-90e6-fbb41197b090','https://www.villamaritima.com.br/biblioteca/originais/4293_shoppingmonjolo.jpg',1.5],
+  ['Laundromat','Lavanderia','Lavanderia self-service no Shopping Monjolo.','https://lojas.laundromat.com.br/laundromat-lavanderia-self-service-juquehy-s-o-sebasti-o-sp','https://www.villamaritima.com.br/biblioteca/originais/4293_shoppingmonjolo.jpg',1.5],
+  ['Paradis by Louise et Louis','Restaurante','Restaurante de pousada que recebe quem não é hóspede.','https://www.louiselouis.com.br/restaurante','https://chezlouiseetlouis.com.br/wp-content/uploads/2026/07/WhatsApp-Image-2024-12-07-at-20.28.57-1-scaled.jpeg',8.3],
+  ['Maraô','Restaurante','Brasa, mar, pizza e pasta do grupo Badauê.','https://www.instagram.com/restaurantemarao','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',11],
+  ['Sapore di Mare','Restaurante','Frutos do mar no canto oeste da praia.','https://pt-br.facebook.com/restaurantesaporedimare','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',11.5],
+  ['Boteco Badauê','Bar pé na areia','Bar de praia no canto oeste.','https://www.instagram.com/botecobadaue','https://static2.menufyy.com/boteco-badaue-albums-1.jpg',13],
+  ['DÉIA Cozinha Autoral','Restaurante','Cozinha autoral dentro da Øko Villa.','https://www.instagram.com/_deia.juquehy/','https://spstatefilmcommission.org.br/wp-content/uploads/jet-form-builder/fe5ec8d14e42cfd31ac91258cc6df3ff/2025/10/saosebastiao_praiajuquehy-3.jpg',12.5],
   ['Feira de Artesanato','Artesanato','Peças locais e lembranças da região, no fim da tarde.','https://turismosaosebastiao.com.br/compras-e-artesanatos','https://sfo3.digitaloceanspaces.com/pmss/geral/images/tourism/portal-pages/capa-artesanato-5-1774290390.jpg',2]
 ];
 /* Região/entrada por imóvel (pesquisa 18/12; entrada exata só onde
@@ -149,24 +171,25 @@ const REGIAO_IMOVEL = {
   'fe758385-6958-4978-bc41-5e2694993cbf': { entrada: 5, faixa: [5,5], lng: -45.7305 },   // Areias Cantantes
   '57198836-ecde-4f79-b1cb-28c3afa11910': { entrada: 5, faixa: [5,5], lng: -45.7305 },   // Breezy (Andre)
   '3c641a50-bf67-4718-a0db-c842d6ced47a': { faixa: [1,2], lng: -45.7255 },               // Canto da Serra
-  '8f047ea4-503e-41c9-8770-51624d25ab1a': { faixa: [11,12], lng: -45.7435 },             // Dhayamond
+  '8f047ea4-503e-41c9-8770-51624d25ab1a': { faixa: [2,3], lng: -45.7275 },             // Dhayamond
   'ebb3b38c-67db-4244-81b2-2d13b929df35': { faixa: [2,2], lng: -45.7265 },               // Flores
-  '6e916136-0f30-49f5-819f-e3ca0e5b3f2e': { faixa: [8,9], lng: -45.7360 },               // Four Waves
+  '6e916136-0f30-49f5-819f-e3ca0e5b3f2e': { faixa: [7,8], lng: -45.7356 },               // Four Waves
   'c582159f-f8d6-449d-9793-4ae96c4c7b45': { faixa: [1,4], lng: -45.7270 },               // Gamboa
   '79f8d4d9-716c-4747-a907-d62c339bafcf': { faixa: [3,4], lng: -45.7290 },               // Giovanni Antônio
-  '49756541-b98b-4d53-9f53-b90d7a9d9021': { faixa: [12,13], lng: -45.7465 },             // Itayuba
-  'e4d016a9-2458-416e-845f-0ad0cee68c19': { faixa: [12,13], lng: -45.7465 },             // Itayubá
-  '2ab694a1-c43e-47b8-8ea7-7b989b2d2f0a': { faixa: [6,10], lng: -45.7340 },              // Kivotos 1 (incerto meio/oeste)
-  '5a1b9743-0465-45a9-8635-2e567b55e4e7': { faixa: [6,10], lng: -45.7340 },              // Kivotos 2
-  '96e3866c-4cba-4d73-ac67-5cef0cfa3d6c': { faixa: [6,10], lng: -45.7340 },              // Kivotos 3
-  '7094fa6c-223e-461f-abfe-8f95c8a094cb': { faixa: [1,2], lng: -45.7245 },               // Mares
+  '49756541-b98b-4d53-9f53-b90d7a9d9021': { faixa: [13,14], lng: -45.7468 },             // Itayuba
+  'e4d016a9-2458-416e-845f-0ad0cee68c19': { faixa: [13,14], lng: -45.7468 },             // Itayubá
+  '2ab694a1-c43e-47b8-8ea7-7b989b2d2f0a': { faixa: [8,9], lng: -45.7379 },              // Kivotos 1 (incerto meio/oeste)
+  '5a1b9743-0465-45a9-8635-2e567b55e4e7': { faixa: [8,9], lng: -45.7379 },              // Kivotos 2
+  '96e3866c-4cba-4d73-ac67-5cef0cfa3d6c': { faixa: [8,9], lng: -45.7379 },              // Kivotos 3
+  '7094fa6c-223e-461f-abfe-8f95c8a094cb': { faixa: [1,1], lng: -45.7245 },               // Mares
   'e382e475-b335-40f2-ab91-82b655c98ddc': { faixa: [2,3], lng: -45.7270 },               // Pássaros
   '9885a206-6fa9-45a3-9e52-8d1544725f18': { faixa: [1,4], lng: -45.7265 },               // Porto do Sol
   'c1f0314d-a007-4070-acf7-e0d955681186': { faixa: [1,2], lng: -45.7240 },               // Spazio
-  '2f764648-41dc-47d2-93b5-a3bdf56d2fa6': { faixa: [5,6], lng: -45.7315 },               // St. Lúcia 2
-  'e546184e-bffd-4a82-8e78-e70a2fe0d2c8': { faixa: [5,6], lng: -45.7315 },               // St. Lúcia 3
+  '2f764648-41dc-47d2-93b5-a3bdf56d2fa6': { faixa: [2,3], lng: -45.7270 },               // St. Lúcia 2
+  'e546184e-bffd-4a82-8e78-e70a2fe0d2c8': { faixa: [2,3], lng: -45.7270 },               // St. Lúcia 3
   'd99e121b-ffc0-491c-9359-c2b9daf58a22': { faixa: [2,2], lng: -45.7263 },               // Vila Verano
-  '204ac482-545c-431f-96db-99576e337e85': { faixa: [2,3], lng: -45.7275 }                // Villa Di Positano
+  '204ac482-545c-431f-96db-99576e337e85': { faixa: [2,3], lng: -45.7275 },               // Villa Di Positano
+  '6ef25745-45ba-4bda-8c27-0e5e01181e90': { faixa: [2,3], lng: -45.7265 }                // sem apelido 5 dorm (descricao: perto shopping/restaurantes)
 };
 function regiaoImovel(id) { return REGIAO_IMOVEL[String(id)] || { faixa: null, lng: -45.7320 }; }
 function centroAproximadoSeed(id) {
@@ -199,9 +222,9 @@ async function centroAproximado(id) {
 function localizacaoHtml(centro, id) {
   const reg = regiaoImovel(id);
   const meio = reg.faixa ? (reg.faixa[0] + reg.faixa[1]) / 2 : null;
-  /* Só lugares próximos da região do imóvel (até ~3 entradas);
+  /* Perto = até 800m (Andre 19/12): ~4 entradas de praia;
    * sem região confirmada, só a praia. */
-  const proximos = LUGARES_JUQUEHY.filter(l => l[5] == null || (meio != null && Math.abs(l[5] - meio) <= 3));
+  const proximos = LUGARES_JUQUEHY.filter(l => l[5] == null || (meio != null && Math.abs(l[5] - meio) <= 4)).sort((a,b)=> (a[5]==null?-1:Math.abs(a[5]-meio)) - (b[5]==null?-1:Math.abs(b[5]-meio))).slice(0,14);
   const dLat = 650 / 111320, dLng = 650 / (111320 * Math.cos(centro.lat * Math.PI / 180));
   const bbox = [centro.lng - dLng, centro.lat - dLat, centro.lng + dLng, centro.lat + dLat].map(n => n.toFixed(6)).join(',');
   const mapa = 'https://www.openstreetmap.org/export/embed.html?bbox=' + bbox + '&layer=mapnik';
@@ -929,9 +952,7 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
  * reduced-motion desliga o parallax. */
 .site-header{position:sticky;top:0;z-index:70;transition:box-shadow .25s ease}
 .site-header.is-scrolled{box-shadow:0 6px 24px rgba(23,52,91,.14)}
-/* Expanding/shrinking só no notebook: no celular ficou ruim
- * (Andre, 2026-12-19), hero normal lá. */
-@media(min-width:701px){.hero{clip-path:inset(var(--hero-inset,20px) round var(--hero-radius,30px));transform:scale(var(--hero-scale,1));opacity:var(--hero-opacity,1);will-change:clip-path,transform,opacity}}
+.hero{clip-path:inset(var(--hero-inset,20px) round var(--hero-radius,30px));transform:scale(var(--hero-scale,1));opacity:var(--hero-opacity,1);will-change:clip-path,transform,opacity}
 .hero-image{transform:scale(1.14) translateY(var(--parallax-y,0px));will-change:transform}
 .hero-copy{transform:translateY(var(--parallax-copy,0px));opacity:var(--hero-copy-opacity,1);will-change:transform,opacity}
 .gallery-head{position:sticky;top:66px;z-index:40;padding:10px 0;background:rgba(247,245,239,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-radius:0 0 14px 14px}
@@ -1087,7 +1108,6 @@ function update(){
    * margem e cantos arredondados; rolando, expande até a borda;
    * continuando, encolhe e some suave ao sair. Só clip-path/
    * transform/opacity, sem prender a rolagem. */
-  if(window.innerWidth<=700){heroEl.style.removeProperty('--hero-copy-opacity');return;} /* celular: sem expanding/shrinking */
   var span=Math.max(1,r.height);
   var expand=Math.max(0,Math.min(1,y/(span*0.42)));
   var shrink=Math.max(0,Math.min(1,(y-span*0.42)/(span*0.58)));
