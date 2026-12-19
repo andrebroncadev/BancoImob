@@ -4179,8 +4179,10 @@ document.querySelectorAll('[data-home-card]').forEach(card=>{
  wrap._uxSettle=settle;
  const ownerBtn=wrap.querySelector('[data-slide-owner]'),calBtn=wrap.querySelector('[data-slide-calendar]');
  const executeOwner=async()=>{if(!ownerBtn)return;settle(0);const home=state.homes.find(h=>h.id===ownerBtn.dataset.slideOwner);if(!home||!home.proprietario){say('Este imóvel não tem proprietário cadastrado.',true);return}
+  /* Abrir a janela ainda no gesto do usuário: depois do await o navegador pode bloquear o popup. */
+  const popup=window.open('about:blank','_blank');if(popup)popup.opener=null;
   await ensureOwnerProfiles();const profile=ownerProfileForName(home.proprietario);const href=ownerWhatsappHref(profile?.details?.whatsapp);
-  if(href){biHaptic(10);window.open(href,'_blank','noopener')}else{say('Sem WhatsApp cadastrado para '+home.proprietario+'. Preencha no perfil do proprietário.',true);ownerProfileModal(home.proprietario)}};
+  if(href){biHaptic(10);if(popup)popup.location.replace(href);else window.location.assign(href)}else{if(popup)popup.close();say('Sem WhatsApp cadastrado para '+home.proprietario+'. Preencha no perfil do proprietário.',true);ownerProfileModal(home.proprietario)}};
  const executeCalendar=()=>{if(!calBtn)return;settle(0);openReservationCalendar(calBtn.dataset.slideCalendar)};
  if(ownerBtn)ownerBtn.onclick=e=>{e.stopPropagation();executeOwner()};
  if(calBtn)calBtn.onclick=e=>{e.stopPropagation();executeCalendar()};
