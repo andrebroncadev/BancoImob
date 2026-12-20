@@ -2249,7 +2249,7 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
   display:flex;align-items:center;justify-content:space-between;
   width:100%;gap:8px;flex-wrap:nowrap;
 }
-.cards-list .card-actions .menu-wrap{order:0;display:flex;flex:0 0 auto}
+.cards-list .card-actions .menu-wrap{order:2;display:flex;flex:0 0 auto}
 .cards-list .card-actions .btn-menu{
   width:44px;min-width:44px;height:44px;min-height:44px;padding:0;
   display:grid;place-items:center;border:0;border-radius:50%;
