@@ -2300,3 +2300,9 @@ html[data-theme="dark"] .cards-list .card-actions>button.btn-share{background:tr
   .cards-list .list-details-toggle{transition:none}
   .cards-list .card-actions .btn-menu,.cards-list .card-actions>button.btn-share{transition:none}
 }
+
+
+/* Remove o flash azul nativo do toque, sem remover indicadores de foco por teclado. */
+button,a,[role="button"],.profile-menu,.profile-menu *{
+  -webkit-tap-highlight-color:transparent;
+}
