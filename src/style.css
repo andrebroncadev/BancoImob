@@ -2178,3 +2178,17 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
   .two-col{gap:14px}
   .analytics-sheet-list{gap:8px}
 }
+
+
+/* Apelido do imóvel: identificação rápida sem roubar altura do cartão.
+   Fica no canto superior direito da capa, com uma linha e reticências. */
+.home-card{position:relative}
+.home-card>.private-alias{
+  position:absolute;z-index:4;top:8px;right:8px;
+  max-width:min(48%,220px);margin:0;padding:5px 8px;
+  border:1px solid #b68b36;border-radius:6px;
+  background:#f4e6c5;color:#49320d!important;
+  font-size:11px!important;font-weight:800;line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  pointer-events:auto
+}
