@@ -2192,3 +2192,13 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   pointer-events:auto
 }
+
+
+/* Flyout do Perfil no notebook: não deixar o overflow vertical do menu
+   recortar o submenu lateral. A ponte invisível cobre o vão de 8px. */
+@media(hover:hover) and (pointer:fine) and (min-width:900px){
+  .profile-menu{overflow:visible!important;max-height:none}
+  .profile-menu-panel.flyout-open::after{
+    content:"";position:absolute;top:0;right:-12px;width:12px;height:100%;
+  }
+}
