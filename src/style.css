@@ -2246,7 +2246,7 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
   width:auto;margin:0;padding:0 10px 4px;border:0;
 }
 .cards-list .card-actions{
-  display:flex;align-items:center;justify-content:space-between;
+  display:flex;align-items:center;justify-content:flex-end;
   width:100%;gap:8px;flex-wrap:nowrap;
 }
 .cards-list .card-actions .menu-wrap{order:2;display:flex;flex:0 0 auto}
@@ -2285,7 +2285,7 @@ html[data-theme="dark"] .cards-list .card-actions>button.btn-share{background:va
     position:static;left:auto;right:auto;top:auto;bottom:auto;
     transform:none;width:auto;margin:0;padding:0 8px 3px;
   }
-  .cards-list .card-actions{justify-content:space-between;width:100%;gap:8px}
+  .cards-list .card-actions{justify-content:flex-end;width:100%;gap:4px}
   .cards-list .card-actions .btn-menu{width:44px;min-width:44px;min-height:44px;height:44px}
   .cards-list .card-actions>button.btn-share{
     flex:0 0 auto;min-width:44px;min-height:44px;height:44px;
