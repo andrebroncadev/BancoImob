@@ -2493,3 +2493,39 @@ button,a,[role="button"],.profile-menu,.profile-menu *{
     min-height:40px!important;
   }
 }
+
+
+/* Lista mobile: capa ampliada e centralizada verticalmente;
+   apelido interno e proprietário aparecem uma única vez ao lado da foto. */
+@media(max-width:600px){
+  .cards-list .home-card{
+    grid-template-columns:156px minmax(0,1fr)!important;
+    grid-template-rows:auto auto!important;
+    grid-template-areas:"cover body" "actions actions"!important;
+  }
+  .cards-list .home-card>.cover{
+    width:156px!important;
+    height:116px!important;
+    align-self:center!important;
+    justify-self:start!important;
+  }
+  .cards-list .home-card>.card-body{
+    min-height:116px!important;
+    justify-content:center!important;
+    gap:6px!important;
+    padding:9px 10px!important;
+  }
+  .cards-list .list-card-internal-meta{
+    justify-content:flex-start!important;
+    align-items:center!important;
+    gap:5px!important;
+    flex-wrap:wrap!important;
+    width:100%!important;
+  }
+  .cards-list .list-card-internal-meta>span{
+    max-width:100%!important;
+    padding:3px 7px!important;
+  }
+  .cards-list .list-card-internal-meta .internal-alias{font-weight:800!important}
+  .cards-list .list-card-internal-meta .internal-owner{font-weight:600!important}
+}
