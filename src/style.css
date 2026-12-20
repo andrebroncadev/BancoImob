@@ -2242,9 +2242,21 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
 .cards-list .list-card-details .card-price-quote{margin:4px 0}
 .cards-list .card-foot{
   grid-area:actions;position:static;transform:none;
-  display:flex;align-items:center;justify-content:stretch;
-  width:auto;margin:0;padding:0 10px 4px;border:0;
+  display:flex;flex-direction:column;align-items:stretch;justify-content:stretch;
+  width:auto;margin:0;padding:0 10px 4px;border:0;gap:5px;
 }
+.cards-list .list-card-internal-meta{
+  display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;
+  flex-wrap:wrap;font-size:11px;line-height:1.3;font-weight:700;
+}
+.cards-list .list-card-internal-meta>span{
+  display:inline-flex;align-items:center;max-width:100%;min-width:0;
+  padding:3px 8px;border:1px solid var(--theme-line,#ded8ca);border-radius:6px;
+  background:var(--theme-surface-2,#f0eee8);color:var(--theme-text,#252a31);
+  overflow-wrap:anywhere;
+}
+.cards-list .list-card-internal-meta .internal-alias{font-weight:800}
+.cards-list .list-card-internal-meta .internal-owner{font-weight:600;color:var(--theme-muted,#666)}
 .cards-list .card-actions{
   display:flex;align-items:center;justify-content:flex-end;
   width:100%;gap:8px;flex-wrap:nowrap;
