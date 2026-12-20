@@ -747,33 +747,35 @@ function installFocalModals(){
     if(btn)btn.click();else uxClose(node);
    });
   }
-  /* Bottom sheet: arrastar para baixo a partir do topo fecha o painel.
-   * Só captura o gesto quando o conteúdo está no início, preservando a rolagem interna. */
+  /* Alça real de arraste: pointer capture evita o navegador tomar o gesto
+   * como scroll antes de o painel conseguir fechar. */
   if(!node._focalSwipeBound){
    node._focalSwipeBound=true;
+   const p=node.querySelector(':scope > section,:scope > div')||node;
+   if(!p.querySelector(':scope > .focal-drag-handle')){
+    const handle=document.createElement('div');handle.className='focal-drag-handle';handle.setAttribute('aria-hidden','true');p.insertBefore(handle,p.firstChild);
+   }
+   const handle=p.querySelector(':scope > .focal-drag-handle');
    let gesture=null;
-   const panel=()=>node.querySelector(':scope > section,:scope > div')||node;
-   node.addEventListener('touchstart',e=>{
-    if(node.classList.contains('terms-backdrop')||e.touches.length!==1)return;
-    const p=panel(),t=e.target,rect=p.getBoundingClientRect(),touch=e.touches[0];
-    if(t.closest&&t.closest('input,textarea,select,button,a,[contenteditable="true"]'))return;
-    if(touch.clientY-rect.top>84||p.scrollTop>2)return;
-    let el=t.closest&&t.closest('*');while(el&&el!==p){const st=getComputedStyle(el);if(/auto|scroll/.test(st.overflowY)&&el.scrollHeight>el.clientHeight+2&&el.scrollTop>2)return;el=el.parentElement;}
-    gesture={y:touch.clientY,x:touch.clientX,time:Date.now(),panel:p,dy:0,active:false};
-   },{passive:true});
-   node.addEventListener('touchmove',e=>{
-    if(!gesture||e.touches.length!==1)return;
-    const t=e.touches[0],dy=t.clientY-gesture.y,dx=t.clientX-gesture.x;
-    if(dy<0||Math.abs(dx)>Math.max(18,dy*.8))return;
-    if(dy>10){gesture.active=true;e.preventDefault();gesture.dy=dy;gesture.panel.style.transition='none';gesture.panel.style.translate='0 '+Math.min(dy,180)+'px';}
-   },{passive:false});
-   const finish=()=>{
-    if(!gesture)return;const g=gesture;gesture=null;
-    if(g.panel&&g.panel.isConnected){g.panel.style.transition='translate .18s ease-out';g.panel.style.translate='0 0';window.setTimeout(()=>{if(g.panel&&g.panel.isConnected)g.panel.style.transition='';},200);}
-    if(g.active&&(g.dy>88||(g.dy>38&&(Date.now()-g.time)<180))){const btn=node.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');if(btn)btn.click();else uxClose(node);}
+   const restore=()=>{p.style.transition='translate .18s ease-out';p.style.translate='0 0';window.setTimeout(()=>{if(p.isConnected)p.style.transition='';},200)};
+   handle.addEventListener('pointerdown',e=>{
+    if(node.classList.contains('terms-backdrop')||e.pointerType==='mouse'||!e.isPrimary||p.scrollTop>2)return;
+    gesture={y:e.clientY,x:e.clientX,dy:0,active:false};
+    try{handle.setPointerCapture(e.pointerId)}catch(_){}
+   });
+   handle.addEventListener('pointermove',e=>{
+    if(!gesture)return;
+    const dy=e.clientY-gesture.y,dx=e.clientX-gesture.x;
+    if(dy<0||Math.abs(dx)>Math.max(14,dy*.75))return;
+    if(dy>5){gesture.active=true;gesture.dy=dy;p.style.transition='none';p.style.translate='0 '+Math.min(dy,180)+'px';}
+   });
+   const finish=(e,allowClose)=>{
+    if(!gesture)return;const g=gesture;gesture=null;restore();
+    if(allowClose&&g.active&&(g.dy>64||g.dy>36)){const btn=node.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');if(btn)btn.click();else uxClose(node);}
+    try{if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId)}catch(_){}
    };
-   node.addEventListener('touchend',finish,{passive:true});
-   node.addEventListener('touchcancel',finish,{passive:true});
+   handle.addEventListener('pointerup',e=>finish(e,true));
+   handle.addEventListener('pointercancel',e=>finish(e,false));
   }
   requestAnimationFrame(()=>{
    if(!node.isConnected)return;
@@ -4225,7 +4227,7 @@ document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclic
 document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});
 document.querySelectorAll('[data-analytics-group-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsGroupMenuSheet(b.dataset.analyticsGroupMenu)});
 document.querySelectorAll('[data-analytics-group-back]').forEach(b=>b.onclick=()=>{analyticsState.groupId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-team]').forEach(b=>b.onclick=()=>{const id=b.dataset.analyticsToggleTeam;const ids=analyticsTeamIds();if(ids.includes(id)){analyticsSaveTeamIds(ids.filter(x=>x!==id));say('Visitante desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,id]);say('Visitante marcado como equipe.')}page()});document.querySelectorAll('[data-home-card]').forEach(card=>card.addEventListener('click',e=>{const target=e.target;if(target.closest&&target.closest('button,a,input,select,textarea,[role="button"],[role="link"],[data-open-public],[data-toggle-home-details],.menu,.menu-wrap'))return;const opener=card.querySelector('[data-open-public]');if(opener)window.open(publicListingUrl(opener.dataset.openPublic),'_blank','noopener')}));document.querySelectorAll('[data-open-public]').forEach(el=>{const go=()=>window.open(publicListingUrl(el.dataset.openPublic),'_blank','noopener');el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});document.querySelectorAll('[data-manage-prices]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.managePrices));document.querySelectorAll('[data-open-calendar]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.openCalendar));document.querySelectorAll('[data-retry-load]').forEach(b=>b.onclick=()=>load());setupAlphabetRails();document.querySelectorAll('[data-cal-home-picker]').forEach(b=>b.onclick=()=>openCalHomePicker());document.querySelectorAll('[data-cal-home-pick-inline]').forEach(b=>b.onclick=()=>{cal.homeId=b.dataset.calHomePickInline;cal.selStart=null;cal.selEnd=null;page();const panel=document.querySelector('.cal-panel');if(panel)panel.scrollIntoView({behavior:'smooth',block:'start'})});document.querySelectorAll('[data-cal-prev]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()});document.querySelectorAll('[data-cal-next]').forEach(b=>b.onclick=()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()});document.querySelectorAll('.cal-grid').forEach(g=>attachMonthSwipe(g,()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()-1,1);page()},()=>{cal.month=new Date(cal.month.getFullYear(),cal.month.getMonth()+1,1);page()}));document.querySelectorAll('[data-cal-day]').forEach(b=>b.onclick=()=>{if(b.disabled)return;const d=b.dataset.calDay;const home=state.homes.find(h=>h.id===cal.homeId);const sel=calNextSelection(cal,d,home?calPackageForDay(home,d):null,calHolidayForDay(d));cal.selStart=sel.selStart;cal.selEnd=sel.selEnd;page()});document.querySelectorAll('[data-cal-clear]').forEach(b=>b.onclick=()=>{cal.selStart=null;cal.selEnd=null;page()});document.querySelectorAll('[data-cal-edit-base]').forEach(b=>b.onclick=()=>openPriceManager(b.dataset.calEditBase));document.querySelectorAll('[data-cal-edit-period]').forEach(b=>b.onclick=()=>openReservationCalendar(b.dataset.calEditPeriod));document.querySelectorAll('[data-cal-del-period]').forEach(b=>b.onclick=async()=>{if(!confirm('Excluir este período do calendário?'))return;const target=state.reservations.find(x=>x.id===b.dataset.calDelPeriod);if(!isOnline()||!sessionValid){if(target)await enqueueReservation({...target},target,true);state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await snapshotNow();await updatePendingCount();page();say('Período excluído (offline — sincroniza quando a conexão voltar).');return}const {error}=await db.from('mare_reservas').delete().eq('id',b.dataset.calDelPeriod);if(error){say(error.message,true);return}state.reservations=state.reservations.filter(x=>x.id!==b.dataset.calDelPeriod);await stampPricesDatesUpdated(cal.homeId);snapshotNow();page();say('Período excluído.')});document.querySelectorAll('[data-cal-save-price]').forEach(b=>b.onclick=()=>askCalPriceMode());const calPriceInput=document.querySelector('#cal-price-input');if(calPriceInput)calPriceInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();askCalPriceMode()}};document.querySelectorAll('[data-cal-block]').forEach(b=>b.onclick=()=>setCalBlock(true));document.querySelectorAll('[data-cal-unblock]').forEach(b=>b.onclick=()=>setCalBlock(false));document.querySelectorAll('[data-share-public-link]').forEach(b=>b.onclick=e=>{e.stopPropagation();shareListing(b,b.dataset.sharePublicLink)});document.querySelectorAll('[data-copy-corner]').forEach(b=>b.onclick=e=>{e.stopPropagation();copyListingCorner(b)});document.querySelectorAll('[data-ask-review]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const url=publicListingUrl(b.dataset.askReview)+'&avaliar=1#avaliar';if(await copyTextToClipboard(url)){uxIconSwap(b,'✓ Link copiado');say('Link de avaliação copiado! Manda pro hóspede 🙂')}else prompt('Copie o link para pedir avaliação:',url)});document.querySelectorAll('[data-pending-reviews]').forEach(b=>b.onclick=()=>openPendingReviews(b.dataset.pendingReviews));document.querySelectorAll('[data-new-home]').forEach(b=>b.onclick=()=>homeModal());document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>{state.page=b.dataset.goto;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>homeModal(state.homes.find(p=>p.id===b.dataset.edit)));document.querySelectorAll('[data-generate-contract]').forEach(b=>b.onclick=()=>askContractDates(b.dataset.generateContract,b));document.querySelectorAll('[data-delete-home]').forEach(b=>b.onclick=()=>deleteHome(b.dataset.deleteHome,b));
-document.querySelectorAll('[data-toggle-home-details]').forEach(b=>b.onclick=e=>{e.stopPropagation();const card=b.closest('[data-home-card]');const details=card?.querySelector('[data-home-details]');if(!details)return;const expanded=b.getAttribute('aria-expanded')==='true';details.hidden=expanded;b.setAttribute('aria-expanded',String(!expanded));b.setAttribute('aria-label',expanded?'Mostrar detalhes do imóvel':'Ocultar detalhes do imóvel');card.classList.toggle('is-details-open',!expanded)});document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const openMenu=document.querySelector('.menu.menu-portal.open');if(openMenu&&openMenu._uxAnchor===b){uxCloseCardMenus();return}const menu=b.parentElement.querySelector('.menu');if(menu)uxOpenCardMenu(menu,b)});
+document.querySelectorAll('[data-toggle-home-details]').forEach(b=>b.onclick=e=>{e.stopPropagation();const card=b.closest('[data-home-card]');const details=card?.querySelector('[data-home-details]');if(!details)return;const expanded=b.getAttribute('aria-expanded')==='true';details.hidden=expanded;b.setAttribute('aria-expanded',String(!expanded));b.setAttribute('aria-label',expanded?'Mostrar detalhes do imóvel':'Ocultar detalhes do imóvel');const arrow=b.querySelector('span');if(arrow)arrow.textContent=expanded?'⌄':'⌃';card.classList.toggle('is-details-open',!expanded)});document.querySelectorAll('[data-card-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();const openMenu=document.querySelector('.menu.menu-portal.open');if(openMenu&&openMenu._uxAnchor===b){uxCloseCardMenus();return}const menu=b.parentElement.querySelector('.menu');if(menu)uxOpenCardMenu(menu,b)});
 document.querySelectorAll('[data-remove-home]').forEach(b=>b.onclick=()=>{state.sensitiveHomeId=b.dataset.removeHome;state.page='sensivel';shell()});
 document.querySelectorAll('[data-back-imoveis]').forEach(b=>b.onclick=()=>{state.page='imoveis';state.sensitiveHomeId=null;shell()});
 document.querySelectorAll('[data-archive-home]').forEach(b=>b.onclick=()=>archiveHome(b.dataset.archiveHome,b));
