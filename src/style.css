@@ -2380,3 +2380,116 @@ button,a,[role="button"],.profile-menu,.profile-menu *{
   -webkit-backdrop-filter:blur(14px) saturate(1.12);
   backdrop-filter:blur(14px) saturate(1.12);
 }
+
+
+/* Lista mobile: organizar cada card em duas faixas claras.
+   Faixa superior: foto e conteúdo alinhados pelo topo.
+   Faixa inferior: identificação à esquerda e ações à direita. */
+@media(max-width:600px){
+  .cards-list .home-card{
+    display:grid!important;
+    grid-template-columns:136px minmax(0,1fr)!important;
+    grid-template-rows:102px auto!important;
+    grid-template-areas:"cover body" "actions actions"!important;
+    align-items:stretch!important;
+    gap:0!important;
+    padding:0!important;
+  }
+  .cards-list .home-card>.cover{
+    grid-area:cover!important;
+    width:136px!important;
+    height:102px!important;
+    margin:0!important;
+    align-self:start!important;
+  }
+  .cards-list .home-card>.card-body{
+    grid-area:body!important;
+    display:flex!important;
+    flex-direction:column!important;
+    align-items:flex-start!important;
+    justify-content:flex-start!important;
+    min-width:0!important;
+    min-height:102px!important;
+    width:100%!important;
+    margin:0!important;
+    padding:9px 10px!important;
+    gap:7px!important;
+    text-align:left!important;
+  }
+  .cards-list .list-card-heading,
+  .cards-list .list-card-heading h3,
+  .cards-list .list-card-facts{
+    width:100%!important;
+    min-width:0!important;
+    margin:0!important;
+    text-align:left!important;
+  }
+  .cards-list .list-card-heading h3{
+    font-size:16px!important;
+    line-height:1.22!important;
+  }
+  .cards-list .list-card-facts{
+    padding:0!important;
+    border:0!important;
+    font-size:12px!important;
+    line-height:1.35!important;
+  }
+  .cards-list .home-card>.card-foot{
+    grid-area:actions!important;
+    position:static!important;
+    inset:auto!important;
+    transform:none!important;
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr) auto!important;
+    align-items:center!important;
+    width:100%!important;
+    min-width:0!important;
+    margin:0!important;
+    padding:7px 10px 8px!important;
+    gap:8px!important;
+    border-top:1px solid var(--theme-line)!important;
+  }
+  .cards-list .list-card-internal-meta{
+    display:flex!important;
+    align-items:center!important;
+    justify-content:flex-start!important;
+    min-width:0!important;
+    gap:5px!important;
+    flex-wrap:wrap!important;
+    text-align:left!important;
+  }
+  .cards-list .list-card-internal-meta>span{
+    max-width:100%!important;
+    min-width:0!important;
+    white-space:normal!important;
+    text-align:left!important;
+  }
+  .cards-list .home-card .card-actions{
+    display:flex!important;
+    align-items:center!important;
+    justify-content:flex-end!important;
+    width:auto!important;
+    min-width:0!important;
+    margin:0!important;
+    gap:4px!important;
+    flex-wrap:nowrap!important;
+  }
+  .cards-list .home-card .card-actions .btn-share{
+    min-width:40px!important;
+    width:40px!important;
+    height:40px!important;
+    min-height:40px!important;
+    padding:0!important;
+    justify-content:center!important;
+    font-size:0!important;
+  }
+  .cards-list .home-card .card-actions .btn-share .plane-icon{
+    font-size:17px!important;
+  }
+  .cards-list .home-card .card-actions .btn-menu{
+    width:40px!important;
+    min-width:40px!important;
+    height:40px!important;
+    min-height:40px!important;
+  }
+}
