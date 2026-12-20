@@ -2322,3 +2322,61 @@ button,a,[role="button"],.profile-menu,.profile-menu *{
 /* Alça de arraste dos painéis: área própria com touch-action none para o gesto não virar scroll. */
 .focal-drag-handle{width:48px;height:24px;display:flex;align-items:center;justify-content:center;margin:-8px auto 8px;position:relative;z-index:5;touch-action:none;cursor:grab}
 .focal-drag-handle::after{content:"";display:block;width:36px;height:4px;border-radius:99px;background:var(--theme-muted,#8a8a8a);opacity:.55}
+
+
+/* Ajuste da lista: foto maior, título mais legível e conteúdo alinhado.
+   Escopo exclusivo do modo lista; o modo grade permanece intacto. */
+.cards-list .home-card{
+  grid-template-columns:156px minmax(0,1fr)!important;
+  grid-template-rows:112px auto!important;
+  align-items:stretch;
+}
+.cards-list .home-card>.cover{
+  width:156px!important;height:112px!important;
+}
+.cards-list .card-body{
+  min-height:112px!important;
+  align-items:flex-start;
+  justify-content:center;
+  padding:10px 12px!important;
+  gap:5px;
+}
+.cards-list .list-card-heading{width:100%;align-items:flex-start}
+.cards-list .list-card-heading h3{
+  width:100%;
+  font-size:17px;
+  line-height:1.22;
+  white-space:normal;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.cards-list .list-card-facts{
+  width:100%;
+  white-space:normal;
+  overflow:visible;
+  text-overflow:clip;
+  line-height:1.35;
+}
+.cards-list .card-foot{padding:0 12px 7px!important}
+.cards-list .list-card-internal-meta{justify-content:flex-start;text-align:left}
+@media(max-width:600px){
+  .cards-list .home-card{
+    grid-template-columns:136px minmax(0,1fr)!important;
+    grid-template-rows:102px auto!important;
+  }
+  .cards-list .home-card>.cover{width:136px!important;height:102px!important}
+  .cards-list .card-body{min-height:102px!important;padding:8px 10px!important}
+  .cards-list .list-card-heading h3{font-size:16.5px}
+  .cards-list .card-foot{padding:0 10px 7px!important}
+}
+
+/* Barra inferior sempre acessível: transparência apenas no fundo,
+   sem reduzir contraste dos rótulos nem bloquear os toques. */
+.bottom-nav{
+  background:color-mix(in srgb,var(--theme-surface,#fffefa) 86%,transparent);
+  -webkit-backdrop-filter:blur(14px) saturate(1.12);
+  backdrop-filter:blur(14px) saturate(1.12);
+}
