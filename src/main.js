@@ -1176,9 +1176,10 @@ let navCompact=false,navLastY=window.scrollY||0,navScrollTick=false;
  * abre. Rolagem não reseta (senão nunca encolhe); menu de perfil aberto
  * pausa. Estado fora do DOM: shell() remonta a navegação a cada página. */
 let navBall=false,navBallTimer=null;
-function applyNavBall(){const n=document.querySelector('.bottom-nav');if(!n)return;n.classList.toggle('is-ball',navBall);n.querySelectorAll('.nav').forEach(b=>{b.tabIndex=navBall?-1:0;b.setAttribute('aria-hidden',navBall?'true':'false')});const ball=n.querySelector('#navBall');if(ball){ball.tabIndex=navBall?0:-1;ball.setAttribute('aria-hidden',navBall?'false':'true')}}
-function armNavBall(){clearTimeout(navBallTimer);navBallTimer=setTimeout(()=>{navBall=true;applyNavBall()},5000)}
-function wakeNavIsland(){navBall=false;applyNavBall();armNavBall();setTimeout(()=>positionNavIndicator(false),540)}
+function applyNavBall(){const n=document.querySelector('.bottom-nav');if(!n)return;n.classList.remove('is-ball');n.querySelectorAll('.nav').forEach(b=>{b.tabIndex=0;b.setAttribute('aria-hidden','false')});const ball=n.querySelector('#navBall');if(ball){ball.tabIndex=-1;ball.setAttribute('aria-hidden','true')}}
+/* A navegação permanece em formato de pílula; não há recolhimento automático. */
+function armNavBall(){}
+function wakeNavIsland(){navBall=false;applyNavBall();setTimeout(()=>positionNavIndicator(false),540)}
 function applyNavCompact(){const n=document.querySelector('.bottom-nav');if(n)n.classList.toggle('nav-compact',navCompact)}
 window.addEventListener('scroll',()=>{if(navScrollTick)return;navScrollTick=true;requestAnimationFrame(()=>{navScrollTick=false;const y=window.scrollY||0,dy=y-navLastY;if(y<70)navCompact=false;else if(dy>10)navCompact=true;else if(dy<-10)navCompact=false;if(Math.abs(dy)>4)navLastY=y;applyNavCompact()})},{passive:true});
 /* Deslizar muda de aba: gesto claramente horizontal na área principal
