@@ -2167,3 +2167,14 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
 .profile-menu{width:min(330px,calc(100vw - 24px));max-height:min(76dvh,600px);overflow-y:auto;overscroll-behavior:contain}
 .profile-menu [data-open-panel="account"]{margin-top:6px;border-top:1px solid var(--theme-line,#e4e4e0);border-radius:0 0 10px 10px}
 .profile-menu .ui-scale-setting{padding:10px 12px 6px}
+
+
+/* Refinamento visual compartilhado — mobile: mais respiro, menos sombra. */
+@media(max-width:700px){
+  .panel{padding:17px}
+  .modal{padding:21px 17px;box-shadow:none}
+  .goto-sheet{box-shadow:none}
+  .cards{gap:12px}
+  .two-col{gap:14px}
+  .analytics-sheet-list{gap:8px}
+}
