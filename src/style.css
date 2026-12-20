@@ -2260,19 +2260,19 @@ html[data-theme="dark"] .home-sort-arrow{color:#a17d35}
   order:1;flex:0 0 auto;min-width:44px;min-height:44px;height:44px;
   display:inline-flex;align-items:center;justify-content:center;gap:7px;
   padding:0 12px;border:0;border-radius:8px;
-  background:transparent;color:var(--theme-ink,#17345b);
-  font-size:13px;font-weight:750;box-shadow:none;
+  background:var(--theme-navy,#17345b);color:#fff;
+  font-size:13px;font-weight:750;box-shadow:0 1px 3px rgba(10,25,45,.16);
 }
 .cards-list .card-actions>button.btn-share .plane-icon{color:var(--theme-gold,#b49350)}
 .cards-list .card-actions .btn-menu:active,
 .cards-list .card-actions>button.btn-share:active{transform:scale(.96)}
 html[data-theme="dark"] .cards-list .list-card-heading h3{color:var(--theme-text)}
 html[data-theme="dark"] .cards-list .card-actions .btn-menu{background:transparent;color:var(--theme-muted)}
-html[data-theme="dark"] .cards-list .card-actions>button.btn-share{background:transparent;color:var(--theme-text);box-shadow:none}
+html[data-theme="dark"] .cards-list .card-actions>button.btn-share{background:var(--theme-navy,#17345b);color:#fff;box-shadow:none}
 @media(max-width:600px){
-  .cards-list .home-card{
+   .cards-list .home-card{
     grid-template-columns:120px minmax(0,1fr)!important;
-    grid-template-rows:90px auto!important;
+    grid-template-rows:minmax(90px,auto) auto!important;
     grid-template-areas:"cover body" "actions actions"!important;
     min-height:0!important;padding-bottom:0!important;
   }
@@ -2289,11 +2289,11 @@ html[data-theme="dark"] .cards-list .card-actions>button.btn-share{background:tr
   .cards-list .card-actions .btn-menu{width:44px;min-width:44px;min-height:44px;height:44px}
   .cards-list .card-actions>button.btn-share{
     flex:0 0 auto;min-width:44px;min-height:44px;height:44px;
-    background:transparent!important;border:0!important;box-shadow:none!important;
-    color:var(--theme-ink,#17345b)!important;
+    background:var(--theme-navy,#17345b)!important;border:0!important;box-shadow:0 1px 3px rgba(10,25,45,.16)!important;
+    color:#fff!important;
   }
   html[data-theme="dark"] .cards-list .card-actions>button.btn-share{
-    background:transparent!important;color:var(--theme-text)!important;
+    background:var(--theme-navy,#17345b)!important;color:#fff!important;
   }
 }
 @media(prefers-reduced-motion:reduce){
@@ -2306,3 +2306,7 @@ html[data-theme="dark"] .cards-list .card-actions>button.btn-share{background:tr
 button,a,[role="button"],.profile-menu,.profile-menu *{
   -webkit-tap-highlight-color:transparent;
 }
+
+/* Alça de arraste dos painéis: área própria com touch-action none para o gesto não virar scroll. */
+.focal-drag-handle{width:48px;height:24px;display:flex;align-items:center;justify-content:center;margin:-8px auto 8px;position:relative;z-index:5;touch-action:none;cursor:grab}
+.focal-drag-handle::after{content:"";display:block;width:36px;height:4px;border-radius:99px;background:var(--theme-muted,#8a8a8a);opacity:.55}
