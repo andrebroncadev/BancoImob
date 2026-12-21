@@ -1,6 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
 import './workspace.css';
+import { bindSwipeDismiss, addSwipeHandle } from './swipe-dismiss.js';
+document.addEventListener('click',event=>{
+ const button=event.target.closest?.('#analytics-menu-btn');
+ const menu=button?.parentElement?.querySelector('.analytics-fab-menu');
+ if(!menu||menu._swipeDismiss)return;
+ addSwipeHandle(menu);
+ menu._swipeDismiss=bindSwipeDismiss(menu,()=>button.click());
+},true);
 import { installElastic, enhanceFields, installFocusReturn, biHaptic } from './elastic.js';
 import { registerServiceWorker as registerOfflineSW, cacheCoversVerified, clearCovers, saveSnapshot, loadSnapshot, clearSnapshot, enqueueAction, getQueuedAction, listQueue, removeQueuedAction, pendingCount, showOfflinePill, isOnline, isNetworkError, rememberLastAccount, lastAccountId, requestPersistentStorage } from './offline.js';
 import { registerServiceWorker, pushState, enablePush, disablePush, syncPush, testPush } from './push.js';
@@ -750,31 +758,17 @@ function installFocalModals(){
   }
   /* Alça real de arraste: pointer capture evita o navegador tomar o gesto
    * como scroll antes de o painel conseguir fechar. */
-  if(!node._focalSwipeBound){
+  if(!node._focalSwipeBound&&!node.classList.contains('terms-backdrop')){
    node._focalSwipeBound=true;
    const p=node.querySelector(':scope > section,:scope > div')||node;
    if(!p.querySelector(':scope > .focal-drag-handle')){
     const handle=document.createElement('div');handle.className='focal-drag-handle';handle.setAttribute('aria-hidden','true');p.insertBefore(handle,p.firstChild);
    }
    const handle=p.querySelector(':scope > .focal-drag-handle');
-   let gesture=null;
-   const restore=()=>{p.style.transition='translate .18s ease-out';p.style.translate='0 0';window.setTimeout(()=>{if(p.isConnected)p.style.transition='';},200)};
-   handle.addEventListener('touchstart',e=>{
-    if(node.classList.contains('terms-backdrop')||e.touches.length!==1||p.scrollTop>2)return;
-    const t=e.touches[0];gesture={y:t.clientY,x:t.clientX,dy:0,active:false};
-   },{passive:true});
-   handle.addEventListener('touchmove',e=>{
-    if(!gesture||e.touches.length!==1)return;
-    const t=e.touches[0],dy=t.clientY-gesture.y,dx=t.clientX-gesture.x;
-    if(dy<0||Math.abs(dx)>Math.max(12,dy*.65))return;
-    if(dy>4){gesture.active=true;gesture.dy=dy;e.preventDefault();p.style.transition='none';p.style.translate='0 '+Math.min(dy,220)+'px';}
-   },{passive:false});
-   const finish=allowClose=>{
-    if(!gesture)return;const g=gesture;gesture=null;restore();
-    if(allowClose&&g.active&&g.dy>48){const btn=node.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');if(btn)btn.click();else uxClose(node);}
-   };
-   handle.addEventListener('touchend',()=>finish(true),{passive:true});
-   handle.addEventListener('touchcancel',()=>finish(false),{passive:true});
+   node._focalSwipeDispose=bindSwipeDismiss(p,()=>{
+    const btn=node.querySelector('[data-close],[data-cd-close],[data-crop-close],[data-room-close],[data-res-close],[data-sheet-close],[data-team-modal-close]');
+    if(btn)btn.click();else uxClose(node);
+   });
   }
   requestAnimationFrame(()=>{
    if(!node.isConnected)return;
@@ -784,7 +778,7 @@ function installFocalModals(){
   });
  };
  const release=node=>{
-  if(!counted.has(node))return;counted.delete(node);openCount=Math.max(0,openCount-1);unlock();
+  if(!counted.has(node))return;node._focalSwipeDispose?.();counted.delete(node);openCount=Math.max(0,openCount-1);unlock();
   const opener=openers.get(node);openers.delete(node);
   if(opener&&opener.isConnected&&opener.focus){try{opener.focus({preventScroll:true})}catch(err){}}
  };
@@ -941,6 +935,8 @@ function uxOpenCardMenu(menu,anchor,point){
  if(menu.classList.contains('menu-closing')){clearTimeout(menu._uxCloseTimer);menu.getAnimations&&menu.getAnimations().forEach(a=>a.cancel());menu.classList.remove('menu-closing');menu.style.pointerEvents='';menu.style.opacity='';menu.style.transform=''}
  menu._uxAnchor=anchor||menu._uxAnchor||null;
  if(menu.parentNode!==document.body){const ph=document.createComment('menu');menu.parentNode.insertBefore(ph,menu);menu._uxPlaceholder=ph;document.body.append(menu)}
+ addSwipeHandle(menu);
+ if(!menu._swipeDismiss)menu._swipeDismiss=bindSwipeDismiss(menu,()=>uxCloseCardMenus());
  menu.classList.add('open','menu-portal');if(point)menu.classList.add('menu-ctx');
  if(anchor)anchor.setAttribute('aria-expanded','true');
  if(!menu._uxBound){menu._uxBound=true;menu.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const delay=(b.hasAttribute('data-share-public-link')||b.hasAttribute('data-ask-review'))?1150:0;setTimeout(()=>uxCloseCardMenus(),delay)})}
@@ -1324,7 +1320,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else{armNavBall();if(typeof closeFlyout==='function')closeFlyout()}};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening){if(typeof closeFlyout==='function')closeFlyout();showPanel('root');refreshPendingReviewCounts()}};profileMenu.onclick=e=>e.stopPropagation();const showPanel=name=>{profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!==name})};
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileMenu&&profileBtn){addSwipeHandle(profileMenu);bindSwipeDismiss(profileMenu,()=>profileBtn.click());}if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else{armNavBall();if(typeof closeFlyout==='function')closeFlyout()}};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening){if(typeof closeFlyout==='function')closeFlyout();showPanel('root');refreshPendingReviewCounts()}};profileMenu.onclick=e=>e.stopPropagation();const showPanel=name=>{profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!==name})};
  /* Submenu flyout no notebook (estilo VS Code): passar o mouse abre o
   * popup na frente; área segura triangular protege a diagonal até o
   * submenu; clicou, fica estável (pinned). Celular: toque troca o
@@ -3854,6 +3850,7 @@ async function startContractHandoff(imovelId,button,dates){
    ['ⓘ Info',()=>openAboutModal()]
   ];
   generalMenu=document.createElement('div');generalMenu.className='ctx-menu';generalMenu.setAttribute('role','menu');
+  addSwipeHandle(generalMenu);bindSwipeDismiss(generalMenu,closeGeneral);
   const head=document.createElement('div');head.className='tools-group';head.textContent='Ferramentas';generalMenu.append(head);
   items.forEach(([label,fn],i)=>{
    if(i===1||i===items.length-2){const hr=document.createElement('hr');generalMenu.append(hr)}

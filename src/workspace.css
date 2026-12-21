@@ -38,3 +38,17 @@
   .layout .cards-grid .home-card{min-width:0}
 }
 @media(max-width:370px){.layout .cards-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Alças de fechamento nos painéis móveis */
+.swipe-dismiss-handle{display:none}
+@media(max-width:900px),(pointer:coarse){
+  .swipe-dismiss-handle,.focal-drag-handle{
+    display:flex;align-items:center;justify-content:center;width:100%;height:32px;
+    margin:0 auto 4px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab
+  }
+  .swipe-dismiss-handle::after,.focal-drag-handle::after{
+    content:"";display:block;width:38px;height:4px;border-radius:99px;background:var(--theme-muted,#788391);opacity:.65
+  }
+  .focal-modal > *, .profile-menu,.menu.open{overscroll-behavior:contain}
+}
+@media(prefers-reduced-motion:reduce){.focal-drag-handle,.swipe-dismiss-handle{scroll-behavior:auto}}
