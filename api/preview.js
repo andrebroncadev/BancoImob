@@ -1021,6 +1021,12 @@ html.life-init .place-card.life-in,html.life-init .review-card.life-in{opacity:1
 .section-head .kicker{position:relative}
 @media (prefers-reduced-motion:reduce){.life-progress{display:none}html.life-init .section,html.life-init .broker-contact,html.life-init .reactions-row,html.life-init .place-card,html.life-init .review-card{opacity:1;transform:none;filter:none}.reserve-btn{animation:none}.life-heart{display:none}}
 </style>
+<style>
+@view-transition { navigation: auto; }
+.hero { view-transition-name: listing-hero; }
+::view-transition-group(listing-hero) { animation-duration: .38s; animation-timing-function: cubic-bezier(.22,1,.36,1); }
+@media(prefers-reduced-motion:reduce){ @view-transition { navigation: none; } }
+</style>
 <link rel="stylesheet" href="/listing-polish.css">
 </head>
 <body>
