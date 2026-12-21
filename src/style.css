@@ -2545,3 +2545,23 @@ button,a,[role="button"],.profile-menu,.profile-menu *{
   }
   .menu.menu-portal{max-height:calc(100dvh - 24px);overflow-y:auto}
 }
+
+/* Identificação interna dos cards em lista e grade. */
+.cards .home-card .card-body .card-identity{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr));
+  gap:6px 10px;margin:5px 0 8px;padding:0;min-width:0;text-align:left;
+}
+.cards .card-identity-field{min-width:0;margin:0;padding:0}
+.cards .card-identity dt{
+  display:block;font-size:10px;line-height:1.3;font-weight:600;
+  color:var(--theme-muted,#69736f);
+}
+.cards .card-identity dd{
+  display:block;margin:1px 0 0;font-size:13px;line-height:1.35;font-weight:650;
+  color:var(--theme-text,#252a31);overflow-wrap:anywhere;white-space:normal;
+}
+.cards .card-identity .card-identity-empty{font-weight:400;color:var(--theme-muted,#69736f)}
+.cards .card-identity-alias dd{font-weight:750}
+@media(max-width:600px){
+  .cards-list .home-card .card-body .card-identity{grid-template-columns:1fr;gap:5px}
+}
