@@ -1,0 +1,34 @@
+/* Leitura e galeria dos anúncios públicos e internos */
+.site-header,.page .topbar{gap:12px}
+.site-header .brand,.page .brand{letter-spacing:-.035em}
+.container,.page{--listing-gap:clamp(24px,4vw,48px)}
+.container .hero,.page .hero{
+  min-height:clamp(360px,52vw,590px);border-radius:20px;overflow:hidden
+}
+.container .hero h1,.page .hero h1{font-size:clamp(32px,5vw,58px);line-height:1.08;text-wrap:balance}
+.container .hero-copy,.page .hero-content{max-width:min(850px,100%)}
+.container .facts,.page .quickfacts{gap:8px;flex-wrap:wrap}
+.container .section,.page .section{margin-top:var(--listing-gap)}
+.container .section-head,.page .section-head{margin-bottom:16px}
+.container .section-head h2,.page .section-head h2{letter-spacing:-.035em;line-height:1.2}
+.container .description p,.page .description p{max-width:68ch;line-height:1.75}
+.container .places{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.container .location-note{line-height:1.55}
+.container .place-card{height:100%;border-radius:14px}
+.container .place-body b{overflow-wrap:anywhere}
+.container .location-map{max-height:420px;aspect-ratio:16/9}
+.container :is(a,button):focus-visible,.page :is(a,button):focus-visible{outline:2px solid #b49350;outline-offset:3px}
+@media(max-width:700px){
+  .container,.page{--listing-gap:30px}
+  .container .hero,.page .hero{min-height:380px;border-radius:15px}
+  .container .hero-copy,.page .hero-content{padding:20px 16px 48px}
+  .container .hero h1,.page .hero h1{font-size:clamp(30px,8vw,42px)}
+  .container .location-map{aspect-ratio:4/3}
+  .container .places{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .container .place-body{padding:10px}
+  .container .place-body b{font-size:14px}
+}
+@media(max-width:370px){.container .places{grid-template-columns:1fr}}
+.container .hero-placeholder,.page .empty-photo{position:absolute;inset:0;width:100%;height:100%;min-height:0}
+.container .hero-placeholder{display:block;font-size:0;background:linear-gradient(145deg,#38516e,#17283f)}
+.container .hero-placeholder::before{content:"Fotos em breve";position:absolute;top:18%;left:0;right:0;text-align:center;color:#e1e7ef;font:600 14px/1.4 system-ui,sans-serif}
