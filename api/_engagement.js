@@ -12,7 +12,7 @@ function bodyOf(req) {
   if (typeof req.body !== 'string') return req.body || {};
   try { return JSON.parse(req.body); } catch { return {}; }
 }
-async function count(cfg, id, since) {
+export async function countListingViews(cfg, id, since) {
   const q = new URLSearchParams({imovel_id:'eq.'+id,event_type:'eq.pageview',select:'id'});
   if (since) q.set('created_at','gte.'+since.toISOString());
   const r = await fetch(cfg.base+'/rest/v1/mare_anuncio_eventos?'+q, {
@@ -23,6 +23,39 @@ async function count(cfg, id, since) {
   if (!Number.isSafeInteger(n) || n < 0) throw new Error('Contagem indisponível.');
   return n;
 }
+// Períodos de calendário no fuso de São Paulo.
+export function listingViewPeriods(now = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit'
+  }).formatToParts(now).map(p => [p.type,p.value]));
+  const date = new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day));
+  const weekday = date.getUTCDay();
+  const midnight = d => new Date(d.getTime() + 3*3600000);
+  return {
+    today:midnight(date),
+    week:midnight(new Date(date.getTime()-((weekday+6)%7)*86400000)),
+    month:midnight(new Date(Date.UTC(+parts.year,+parts.month-1,1)))
+  };
+}
+
+export async function listingViews(req,res) {
+  if (req.method !== 'GET') return reply(res,405,{error:'Método não permitido.'});
+  const id=String(req.query?.imovel_id || '');
+  if (!validId(id)) return reply(res,400,{error:'Imóvel inválido.'});
+  const cfg=config();
+  if (!cfg.base || !cfg.secret) return reply(res,503,{error:'Visualizações indisponíveis.'});
+  try {
+    if (req.query?.detail === '1') {
+      const periods=listingViewPeriods();
+      const [total,today,week,month]=await Promise.all(
+        [null,periods.today,periods.week,periods.month].map(s=>countListingViews(cfg,id,s))
+      );
+      return reply(res,200,{total,today,week,month});
+    }
+    return reply(res,200,{total:await countListingViews(cfg,id,null)});
+  } catch { return reply(res,503,{error:'Visualizações indisponíveis.'}); }
+}
+
 export async function publicEngagement(req,res,route) {
   const cfg=config();
   if (!cfg.base || !cfg.secret) return reply(res,503,{error:'Serviço indisponível.'});
@@ -60,7 +93,7 @@ export async function brokerMessage(req,res,cfg) {
     const events=await r.json();
     const eligible=new Set(events.filter(e=>e.event_type==='pageview'||e.event_type==='like_click').map(e=>e.visitor_id));
     if (!eligible.size) return reply(res,404,{error:'Não há acesso registrado deste visitante ao imóvel.'});
-    const total=await count(cfg,id,null);
+    const total=await countListingViews(cfg,id,null);
     if (body.mode==='context') {
       const previousQuery=new URLSearchParams({select:'detalhe',imovel_id:'eq.'+id,event_type:'eq.broker_message',order:'created_at.desc',limit:'1'});
       const previous=await fetch(cfg.base+'/rest/v1/mare_anuncio_eventos?'+previousQuery,{headers:headers(cfg.secret)});

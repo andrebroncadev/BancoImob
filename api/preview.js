@@ -1,5 +1,5 @@
 import { isJuquehyRegion } from './_listing-location.js';
-import { publicEngagement } from './_engagement.js';
+import { publicEngagement, listingViews } from './_engagement.js';
 import { nearbyPlaces } from '../lib/nearby-places.js';
 import { handlePushRoute, notifyImovelEvent } from './_push.js';
 
@@ -1035,7 +1035,7 @@ html.life-init .place-card.life-in,html.life-init .review-card.life-in{opacity:1
 ${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>'}
 <main class="container">
 <section class="hero" id="hero" data-track-section="fotos">${hero}<div class="hero-copy"><span class="kicker">Locação por temporada</span><h1>${escapeHtml(name)}</h1><p class="location">${escapeHtml(location || 'Litoral Norte')}</p><div class="facts">${factsHtml}</div></div></section>
-${avaliar?'':`<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>`}
+${avaliar?'':`<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div><div class="listing-views" data-listing-views data-property-id="${escapeHtml(id)}"></div></div>`}
 ${avaliar?'':`<div class="public-engagement" data-property-id="${escapeHtml(id)}">
   <div class="engagement-controls">
     <button type="button" class="engagement-text" data-inbox-toggle aria-expanded="false" aria-controls="public-inbox-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg> Avisos <span data-unread hidden></span></button>
@@ -1245,6 +1245,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
 </script>
 <script src="/track.js" defer></script>
 <script src="/engagement.js" defer></script>
+<script src="/listing-views.js" defer></script>
 </body>
 </html>`;
 }
@@ -1616,6 +1617,7 @@ async function handleCreciPage(req, res) {
 }
 
 export default async function handler(req, res) {
+  if (req.query?.__route === 'listing-views') return listingViews(req,res);
   if (req.query?.__route === 'visitor-inbox') return publicEngagement(req,res,req.query.__route);
   if (String(req.query?.__route || '').startsWith('push-')) return handlePushRoute(req, res);
   if (req.method === 'POST' && req.query?.__route === 'review') return handleReview(req, res);
