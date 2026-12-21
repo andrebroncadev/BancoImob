@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 import './style.css';
 import './workspace.css';
 import { bindSwipeDismiss, addSwipeHandle } from './swipe-dismiss.js';
+import { navIcon } from './nav-icons.js';
+import { bindMovableMenu, resetMovableMenu } from './movable-menu.js';
 document.addEventListener('click',event=>{
  const button=event.target.closest?.('#analytics-menu-btn');
  const menu=button?.parentElement?.querySelector('.analytics-fab-menu');
@@ -935,7 +937,7 @@ function uxOpenCardMenu(menu,anchor,point){
  if(menu.classList.contains('menu-closing')){clearTimeout(menu._uxCloseTimer);menu.getAnimations&&menu.getAnimations().forEach(a=>a.cancel());menu.classList.remove('menu-closing');menu.style.pointerEvents='';menu.style.opacity='';menu.style.transform=''}
  menu._uxAnchor=anchor||menu._uxAnchor||null;
  if(menu.parentNode!==document.body){const ph=document.createComment('menu');menu.parentNode.insertBefore(ph,menu);menu._uxPlaceholder=ph;document.body.append(menu)}
- addSwipeHandle(menu);
+ resetMovableMenu(menu);addSwipeHandle(menu);bindMovableMenu(menu);
  if(!menu._swipeDismiss)menu._swipeDismiss=bindSwipeDismiss(menu,()=>uxCloseCardMenus());
  menu.classList.add('open','menu-portal');if(point)menu.classList.add('menu-ctx');
  if(anchor)anchor.setAttribute('aria-expanded','true');
@@ -1137,8 +1139,8 @@ function bottomNavHtml(){
  const target=state.page==='sensivel'?'imoveis':state.page;
  const profileActive=!items.some(([id])=>id===target);
  const activeItem=items.find(([id])=>id===target);
- const ballIcon=profileActive?'<span class="user user-mini">'+brokerNavAvatarHtml()+'</span>':'<span>'+(activeItem?activeItem[2]:'⌂')+'</span>';
- return '<span class="nav-indicator" aria-hidden="true"></span>'+items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(target===id?'active':'')+'"><span>'+ico+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile'+(profileActive?' active':'')+'" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button><button type="button" class="nav-ball" id="navBall" aria-label="Abrir navegação">'+ballIcon+'</button>';
+ const ballIcon=profileActive?'<span class="user user-mini">'+brokerNavAvatarHtml()+'</span>':'<span>'+navIcon(activeItem?.[0] || 'imoveis')+'</span>';
+ return '<span class="nav-indicator" aria-hidden="true"></span>'+items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(target===id?'active':'')+'"><span>'+navIcon(id)+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile'+(profileActive?' active':'')+'" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button><button type="button" class="nav-ball" id="navBall" aria-label="Abrir navegação">'+ballIcon+'</button>';
 }
 /* Indicador da ilha de navegação: desliza até o item ativo com spring.
  * A tela inteira é remontada a cada troca de página, então a posição
@@ -1320,7 +1322,7 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileMenu&&profileBtn){addSwipeHandle(profileMenu);bindSwipeDismiss(profileMenu,()=>profileBtn.click());}if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else{armNavBall();if(typeof closeFlyout==='function')closeFlyout()}};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening){if(typeof closeFlyout==='function')closeFlyout();showPanel('root');refreshPendingReviewCounts()}};profileMenu.onclick=e=>e.stopPropagation();const showPanel=name=>{profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!==name})};
+function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileMenu&&profileBtn){addSwipeHandle(profileMenu);bindMovableMenu(profileMenu);bindSwipeDismiss(profileMenu,()=>profileBtn.click());}if(profileBtn&&profileMenu){const setMenu=open=>{if(!open)resetMovableMenu(profileMenu);profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else{armNavBall();if(typeof closeFlyout==='function')closeFlyout()}};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening){if(typeof closeFlyout==='function')closeFlyout();showPanel('root');refreshPendingReviewCounts()}};profileMenu.onclick=e=>e.stopPropagation();const showPanel=name=>{profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!==name})};
  /* Submenu flyout no notebook (estilo VS Code): passar o mouse abre o
   * popup na frente; área segura triangular protege a diagonal até o
   * submenu; clicou, fica estável (pinned). Celular: toque troca o

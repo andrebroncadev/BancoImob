@@ -16,14 +16,13 @@
 .container .location-note{line-height:1.55}
 .container .place-card{height:100%;border-radius:14px}
 .container .place-body b{overflow-wrap:anywhere}
-.container .location-map{max-height:420px;aspect-ratio:16/9}
+.container .location-map{width:min(100%,520px);max-height:none;aspect-ratio:1/1;margin-inline:auto}
 .container :is(a,button):focus-visible,.page :is(a,button):focus-visible{outline:2px solid #b49350;outline-offset:3px}
 @media(max-width:700px){
   .container,.page{--listing-gap:30px}
   .container .hero,.page .hero{min-height:380px;border-radius:15px}
   .container .hero-copy,.page .hero-content{padding:20px 16px 48px}
   .container .hero h1,.page .hero h1{font-size:clamp(30px,8vw,42px)}
-  .container .location-map{aspect-ratio:4/3}
   .container .places{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
   .container .place-body{padding:10px}
   .container .place-body b{font-size:14px}

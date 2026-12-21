@@ -194,28 +194,23 @@ const REGIAO_IMOVEL = {
 };
 function regiaoImovel(id) { return REGIAO_IMOVEL[String(id)] || { faixa: null, lng: -45.7320 }; }
 function centroAproximadoSeed(id) {
-  let h = 2166136261;
-  for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
-  const rnd = () => { h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h >>> 0) % 10000) / 10000; };
   const reg = regiaoImovel(id);
-  /* Linha da areia sobe pra oeste; centro bem pra dentro da terra,
-   * pra bolinha pegar o mínimo de mar e englobar muitas casas. */
   const areiaLat = -23.7682 + Math.max(0, (-45.7240 - reg.lng)) * 0.055;
-  return { lat: areiaLat + 0.0039 + (rnd() - 0.5) * 0.0012, lng: reg.lng + (rnd() - 0.5) * 0.0036 };
+  return { lat: areiaLat + 0.0039, lng: reg.lng };
 }
 async function centroAproximado(id) {
   const seed = centroAproximadoSeed(id);
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
   if (base && key) {
-    /* Correção 19:42: atualiza o centro gravado uma vez (upsert do
-     * centro determinístico); depois nunca mais muda. */
     try {
-      await fetch(base + '/rest/v1/mare_localizacao_aproximada', {
-        method: 'POST',
-        headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({ imovel_id: id, lat: seed.lat, lng: seed.lng })
-      });
+      const headers = { apikey: key, Authorization: 'Bearer ' + key };
+      const response = await fetch(base + '/rest/v1/mare_localizacao_aproximada?select=lat,lng&imovel_id=eq.' + encodeURIComponent(id), { headers });
+      if (response.ok) {
+        const [saved] = await response.json();
+        if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lng) &&
+            Math.abs(saved.lat) <= 85 && Math.abs(saved.lng) <= 180) return saved;
+      }
     } catch {}
   }
   return seed;
@@ -238,7 +233,11 @@ function localizacaoHtml(centro, id, places = []) {
     if (proximos.length >= 14) break;
     if (!proximos.includes(place)) proximos.push(place);
   }
-  const dLat = 650 / 111320, dLng = 650 / (111320 * Math.cos(centro.lat * Math.PI / 180));
+  // O mapa quadrado e o círculo usam a mesma escala. A margem representa
+  // a incerteza da região cadastrada, sem revelar um endereço exato.
+  const radius = reg.faixa ? 500 : 0;
+  const halfSpan = 750;
+  const dLat = halfSpan / 111320, dLng = halfSpan / (111320 * Math.cos(centro.lat * Math.PI / 180));
   const bbox = [centro.lng - dLng, centro.lat - dLat, centro.lng + dLng, centro.lat + dLat].map(n => n.toFixed(6)).join(',');
   const mapa = 'https://www.openstreetmap.org/export/embed.html?bbox=' + bbox + '&layer=mapnik';
   const curated = proximos.map(([nome, cat, desc, link, foto], i) =>
@@ -257,8 +256,9 @@ function localizacaoHtml(centro, id, places = []) {
   }).join('');
   return '<section class="section location-section" data-track-section="localizacao">' +
     '<div class="section-head"><h2>Localização aproximada</h2></div>' +
-    '<p class="location-note">Localização aproximada. O círculo mostra a região da casa, não o endereço. O endereço exato é passado depois da reserva confirmada.</p>' +
-    '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true"></span></div>' +
+    '<p class="location-note">Localização aproximada. O círculo indica a área estimada da casa. Confira a localização com o corretor. O endereço exato é passado depois da reserva confirmada.</p>' +
+    '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true" style="width:' + (radius / halfSpan * 100) + '%;' + (radius ? '' : 'display:none') + '"></span></div>' +
+    '<p class="location-note"><a href="https://www.openstreetmap.org/?mlat=' + centro.lat + '&mlon=' + centro.lng + '#map=15/' + centro.lat + '/' + centro.lng + '" target="_blank" rel="noopener">Abrir mapa interativo ↗</a></p>' +
     '<h3 class="places-title">Estabelecimentos na região</h3><p class="location-note">Seleção aproximada. Confira a localização e o trajeto no mapa.</p><ol class="places">' + lugares + '</ol>' +
     '<p class="location-note">' + (mapped ? 'Dados © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.' : 'Seleção local de referência.') + '</p>' +
     (mapped ? '' : '<h4 class="places-fontes-title">Fontes dos lugares por perto</h4><ul class="places-fontes">' + fontes + '</ul>') + '</section>';
@@ -953,7 +953,7 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 @media(max-width:700px){.video-player{border-radius:12px}}
 
 .location-map{position:relative;aspect-ratio:1/1;max-height:520px;border-radius:16px;overflow:hidden;box-shadow:var(--shadow-layered-sm);background:#e8e2d4}
-.location-map iframe{position:absolute;left:0;top:-28px;width:100%;height:calc(100% + 56px);border:0}
+.location-map iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .location-circle{position:absolute;left:50%;top:50%;width:46%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;background:rgba(26,115,232,.18);border:2px solid rgba(26,115,232,.85);pointer-events:none}
 .location-note{margin:14px 2px 0;line-height:1.55;opacity:.85}
 .places-title{margin:26px 0 12px;font-size:19px}
