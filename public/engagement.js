@@ -12,7 +12,7 @@
   function readKey(){return 'bancoimob:read-notices:'+id;}
   try{read=new Set(JSON.parse(localStorage.getItem(readKey())||'[]'));}catch(e){}
   function closePanels(){
-    statsPanel.hidden=true;inboxPanel.hidden=true;
+    if(statsPanel.open)statsPanel.close();inboxPanel.hidden=true;
     statsButton.setAttribute('aria-expanded','false');inboxButton.setAttribute('aria-expanded','false');
   }
   function toggle(button,panel){
@@ -70,9 +70,18 @@
       messages=incoming;renderInbox();updateBadge();if(!inboxPanel.hidden)markRead();
     }catch(e){}
   }
-  statsButton.addEventListener('click',function(){toggle(statsButton,statsPanel);if(!statsPanel.hidden)loadStats();});
+  statsButton.addEventListener('click',function(){
+    closePanels();statsPanel.showModal();statsButton.setAttribute('aria-expanded','true');loadStats();
+  });
+  statsPanel.querySelector('[data-stats-close]').addEventListener('click',function(){statsPanel.close();});
+  statsPanel.addEventListener('close',function(){statsButton.setAttribute('aria-expanded','false');});
+  statsPanel.addEventListener('click',function(e){
+    if(e.target!==statsPanel)return;
+    var r=statsPanel.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)statsPanel.close();
+  });
   inboxButton.addEventListener('click',function(){toggle(inboxButton,inboxPanel);if(!inboxPanel.hidden){markRead();renderInbox();loadInbox();}});
-  document.addEventListener('keydown',function(e){if(e.key==='Escape'){closePanels();}});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!statsPanel.open){closePanels();}});
   document.addEventListener('click',function(e){if(!root.contains(e.target))closePanels();});
   loadStats();loadInbox();
   setInterval(function(){if(document.visibilityState==='visible')loadInbox();},30000);
