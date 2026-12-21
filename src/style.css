@@ -2529,3 +2529,19 @@ button,a,[role="button"],.profile-menu,.profile-menu *{
   .cards-list .list-card-internal-meta .internal-alias{font-weight:800!important}
   .cards-list .list-card-internal-meta .internal-owner{font-weight:600!important}
 }
+
+/* Modais centrados e acessíveis acima da navegação no celular. */
+@media(max-width:700px){
+  .bottom-nav{z-index:40!important}
+  .backdrop,.crop-backdrop,.room-backdrop,.goto-backdrop{
+    align-items:center!important;justify-content:center!important;
+    padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(12px + env(safe-area-inset-bottom,0px))!important;
+    overscroll-behavior:contain;
+  }
+  .backdrop>.modal,.crop-backdrop>.crop-dialog,.crop-backdrop>.broker-crop-dialog,
+  .room-backdrop>.room-dialog,.goto-backdrop>div{
+    width:min(100%,620px);max-height:100%;min-height:0;overflow:auto;
+    border-radius:18px;overscroll-behavior:contain;scroll-behavior:auto;
+  }
+  .menu.menu-portal{max-height:calc(100dvh - 24px);overflow-y:auto}
+}

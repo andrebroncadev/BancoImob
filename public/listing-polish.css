@@ -48,32 +48,5 @@
 .engagement-message small{display:block}
 .engagement-toast{position:fixed;bottom:20px;right:16px;z-index:200;max-width:min(340px,calc(100vw - 32px));padding:14px 18px;background:#17345b;color:white;border-radius:14px;box-shadow:0 8px 24px #0003}
 
-/* A contagem abre uma janela de detalhes com aparência de link de texto. */
-.engagement-text.stats-link,.region-map-link{
-  border:0;background:none;color:inherit;font-size:13px;font-weight:500;
-  text-decoration:underline;text-decoration-color:currentColor;text-underline-offset:3px;
-  text-decoration-thickness:1px;opacity:.78
-}
-.engagement-text.stats-link svg{width:16px;height:16px}
-.engagement-text.stats-link:hover,.engagement-text.stats-link:focus-visible,.region-map-link:hover{opacity:1}
-.engagement-stats-dialog{
-  position:fixed;inset:0;margin:auto;width:min(380px,calc(100vw - 32px));max-height:85dvh;overflow:auto;
-  border:1px solid #d6dce3;border-radius:16px;padding:20px;background:var(--surface,#fffefa);
-  color:var(--navy,#17345b);box-shadow:0 16px 50px #15233440
-}
-.engagement-stats-dialog::backdrop{background:#15233466}
-.stats-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.stats-dialog-head h2{font-size:18px;margin:0}
-.stats-dialog-head button{border:0;background:none;color:inherit;font-size:25px;cursor:pointer;line-height:1;padding:6px}
-.engagement-stats-dialog dl{display:grid;gap:12px;margin:18px 0}
-.engagement-stats-dialog dl div{display:flex;justify-content:space-between;gap:12px}
-.engagement-stats-dialog dd{margin:0;font-weight:700}
-.engagement-stats-dialog small{opacity:.75}
-
-/* Contagem em texto, com sublinhado discreto. */
-a.engagement-text.stats-link{
-  display:inline-flex;gap:5px;padding:2px 0;font-size:12px;font-weight:400;
-  color:inherit;background:none;border:0;border-radius:0;box-shadow:none;
-  opacity:.78;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px
-}
-a.engagement-text.stats-link:focus-visible,a.engagement-text.stats-link:hover{opacity:1}
+/* Link para consulta de pontos próximos. */
+.region-map-link{color:inherit;text-decoration:underline;text-underline-offset:3px}

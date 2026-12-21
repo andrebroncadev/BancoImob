@@ -944,7 +944,10 @@ function uxOpenCardMenu(menu,anchor,point){
  menu.style.visibility='hidden';menu.style.left='0px';menu.style.top='0px';menu.style.maxHeight='';
  const vw=innerWidth,vh=innerHeight,rect=menu.getBoundingClientRect(),w=Math.min(rect.width,vw-16),h=rect.height;
  let left,top,up=false;
- if(point){left=point.x;top=point.y;if(top+h>vh-8){top=Math.max(8,vh-h-8);up=true}}
+ if(matchMedia('(max-width: 700px)').matches){
+  left=(vw-w)/2;top=(vh-Math.min(h,vh-24))/2;
+  menu.style.maxHeight=Math.max(0,vh-24)+'px';
+ }else if(point){left=point.x;top=point.y;if(top+h>vh-8){top=Math.max(8,vh-h-8);up=true}}
  else if(anchor){const a=anchor.getBoundingClientRect();left=a.right-w;const below=vh-a.bottom-14,above=a.top-14;if(h<=below)top=a.bottom+6;else if(h<=above){top=a.top-h-6;up=true}else if(below>=above){top=a.bottom+6;menu.style.maxHeight=Math.max(160,below)+'px'}else{menu.style.maxHeight=Math.max(160,above)+'px';top=Math.max(8,a.top-Math.min(h,above)-6);up=true}}
  else{left=vw-w-8;top=8}
  left=Math.max(8,Math.min(left,vw-w-8));top=Math.max(8,Math.min(top,vh-8-Math.min(h,vh-16)));

@@ -1038,13 +1038,8 @@ ${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImo
 ${avaliar?'':`<div class="reactions-row"><div class="reactions" data-reactions><button type="button" class="reaction-btn" data-reaction="like" aria-label="Gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Gostei</span></button><button type="button" class="reaction-btn reaction-down" data-reaction="dislike" aria-label="Não gostei" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3z"/><path d="M7 11l4.1-7.1c1.7 0 2.8 1.3 2.6 3L13 10h6.1c1.2 0 2.1 1 1.9 2.2l-.9 6c-.2 1.2-1.2 2-2.4 2H7"/></svg><span>Não gostei</span></button></div></div>`}
 ${avaliar?'':`<div class="public-engagement" data-property-id="${escapeHtml(id)}">
   <div class="engagement-controls">
-    <a href="#public-stats-panel" class="engagement-text stats-link" data-stats-toggle aria-haspopup="dialog" aria-controls="public-stats-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span data-total-views>…</span> acessos</a>
     <button type="button" class="engagement-text" data-inbox-toggle aria-expanded="false" aria-controls="public-inbox-panel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9m-8 12a2 2 0 0 0 4 0"/></svg> Avisos <span data-unread hidden></span></button>
   </div>
-  <dialog class="engagement-stats-dialog" id="public-stats-panel" aria-labelledby="public-stats-title">
-    <div class="stats-dialog-head"><h2 id="public-stats-title">Acessos ao anúncio</h2><button type="button" data-stats-close aria-label="Fechar visualização">×</button></div>
-    <dl data-stats-list></dl><small>Inclui acessos da equipe e visitas repetidas.</small>
-  </dialog>
   <div class="engagement-panel" id="public-inbox-panel" hidden><b>Avisos do corretor</b><div data-inbox-list></div></div>
   <div class="engagement-toast" role="status" aria-live="polite" hidden></div>
 </div>` }
@@ -1621,7 +1616,7 @@ async function handleCreciPage(req, res) {
 }
 
 export default async function handler(req, res) {
-  if (['public-stats','visitor-inbox'].includes(String(req.query?.__route || ''))) return publicEngagement(req,res,req.query.__route);
+  if (req.query?.__route === 'visitor-inbox') return publicEngagement(req,res,req.query.__route);
   if (String(req.query?.__route || '').startsWith('push-')) return handlePushRoute(req, res);
   if (req.method === 'POST' && req.query?.__route === 'review') return handleReview(req, res);
   if (req.method === 'GET' && req.query?.__route === 'review-mine') return handleReviewMine(req, res);

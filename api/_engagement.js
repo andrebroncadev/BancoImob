@@ -12,18 +12,8 @@ function bodyOf(req) {
   if (typeof req.body !== 'string') return req.body || {};
   try { return JSON.parse(req.body); } catch { return {}; }
 }
-export function periodStarts(now = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'
-  }).formatToParts(now).map(p=>[p.type,p.value]));
-  const day = new Date(parts.year+'-'+parts.month+'-'+parts.day+'T03:00:00.000Z');
-  const weekday = new Date(Date.UTC(+parts.year,+parts.month-1,+parts.day)).getUTCDay();
-  const week = new Date(day.getTime() - ((weekday+6)%7)*86400000);
-  const month = new Date(parts.year+'-'+parts.month+'-01T03:00:00.000Z');
-  return {hour:new Date(now.getTime()-3600000), today:day, week, month};
-}
 async function count(cfg, id, since) {
-  const q = new URLSearchParams({imovel_id:'eq.'+id,event_type:'eq.public_view',select:'id'});
+  const q = new URLSearchParams({imovel_id:'eq.'+id,event_type:'eq.pageview',select:'id'});
   if (since) q.set('created_at','gte.'+since.toISOString());
   const r = await fetch(cfg.base+'/rest/v1/mare_anuncio_eventos?'+q, {
     method:'HEAD', headers:{...headers(cfg.secret),Prefer:'count=exact'}
@@ -37,13 +27,6 @@ export async function publicEngagement(req,res,route) {
   const cfg=config();
   if (!cfg.base || !cfg.secret) return reply(res,503,{error:'Serviço indisponível.'});
   try {
-    if (route==='public-stats' && req.method==='GET') {
-      const id=String(req.query?.imovel_id || '');
-      if (!validId(id)) return reply(res,400,{error:'Imóvel inválido.'});
-      const starts=periodStarts();
-      const [total,hour,today,week,month]=await Promise.all([null,...Object.values(starts)].map(s=>count(cfg,id,s)));
-      return reply(res,200,{total,hour,today,week,month});
-    }
     if (route==='visitor-inbox' && req.method==='POST') {
       const {imovel_id:id,visitor_id:visitor}=bodyOf(req);
       if (!validId(id) || !validId(visitor)) return reply(res,400,{error:'Identificação inválida.'});
