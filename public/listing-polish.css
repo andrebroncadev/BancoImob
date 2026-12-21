@@ -69,3 +69,11 @@
 .engagement-stats-dialog dl div{display:flex;justify-content:space-between;gap:12px}
 .engagement-stats-dialog dd{margin:0;font-weight:700}
 .engagement-stats-dialog small{opacity:.75}
+
+/* Contagem em texto, com sublinhado discreto. */
+a.engagement-text.stats-link{
+  display:inline-flex;gap:5px;padding:2px 0;font-size:12px;font-weight:400;
+  color:inherit;background:none;border:0;border-radius:0;box-shadow:none;
+  opacity:.78;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px
+}
+a.engagement-text.stats-link:focus-visible,a.engagement-text.stats-link:hover{opacity:1}

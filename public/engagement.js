@@ -32,7 +32,7 @@
       var r=await fetch('/api/preview?__route=public-stats&imovel_id='+encodeURIComponent(id),{cache:'no-store'});
       if(!r.ok)throw Error();stats=await r.json();renderStats();
     }catch(e){
-      if(!stats){root.querySelector('[data-total-views]').textContent='';statsButton.textContent='Acessos indisponíveis';statsButton.disabled=true;}
+      if(!stats){root.querySelector('[data-total-views]').textContent='';statsButton.textContent='Acessos indisponíveis';statsButton.removeAttribute('href');statsButton.setAttribute('aria-disabled','true');}
     }
   }
   function markRead(){
@@ -70,7 +70,8 @@
       messages=incoming;renderInbox();updateBadge();if(!inboxPanel.hidden)markRead();
     }catch(e){}
   }
-  statsButton.addEventListener('click',function(){
+  statsButton.addEventListener('click',function(e){
+    e.preventDefault();if(statsButton.getAttribute('aria-disabled')==='true')return;
     closePanels();statsPanel.showModal();statsButton.setAttribute('aria-expanded','true');loadStats();
   });
   statsPanel.querySelector('[data-stats-close]').addEventListener('click',function(){statsPanel.close();});
