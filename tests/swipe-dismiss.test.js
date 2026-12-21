@@ -3,13 +3,16 @@ import assert from 'node:assert/strict';
 import { bindSwipeDismiss, isDismissDrag } from '../src/swipe-dismiss.js';
 
 globalThis.matchMedia = () => ({ matches: true });
-globalThis.Element = class {};
+globalThis.Element = class {
+  closest(selector) { return selector.includes('.swipe-dismiss-handle') ? this : null; }
+};
 
 function panel() {
   return Object.assign(new EventTarget(), { style: { translate: '', transition: '' }, scrollTop: 0 });
 }
 function touch(target, type, x, y) {
   const event = new Event(type, { cancelable: true });
+  Object.defineProperty(event, 'target', { value: new Element() });
   Object.defineProperty(event, 'touches', { value: [{ clientX: x, clientY: y }] });
   target.dispatchEvent(event);
   return event;

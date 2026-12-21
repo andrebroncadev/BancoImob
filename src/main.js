@@ -7,6 +7,7 @@ import { decorateActionMenu } from './action-menu.js';
 import { celebrate } from './celebrate.js';
 import { openListingFromCard } from './listing-navigation.js';
 import { navigateWithMotion } from './page-motion.js';
+import { openBrokerMessage } from './broker-message.js';
 document.addEventListener('click',event=>{
  const button=event.target.closest?.('#analytics-menu-btn');
  const menu=button?.parentElement?.querySelector('.analytics-fab-menu');
@@ -2429,6 +2430,7 @@ function analyticsVisitorHomeLogHtml(v, h) {
     '<h2 class="analytics-home-title">' + safe(analyticsHomeName(h.imovel_id)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsHomeReportHtml(h) + '</section>' +
+    '<section class="panel analytics-panel"><button type="button" class="btn secondary" data-broker-message="' + safe(h.imovel_id) + '" data-message-visitors="' + safe((v.visitor_ids?.length ? v.visitor_ids : [v.visitor_id]).join(',')) + '">Enviar aviso ao locatário</button></section>' +
     analyticsActivityHtml(h) +
     timelineHtml;
 }
@@ -4220,6 +4222,11 @@ const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(an
 const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
 const analyticsSelectAssign=document.querySelector('#analytics-select-assign');if(analyticsSelectAssign)analyticsSelectAssign.onclick=()=>openAnalyticsAssignSheet([...analyticsState.selected]);
 document.querySelectorAll('[data-analytics-person-menu]').forEach(b=>b.onclick=e=>{e.stopPropagation();openAnalyticsAssignSheet([b.dataset.analyticsPersonMenu])});
+document.querySelectorAll('[data-broker-message]').forEach(b=>b.onclick=async()=>{
+ const session=await db.auth.getSession();const token=session.data.session?.access_token;
+ if(!token){say('Entre novamente para enviar o aviso.',true);return}
+ openBrokerMessage({homeId:b.dataset.brokerMessage,visitorIds:b.dataset.messageVisitors.split(','),title:analyticsHomeName(b.dataset.brokerMessage),token,onSuccess:()=>say('Aviso enviado ao anúncio.')});
+});
 document.querySelectorAll('[data-analytics-link-lead]').forEach(b=>b.onclick=()=>openAnalyticsLeadLinkSheet(b.dataset.analyticsLinkLead));
 document.querySelectorAll('[data-analytics-assign-visitor]').forEach(b=>b.onclick=()=>openAnalyticsAssignSheet([b.dataset.analyticsAssignVisitor]));
 document.querySelectorAll('[data-analytics-group]').forEach(b=>b.onclick=()=>{analyticsState.groupId=b.dataset.analyticsGroup;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsExitSelecting();page();window.scrollTo(0,0)});

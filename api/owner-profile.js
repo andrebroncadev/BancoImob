@@ -17,6 +17,7 @@
  * abaixo é o arquivo original correspondente, isolado no seu próprio escopo.
  * Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
+import { brokerMessage } from './_engagement.js';
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { checkBancoImobAccess, ACCESS_DENIED_MESSAGE } from './_access.js';
@@ -395,7 +396,7 @@ async function handleAnalytics(cfg, res, user) {
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
     const headers = { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret };
     const fetchEvents = select => fetch(
-      cfg.base + '/rest/v1/mare_anuncio_eventos?select=' + select +
+      cfg.base + '/rest/v1/mare_anuncio_eventos?event_type=not.in.(public_view,broker_message)&select=' + select +
       '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
       { headers }
     );
@@ -550,7 +551,7 @@ async function deleteAnalyticsEvents(cfg, filter) {
 async function handleAnalyticsClear(cfg, res, mode, body) {
   try {
     if (mode === 'all') {
-      const result = await deleteAnalyticsEvents(cfg, 'id=not.is.null');
+      const result = await deleteAnalyticsEvents(cfg, 'id=not.is.null&event_type=not.in.(public_view,broker_message)');
       return respond(res, 200, { ok: true, ...result });
     }
     const ids = [...new Set((Array.isArray(body?.visitorIds) ? body.visitorIds : [])
@@ -560,7 +561,7 @@ async function handleAnalyticsClear(cfg, res, mode, body) {
     let deleted = 0;
     for (let i = 0; i < ids.length; i += 50) {
       const chunk = ids.slice(i, i + 50);
-      const result = await deleteAnalyticsEvents(cfg, 'visitor_id=in.(' + chunk.join(',') + ')');
+      const result = await deleteAnalyticsEvents(cfg, 'event_type=not.in.(public_view,broker_message)&visitor_id=in.(' + chunk.join(',') + ')');
       if (result.pendingMigration) return respond(res, 200, { ok: true, pendingMigration: true, deleted: 0 });
       deleted += result.deleted;
     }
@@ -877,6 +878,8 @@ async function handler(req, res) {
     if (!access) return respond(res, 403, { error: ACCESS_DENIED_MESSAGE });
     /* Decisão do Andre (2026-12-15): corretores comuns também veem
      * Proprietários e Acessos. Continua exigindo login válido. */
+
+    if (req.method === 'POST' && action === 'broker-message') return brokerMessage(req,res,cfg);
 
     if (req.method === 'POST' && action === 'analytics-rename-visitor') {
       stage = 'renaming announcement visitor';

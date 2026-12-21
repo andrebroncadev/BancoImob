@@ -69,3 +69,10 @@
 .success-confetti i{position:absolute;width:7px;height:11px;border-radius:2px;background:var(--color);animation:success-confetti 850ms cubic-bezier(.16,.7,.4,1) both}
 @keyframes success-confetti{0%{transform:translate(0,0) scale(.5);opacity:0}15%{opacity:1}65%{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:1}100%{transform:translate(var(--x),calc(var(--y) + 65px)) rotate(var(--r));opacity:0}}
 @media(prefers-reduced-motion:reduce){@view-transition{navigation:none}.success-confetti{display:none}}
+
+.broker-message-dialog{width:min(460px,calc(100vw - 28px));max-height:85dvh;overflow:auto;border:1px solid var(--theme-line);border-radius:18px;background:var(--theme-surface);color:var(--theme-text);padding:22px;box-shadow:0 18px 50px #0003}
+.broker-message-dialog::backdrop{background:#15233466}
+.broker-message-dialog form,.broker-message-dialog label{display:grid;gap:10px}
+.broker-message-dialog h2,.broker-message-dialog p{margin:0}
+.broker-message-dialog input,.broker-message-dialog textarea{width:100%;padding:10px;border:1px solid var(--theme-line);border-radius:9px;background:var(--theme-surface-2);color:inherit;font:inherit}
+.broker-message-actions{display:flex;justify-content:flex-end;gap:8px}
