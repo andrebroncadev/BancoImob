@@ -1,3 +1,4 @@
+import { nearbyPlaces } from '../lib/nearby-places.js';
 import { handlePushRoute, notifyImovelEvent } from './_push.js';
 
 const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -219,19 +220,37 @@ async function centroAproximado(id) {
   }
   return seed;
 }
-function localizacaoHtml(centro, id) {
+function localizacaoHtml(centro, id, places = []) {
   const reg = regiaoImovel(id);
   const meio = reg.faixa ? (reg.faixa[0] + reg.faixa[1]) / 2 : null;
   /* Perto = até 800m (Andre 19/12): ~4 entradas de praia;
    * sem região confirmada, só a praia. */
-  const proximos = LUGARES_JUQUEHY.filter(l => l[5] == null || (meio != null && Math.abs(l[5] - meio) <= 4)).sort((a,b)=> (a[5]==null?-1:Math.abs(a[5]-meio)) - (b[5]==null?-1:Math.abs(b[5]-meio))).slice(0,14);
+  const candidates = LUGARES_JUQUEHY.filter(l => meio == null || l[5] == null || Math.abs(l[5] - meio) <= 4)
+    .sort((a,b) => meio == null ? 0 : (a[5] == null ? -1 : Math.abs(a[5] - meio)) - (b[5] == null ? -1 : Math.abs(b[5] - meio)));
+  // A seleção de referência inclui serviços cotidianos quando disponíveis.
+  const categories = [/praia|acesso à areia/i, /mercado/i, /farmácia/i, /padaria/i, /shopping/i, /café/i, /restaurante/i];
+  const proximos = [];
+  for (const category of categories) {
+    const match = candidates.find(place => category.test(place[1]) && !proximos.includes(place));
+    if (match) proximos.push(match);
+  }
+  for (const place of candidates) {
+    if (proximos.length >= 14) break;
+    if (!proximos.includes(place)) proximos.push(place);
+  }
   const dLat = 650 / 111320, dLng = 650 / (111320 * Math.cos(centro.lat * Math.PI / 180));
   const bbox = [centro.lng - dLng, centro.lat - dLat, centro.lng + dLng, centro.lat + dLat].map(n => n.toFixed(6)).join(',');
   const mapa = 'https://www.openstreetmap.org/export/embed.html?bbox=' + bbox + '&layer=mapnik';
-  const lugares = proximos.map(([nome, cat, desc, link, foto], i) =>
+  const curated = proximos.map(([nome, cat, desc, link, foto], i) =>
     '<li><a class="place-card" href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' +
     '<img src="' + escapeHtml(foto) + '" alt="' + escapeHtml(nome) + '" loading="lazy" decoding="async">' +
     '<span class="place-body"><small>' + (i + 1) + ' · ' + escapeHtml(cat) + '</small><b>' + escapeHtml(nome) + '</b><span>' + escapeHtml(desc) + '</span></span></a></li>').join('');
+  const mapped = places.map((place, i) =>
+    '<li><a class="place-card place-card-mapped" href="' + escapeHtml(place.url) + '" target="_blank" rel="noopener">' +
+    '<span class="place-symbol" aria-hidden="true">' + escapeHtml(place.icon) + '</span>' +
+    '<span class="place-body"><small>' + escapeHtml(place.label) + '</small><b>' + escapeHtml(place.name) +
+    '</b><span>Ver no OpenStreetMap ↗</span></span></a></li>').join('');
+  const lugares = mapped || curated;
   const fontes = proximos.map(([nome, , , link]) => {
     let host = ''; try { host = new URL(link).hostname.replace(/^www\./, ''); } catch {}
     return '<li>' + escapeHtml(nome) + ' — ' + escapeHtml(host) + '</li>';
@@ -240,9 +259,9 @@ function localizacaoHtml(centro, id) {
     '<div class="section-head"><h2>Localização aproximada</h2></div>' +
     '<p class="location-note">Localização aproximada. O círculo mostra a região da casa, não o endereço. O endereço exato é passado depois da reserva confirmada.</p>' +
     '<div class="location-map"><iframe title="Mapa da região de Juquehy" src="' + escapeHtml(mapa) + '" loading="lazy"></iframe><span class="location-circle" aria-hidden="true"></span></div>' +
-    '<h3 class="places-title">Lugares por perto, na lista abaixo</h3><ol class="places">' + lugares + '</ol>' +
-    '<p class="location-note">Toque num lugar para ver no mapa.</p>' +
-    '<h4 class="places-fontes-title">Fontes dos lugares por perto</h4><ul class="places-fontes">' + fontes + '</ul></section>';
+    '<h3 class="places-title">Estabelecimentos na região</h3><p class="location-note">Seleção aproximada. Confira a localização e o trajeto no mapa.</p><ol class="places">' + lugares + '</ol>' +
+    '<p class="location-note">' + (mapped ? 'Dados © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.' : 'Seleção local de referência.') + '</p>' +
+    (mapped ? '' : '<h4 class="places-fontes-title">Fontes dos lugares por perto</h4><ul class="places-fontes">' + fontes + '</ul>') + '</section>';
 }
 
 function starsHtml(nota10) {
@@ -383,7 +402,7 @@ async function handleReviewMine(req, res) {
   return res.status(200).json({ review: pick });
 }
 
-function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [], avaliar = false, centro = null }) {
+function pageHtml({ id, listing, canonical, version, brokerId = '', reviews = [], avaliar = false, centro = null, places = [] }) {
   const name = String(listing?.nome_anuncio || listing?.titulo || 'Imóvel para temporada').trim();
   const title = name + ' | BancoImob';
   const allFotos = Array.isArray(listing?.fotos) ? listing.fotos : [];
@@ -551,7 +570,12 @@ ${optimizedSocialImage ? '<meta property="og:image:type" content="image/jpeg"><m
       return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : '';
     } catch { return ''; }
   })();
-  const locationSectionHtml = centro ? localizacaoHtml(centro, id) : '';
+  const regionLabel = [listing?.bairro, listing?.cidade].filter(Boolean).join(', ');
+  const locationSectionHtml = centro ? localizacaoHtml(centro, id, places)
+    : !avaliar && regionLabel ? '<section class="section location-section" data-track-section="localizacao">' +
+      '<div class="section-head"><h2>Conheça a região</h2></div><p class="location-note">' + escapeHtml(regionLabel) +
+      ' · Consulte estabelecimentos e pontos de interesse no mapa.</p><a class="gallery-btn" target="_blank" rel="noopener" href="https://www.openstreetmap.org/search?query=' +
+      encodeURIComponent(regionLabel) + '">Explorar região ↗</a></section>' : '';
   const brokerContactHtml = broker.nome || broker.creci || broker.foto_url || documentUrl
     ? '<section class="broker-contact" data-track-section="corretor"><div class="broker-contact-card">' +
       (broker.foto_url ? '<img src="' + escapeHtml(broker.foto_url) + '" alt="Foto de ' + escapeHtml(broker.nome || 'corretor') + '" loading="lazy" decoding="async">' : '<span class="broker-contact-placeholder">' + escapeHtml(String(broker.nome || 'C').trim().charAt(0).toUpperCase()) + '</span>') +
@@ -938,6 +962,11 @@ img,.creci-doc{background:linear-gradient(100deg,#f1ebdd 40%,#e2d8c2 50%,#f1ebdd
 .place-card:active{transform:scale(.98)}
 @media(hover:hover){.place-card:hover{transform:translateY(-3px)}}
 .place-card img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+.place-symbol{display:grid;place-items:center;min-height:90px;background:linear-gradient(135deg,var(--sand),var(--surface));color:var(--navy);font-size:28px}
+.place-card-mapped .place-body{min-height:92px}
+.place-card:focus-visible,.gallery-btn:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+@media(max-width:700px){.place-symbol{min-height:58px;font-size:22px}.place-card-mapped .place-body{min-height:0}}
+
 .place-body{display:flex;flex-direction:column;gap:3px;padding:12px 14px 14px}
 .place-body small{text-transform:uppercase;letter-spacing:.08em;font-size:11px;font-weight:800;color:#b49350}
 .place-body b{font-size:16px}
@@ -992,6 +1021,7 @@ html.life-init .place-card.life-in,html.life-init .review-card.life-in{opacity:1
 .section-head .kicker{position:relative}
 @media (prefers-reduced-motion:reduce){.life-progress{display:none}html.life-init .section,html.life-init .broker-contact,html.life-init .reactions-row,html.life-init .place-card,html.life-init .review-card{opacity:1;transform:none;filter:none}.reserve-btn{animation:none}.life-heart{display:none}}
 </style>
+<link rel="stylesheet" href="/listing-polish.css">
 </head>
 <body>
 ${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>'}
@@ -1613,6 +1643,11 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0, must-revalidate');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
-  const centro = avaliar ? null : await centroAproximado(id);
-  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews, avaliar, centro }));
+  const knownRegion = Boolean(REGIAO_IMOVEL[String(id)]);
+  const isJuquehy = /juqueh?y|juque[ií]/i.test(String(listing.bairro || ''));
+  // Sem entrada identificada, a referência é a região inteira de Juquehy.
+  const centro = avaliar ? null : knownRegion ? await centroAproximado(id)
+    : isJuquehy ? { lat: -23.765, lng: -45.73 } : null;
+  const places = centro ? await nearbyPlaces(centro) : [];
+  res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews, avaliar, centro, places }));
 }
