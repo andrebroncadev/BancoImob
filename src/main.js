@@ -1957,6 +1957,7 @@ function analyticsPersonCardHtml(v) {
       '<span class="analytics-person-head"><b>' + safe(analyticsVisitorName(v)) + '</b>' +
       (teamIds.includes(v.visitor_id) ? '<span class="analytics-team-badge">equipe</span>' : '') +
       (() => { const link = analyticsLeadLinkFor(v); return link ? '<span class="analytics-lead-badge">Lead · ' + safe(link.lead_nome) + '</span>' : ''; })() +
+      (v.corretorAtribuidoNome ? '<span class="analytics-lead-badge">Responsável · ' + safe(v.corretorAtribuidoNome) + '</span>' : '') +
       '<small>último acesso ' + safe(analyticsWhen(v.ultimoAcesso)) + '</small></span>' +
       analyticsReportHtml(v) +
     '</button>' +
@@ -2080,6 +2081,47 @@ function analyticsExitSelecting() {
   analyticsState.selecting = false;
   analyticsState.selected = [];
 }
+async function openAnalyticsBrokerAssignSheet(visitorId) {
+  if (!isAdmin()) return;
+  const visitor = (analyticsState.data?.visitantesDetalhe || []).find(v => v.visitor_id === visitorId);
+  if (!visitor) return;
+  try {
+    const result = await teamApi('GET');
+    const users = (result.users || []).filter(user => user.role !== 'Administrador' && (user.active !== false || user.id === visitor.corretorAtribuidoId));
+    const options = ['<option value="">Sem responsável</option>'].concat(users.map(user => {
+      const name = user.profile?.display_name || user.name || user.email;
+      return '<option value="' + safe(user.id) + '"' + (user.id === visitor.corretorAtribuidoId ? ' selected' : '') + '>' + safe(name) + '</option>';
+    })).join('');
+    const body = '<label class="analytics-broker-assign-field">Corretor responsável<select id="analytics-broker-assign-select">' + options + '</select></label><div class="team-edit-actions"><button type="button" class="btn secondary" data-broker-assign-cancel>Cancelar</button><button type="button" class="btn primary" data-broker-assign-save>Salvar atribuição</button></div>';
+    const { overlay, close } = openAnalyticsSheet('Reatribuir cliente', analyticsVisitorName(visitor), body);
+    overlay.querySelector('[data-broker-assign-cancel]').onclick = close;
+    overlay.querySelector('[data-broker-assign-save]').onclick = async buttonEvent => {
+      const button = buttonEvent.currentTarget;
+      const brokerUserId = overlay.querySelector('#analytics-broker-assign-select')?.value || '';
+      uxSetBusy(button, true, 'Salvando…');
+      try {
+        const session = await db.auth.getSession();
+        const response = await fetch('/api/owner-profile?action=analytics-assign-broker', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (session.data.session?.access_token || '') },
+          body: JSON.stringify({ visitorId, brokerUserId })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Não foi possível reatribuir o cliente.');
+        close();
+        analyticsState.loaded = false;
+        await loadAnalytics(true);
+        page();
+        say(brokerUserId ? 'Cliente reatribuído ao corretor.' : 'Responsável removido do cliente.');
+      } catch (error) {
+        say(error.message || 'Não foi possível salvar a atribuição.', true);
+        uxSetBusy(button, false);
+      }
+    };
+  } catch (error) {
+    say(error.message || 'Não foi possível carregar a equipe.', true);
+  }
+}
 function openAnalyticsAssignSheet(visitorIds) {
   const ids = [...new Set((visitorIds || []).filter(Boolean))];
   if (!ids.length) return;
@@ -2100,6 +2142,7 @@ function openAnalyticsAssignSheet(visitorIds) {
   const body = '<div class="analytics-sheet-list">' +
     (ids.length === 1 ? '<button type="button" class="analytics-sheet-item" data-visitor-rename><span class="analytics-sheet-item-text"><b>Alterar nome do visitante</b><small>Nome interno, visível somente no BancoImob</small></span></button>' : '') +
     (ids.length === 1 ? '<button type="button" class="analytics-sheet-item" data-visitor-link-lead><span class="analytics-sheet-item-text"><b>Vincular a lead</b><small>Lead do BancoLead desta pessoa</small></span></button>' : '') +
+    (ids.length === 1 && isAdmin() ? '<button type="button" class="analytics-sheet-item" data-visitor-assign-broker><span class="analytics-sheet-item-text"><b>Reatribuir corretor</b><small>Definir quem é o responsável por este cliente</small></span></button>' : '') +
     items +
     '<button type="button" class="analytics-sheet-item" data-assign-new><span class="analytics-sheet-item-text"><b>Novo grupo…</b></span></button>' +
     (anyAssigned ? '<button type="button" class="analytics-sheet-item analytics-danger" data-assign-remove><span class="analytics-sheet-item-text"><b>Remover do grupo</b></span></button>' : '') +
@@ -2127,7 +2170,9 @@ function openAnalyticsAssignSheet(visitorIds) {
     });
   };
   const linkBtn = overlay.querySelector('[data-visitor-link-lead]');
-  if (linkBtn && ids.length === 1) linkBtn.onclick = () => { close(); openAnalyticsLeadLinkSheet(ids[0]); };
+  if (linkBtn && ids.length === 1) linkBtn.onclick = () => { close(); openAnalyticsLeadLinkSheet(ids[0]);
+   const brokerAssignBtn = overlay.querySelector('[data-visitor-assign-broker]');
+   if (brokerAssignBtn && ids.length === 1) brokerAssignBtn.onclick = () => { close(); openAnalyticsBrokerAssignSheet(ids[0]); }; };
   overlay.querySelectorAll('[data-assign-group]').forEach(btn => btn.onclick = () => {
     const grupo = grupos.find(g => g.id === btn.dataset.assignGroup);
     analyticsExitSelecting();
@@ -2341,6 +2386,7 @@ function analyticsVisitorDetailHtml(v) {
     isTeam ? 'aparelho da equipe' : '',
     'primeiro acesso ' + analyticsWhen(v.primeiroAcesso),
     'último acesso ' + analyticsWhen(v.ultimoAcesso),
+     v.corretorAtribuidoNome ? 'responsável ' + v.corretorAtribuidoNome : '',
     'veio de ' + analyticsOriginText(v.origem),
     analyticsDeviceLabel[v.aparelho] || '',
     v.tela ? 'tela ' + v.tela : '',
@@ -2379,7 +2425,7 @@ function analyticsVisitorDetailHtml(v) {
     '<h2 class="analytics-home-title">' + safe(analyticsVisitorName(v)) + '</h2>' +
     '<p class="field-help analytics-visitor-identity">' + safe(identity) + '</p>' +
     '<section class="panel analytics-panel">' + analyticsReportHtml(v) +
-      '<div class="analytics-actions"><button type="button" class="btn secondary" data-analytics-link-lead="' + safe(v.visitor_id) + '">' + (analyticsLeadLinkFor(v) ? 'Trocar lead vinculado' : 'Vincular a lead') + '</button><button type="button" class="btn secondary" data-analytics-assign-visitor="' + safe(v.visitor_id) + '">Atribuir a grupo</button><button type="button" class="btn secondary" data-analytics-toggle-team="' + safe(v.visitor_id) + '">' + (isTeam ? 'Desmarcar da equipe' : 'Marcar como equipe') + '</button></div>' +
+      '<div class="analytics-actions"><button type="button" class="btn secondary" data-analytics-link-lead="' + safe(v.visitor_id) + '">' + (analyticsLeadLinkFor(v) ? 'Trocar lead vinculado' : 'Vincular a lead') + '</button><button type="button" class="btn secondary" data-analytics-assign-visitor="' + safe(v.visitor_id) + '">Atribuir a grupo</button>' + (isAdmin() ? '<button type="button" class="btn secondary" data-analytics-assign-broker="' + safe(v.visitor_id) + '">Reatribuir corretor</button>' : '') + '<button type="button" class="btn secondary" data-analytics-toggle-team="' + safe(v.visitor_id) + '">' + (isTeam ? 'Desmarcar da equipe' : 'Marcar como equipe') + '</button></div>' +
     '</section>' +
     homesHtml;
 }
@@ -4228,7 +4274,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
  finally{uxUploadDone(upHost);uxSetBusy(button,false)}
 };
-document.querySelectorAll('[data-analytics-broker-folder]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=b.dataset.analyticsBrokerFolder;analyticsState.groupId=null;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsState.selecting=false;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-broker-back]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=null;analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-toggle-log]').forEach(b=>b.onclick=()=>{analyticsState.logOldestFirst=!analyticsState.logOldestFirst;page()});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
+document.querySelectorAll('[data-analytics-broker-folder]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=b.dataset.analyticsBrokerFolder;analyticsState.groupId=null;analyticsState.visitorId=null;analyticsState.homeId=null;analyticsState.selecting=false;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-broker-back]').forEach(b=>b.onclick=()=>{analyticsState.brokerFolderId=null;analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor]').forEach(b=>b.onclick=()=>{if(analyticsState.selecting){const id=b.dataset.analyticsVisitor;analyticsState.selected=analyticsState.selected.includes(id)?analyticsState.selected.filter(x=>x!==id):[...analyticsState.selected,id];page();return}analyticsState.visitorId=b.dataset.analyticsVisitor;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-visitor-back]').forEach(b=>b.onclick=()=>{analyticsState.visitorId=null;analyticsState.homeId=null;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-home]').forEach(b=>b.onclick=()=>{analyticsState.homeId=b.dataset.analyticsHome;page();window.scrollTo(0,0)});document.querySelectorAll('[data-analytics-assign-broker]').forEach(b=>b.onclick=()=>openAnalyticsBrokerAssignSheet(b.dataset.analyticsAssignBroker));document.querySelectorAll('[data-analytics-toggle-log]').forEach(b=>b.onclick=()=>{analyticsState.logOldestFirst=!analyticsState.logOldestFirst;page()});document.querySelectorAll('[data-analytics-home-back]').forEach(b=>b.onclick=()=>{analyticsState.homeId=null;page();window.scrollTo(0,0)});const analyticsRefresh=document.querySelector('#analytics-refresh');if(analyticsRefresh)analyticsRefresh.onclick=()=>{analyticsState.loaded=false;analyticsState.error='';analyticsGroupsLoad(true);loadAnalytics(true)};const analyticsMenuBtn=document.querySelector('#analytics-menu-btn');if(analyticsMenuBtn)analyticsMenuBtn.onclick=e=>{e.stopPropagation();const wrap=analyticsMenuBtn.closest('.analytics-fab-wrap');const open=wrap.classList.toggle('open');analyticsMenuBtn.setAttribute('aria-expanded',open?'true':'false')};const analyticsFabMenu=document.querySelector('.analytics-fab-menu');if(analyticsFabMenu)analyticsFabMenu.addEventListener('click',e=>e.stopPropagation());const analyticsMarkDevice=document.querySelector('#analytics-mark-device');if(analyticsMarkDevice)analyticsMarkDevice.onclick=()=>{const ownId=analyticsOwnVisitorId();if(!ownId){say('Este aparelho ainda não abriu um anúncio público, então não tem código de visitante para marcar. Abra um anúncio neste aparelho e volte aqui.',true);return}const ids=analyticsTeamIds();if(ids.includes(ownId)){analyticsSaveTeamIds(ids.filter(x=>x!==ownId));say('Este aparelho foi desmarcado da equipe.')}else{analyticsSaveTeamIds([...ids,ownId]);say('Este aparelho foi marcado como equipe.')}page()};const analyticsClearTeam=document.querySelector('#analytics-clear-team');if(analyticsClearTeam)analyticsClearTeam.onclick=()=>analyticsClear('team');const analyticsClearAll=document.querySelector('#analytics-clear-all');if(analyticsClearAll)analyticsClearAll.onclick=()=>analyticsClear('all');
 const analyticsNewGroup=document.querySelector('#analytics-new-group');if(analyticsNewGroup)analyticsNewGroup.onclick=()=>openAnalyticsGroupNameSheet('Novo grupo','','Criar pasta',nome=>{const grupo=analyticsCreateGroup(nome);if(grupo)say('Pasta '+grupo.nome+' criada. Toque nos ••• de uma pessoa ou selecione várias pra jogar dentro.')});
 const analyticsSelectMode=document.querySelector('#analytics-select-mode');if(analyticsSelectMode)analyticsSelectMode.onclick=()=>{analyticsState.selecting=true;analyticsState.selected=[];page()};
 const analyticsSelectCancel=document.querySelector('#analytics-select-cancel');if(analyticsSelectCancel)analyticsSelectCancel.onclick=()=>{analyticsExitSelecting();page()};
