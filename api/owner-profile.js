@@ -1498,14 +1498,6 @@ async function handler(req, res) {
       const active = typeof body.active === 'boolean' ? body.active : !currentBan;
       const photoUrl = body.photo_url === undefined ? null : clean(body.photo_url,2048);
       const documentUrl = body.creci_document_url === undefined ? null : clean(body.creci_document_url,2048);
-      const accessLevel = body.accessLevel === undefined ? (cleanAccessLevel(old.access_level) || 'maximo') : cleanAccessLevel(body.accessLevel);
-      const canViewOwnerData = body.canViewOwnerData === undefined ? old.can_view_owner_data !== false : body.canViewOwnerData === true;
-      const allowedHomeIds = body.allowedHomeIds === undefined ? null : cleanAllowedHomeIds(body.allowedHomeIds);
-      if (!accessLevel) return res.status(400).json({ error: 'Selecione um nível de acesso válido.' });
-      if (allowedHomeIds) {
-        try { await validateAllowedHomes(allowedHomeIds); }
-        catch (error) { return res.status(400).json({ error: error.message }); }
-      }
       if (!validPublicStorageUrl(photoUrl) || !validPublicStorageUrl(documentUrl)) {
         return res.status(400).json({ error: 'Foto e documento devem ser arquivos públicos do BancoImob.' });
       }
@@ -1514,6 +1506,14 @@ async function handler(req, res) {
       if (!oldProfileResponse.ok) return res.status(502).json({ error: 'Não foi possível consultar o perfil atual.' });
       const oldRows = await oldProfileResponse.json().catch(() => []);
       const old = Array.isArray(oldRows) && oldRows[0] ? oldRows[0] : {};
+      const accessLevel = body.accessLevel === undefined ? (cleanAccessLevel(old.access_level) || 'maximo') : cleanAccessLevel(body.accessLevel);
+      const canViewOwnerData = body.canViewOwnerData === undefined ? old.can_view_owner_data !== false : body.canViewOwnerData === true;
+      const allowedHomeIds = body.allowedHomeIds === undefined ? null : cleanAllowedHomeIds(body.allowedHomeIds);
+      if (!accessLevel) return res.status(400).json({ error: 'Selecione um nível de acesso válido.' });
+      if (allowedHomeIds) {
+        try { await validateAllowedHomes(allowedHomeIds); }
+        catch (error) { return res.status(400).json({ error: error.message }); }
+      }
       const oldAccessResponse = await fetch(url + '/rest/v1/mare_broker_home_access?broker_user_id=eq.' + encodeURIComponent(userId) + '&select=imovel_id', { headers: adminHeaders });
       const oldAccessRows = oldAccessResponse.ok ? await oldAccessResponse.json().catch(() => []) : [];
       const oldAllowedHomeIds = (Array.isArray(oldAccessRows) ? oldAccessRows : []).map(row => row.imovel_id);
