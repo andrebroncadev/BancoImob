@@ -1026,6 +1026,54 @@ async function handler(req, res) {
       return handleReviewModerate(cfg, res, user, body || {});
     }
 
+    if (req.method === 'POST' && action === 'broker-profile-update') {
+      stage = 'saving broker profile';
+      let body = req.body;
+      if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      const profiles = await dbRequest(cfg, 'mare_broker_profiles?user_id=eq.' + encodeURIComponent(user.id) + '&select=access_level,can_view_owner_data,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url&limit=1');
+      const current = Array.isArray(profiles) && profiles[0] ? profiles[0] : {};
+      const minimum = current.access_level === 'minimo';
+      const displayName = String(body.display_name || '').trim().slice(0, 100);
+      const creci = String(body.creci || '').trim().slice(0, 30);
+      const photoUrl = String(body.photo_url || '').trim();
+      const whatsapp = minimum ? '' : String(body.whatsapp || '').replace(/\D/g, '').slice(0, 15);
+      const instagramHandle = minimum ? null : String(body.instagram_handle || '').trim().replace(/^@+/, '').replace(/[^A-Za-z0-9._]/g, '').slice(0, 60) || null;
+      let instagramUrl = minimum ? null : String(body.instagram_url || '').trim().slice(0, 300) || null;
+      if (instagramUrl && !/^https?:\/\//i.test(instagramUrl)) instagramUrl = 'https://' + instagramUrl;
+      const documentUrl = minimum ? null : String(body.creci_document_url || '').trim() || null;
+      const validProfileUrl = value => {
+        if (!value) return true;
+        try {
+          const parsed = new URL(value), base = new URL(cfg.base);
+          return parsed.protocol === 'https:' && parsed.host === base.host && parsed.pathname.includes('/storage/v1/object/public/broker-profiles/');
+        } catch { return false; }
+      };
+      if (!displayName) return respond(res, 400, { error: 'Informe o nome público.' });
+      if (!minimum && whatsapp && (whatsapp.length < 10 || whatsapp.length > 15)) return respond(res, 400, { error: 'Informe um WhatsApp válido com DDD.' });
+      if (!validProfileUrl(photoUrl) || !validProfileUrl(documentUrl)) return respond(res, 400, { error: 'Foto e documento devem estar no armazenamento do BancoImob.' });
+      const row = {
+        user_id: user.id, display_name: displayName, creci,
+        whatsapp, photo_url: photoUrl || null, creci_document_url: documentUrl,
+        instagram_handle: instagramHandle, instagram_url: instagramUrl,
+        access_level: current.access_level || 'maximo',
+        can_view_owner_data: current.can_view_owner_data === true,
+        updated_at: new Date().toISOString()
+      };
+      const saved = await dbRequest(cfg, 'mare_broker_profiles', 'POST', row, 'resolution=merge-duplicates,return=representation');
+      const profile = Array.isArray(saved) ? saved[0] : saved;
+      if (!minimum) {
+        try {
+          const metadata = { instagram_handle: instagramHandle, instagram_url: instagramUrl };
+          await fetch(cfg.base + '/auth/v1/user', {
+            method: 'PUT',
+            headers: { apikey: cfg.publishableKey, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: metadata })
+          });
+        } catch {}
+      }
+      return respond(res, 200, { profile: profile || row });
+    }
+
     if (req.method === 'GET' && action === 'list') {
       stage = 'loading owner profiles';
       const rows = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details,updated_at&order=owner_name.asc');
