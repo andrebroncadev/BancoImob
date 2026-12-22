@@ -934,9 +934,10 @@ async function handler(req, res) {
       if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: 'Somente o administrador pode reatribuir clientes.' });
       let body = req.body;
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
-      const visitorId = String(body?.visitorId || '').trim();
+      const visitorIds = [...new Set((Array.isArray(body?.visitorIds) ? body.visitorIds : [body?.visitorId]).map(id => String(id || '').trim()).filter(id => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 100);
+      const visitorId = visitorIds[0] || '';
       const brokerUserId = String(body?.brokerUserId || '').trim();
-      if (!/^[A-Za-z0-9-]{8,64}$/.test(visitorId)) return respond(res, 400, { error: 'Visitante inválido.' });
+      if (!visitorIds.length) return respond(res, 400, { error: 'Visitante inválido.' });
       if (brokerUserId && !UUID_RE.test(brokerUserId)) return respond(res, 400, { error: 'Corretor inválido.' });
       if (brokerUserId) {
         const profileResponse = await fetch(cfg.base + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(brokerUserId) + '&select=user_id,display_name', { headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret } });
@@ -946,20 +947,20 @@ async function handler(req, res) {
         const saveResponse = await fetch(cfg.base + '/rest/v1/mare_acesso_atribuicoes?on_conflict=visitor_id', {
           method: 'POST',
           headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify({ visitor_id: visitorId, broker_user_id: brokerUserId, assigned_by: user.id, assigned_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          body: JSON.stringify(visitorIds.map(id => ({ visitor_id: id, broker_user_id: brokerUserId, assigned_by: user.id, assigned_at: new Date().toISOString(), updated_at: new Date().toISOString() })))
         });
         if (!saveResponse.ok) {
           console.error('[BancoImob analytics attribution] save failed', (await saveResponse.text().catch(() => '')).slice(0, 250));
           return respond(res, 502, { error: 'Não foi possível salvar a atribuição.' });
         }
-        return respond(res, 200, { ok: true, visitorId, brokerUserId });
+        return respond(res, 200, { ok: true, visitorIds, brokerUserId });
       }
-      const removeResponse = await fetch(cfg.base + '/rest/v1/mare_acesso_atribuicoes?visitor_id=eq.' + encodeURIComponent(visitorId), {
+      const removeResponse = await fetch(cfg.base + '/rest/v1/mare_acesso_atribuicoes?visitor_id=in.(' + visitorIds.map(encodeURIComponent).join(',') + ')', {
         method: 'DELETE',
         headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret, Prefer: 'return=minimal' }
       });
       if (!removeResponse.ok) return respond(res, 502, { error: 'Não foi possível remover a atribuição.' });
-      return respond(res, 200, { ok: true, visitorId, brokerUserId: null });
+      return respond(res, 200, { ok: true, visitorIds, brokerUserId: null });
     }
 
     if (req.method === 'POST' && action === 'analytics-rename-visitor') {
