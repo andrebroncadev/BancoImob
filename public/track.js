@@ -438,6 +438,8 @@
      * (fotos, comodidades, descrição, avaliações, corretor). Só
      * comportamento dentro do anúncio, sem dado pessoal novo. */
     var sectionMs = {};
+    var sectionTotals = {};
+    var photoDwellTotals = {};
     var sectionVisibleSince = {};
     function sectionTick() {
       var now = Date.now();
@@ -454,6 +456,7 @@
         var seconds = Math.round(sectionMs[name] / 1000);
         if (seconds >= 2) {
           push('section_time', { detalhe: name, duration_seconds: seconds, sections: [name], scroll_pct: maxScroll });
+          sectionTotals[name] = (sectionTotals[name] || 0) + seconds;
           sectionMs[name] = 0;
         }
       });
@@ -484,9 +487,80 @@
       if (seconds >= 2) {
         var extra = { max_photo_index: photoDwell.index + 1, photo_total: photoDwell.total, duration_seconds: seconds };
         if (photoDwell.ambiente) extra.ambiente = photoDwell.ambiente;
+        photoDwellTotals[photoDwell.index] = (photoDwellTotals[photoDwell.index] || 0) + seconds;
         push('photo_view', extra);
       }
       photoDwell = keepCurrent ? { index: photoDwell.index, total: photoDwell.total, ambiente: photoDwell.ambiente, since: Date.now() } : null;
+    }
+    /* Faixa horizontal: registra navegação mesmo sem tocar em uma foto.
+     * O tempo é medido na foto visível; a navegação só é aceita após gesto
+     * real do visitante, nunca por rolagem automática do anúncio. */
+    var galleryTrack = document.querySelector('#gallery-track');
+    var galleryUserIntent = false;
+    var galleryNavTimer = null;
+    var galleryLastIndex = -1;
+    function activeGalleryPhoto() {
+      if (!galleryTrack) return null;
+      var rect = galleryTrack.getBoundingClientRect();
+      var center = rect.left + rect.width / 2;
+      var figures = Array.prototype.filter.call(galleryTrack.querySelectorAll('figure[data-lb]'), function (figure) { return !figure.hidden; });
+      if (!figures.length) return null;
+      var best = null, bestDistance = Infinity;
+      figures.forEach(function (figure) {
+        var box = figure.getBoundingClientRect();
+        var visible = Math.min(box.right, rect.right) - Math.max(box.left, rect.left);
+        if (visible <= 0) return;
+        var distance = Math.abs((box.left + box.right) / 2 - center);
+        if (distance < bestDistance) { bestDistance = distance; best = figure; }
+      });
+      if (!best) return null;
+      var index = Number(best.dataset.lb);
+      if (!Number.isFinite(index) || index < 0) return null;
+      var total = figures.length + 1;
+      return { index: index, total: total, ambiente: best.dataset.ambiente || '' };
+    }
+    function beginGalleryIntent() {
+      galleryUserIntent = true;
+      if (galleryLastIndex < 0) {
+        var first = activeGalleryPhoto();
+        if (first) {
+          galleryLastIndex = first.index;
+          notePhoto(first.index, first.total);
+          if (!photoDwell) photoDwell = { index: first.index, total: first.total, ambiente: first.ambiente, since: Date.now() };
+        }
+      }
+    }
+    if (galleryTrack) {
+      galleryTrack.addEventListener('pointerdown', beginGalleryIntent, { passive: true });
+      galleryTrack.addEventListener('touchstart', beginGalleryIntent, { passive: true });
+      galleryTrack.addEventListener('wheel', beginGalleryIntent, { passive: true });
+      galleryTrack.addEventListener('scroll', function () {
+        if (!galleryUserIntent) return;
+        if (galleryNavTimer) clearTimeout(galleryNavTimer);
+        galleryNavTimer = setTimeout(function () {
+          galleryNavTimer = null;
+          galleryUserIntent = false;
+          var active = activeGalleryPhoto();
+          if (!active || active.index === galleryLastIndex) return;
+          flushPhotoDwell(false);
+          galleryLastIndex = active.index;
+          notePhoto(active.index, active.total);
+          photoDwell = { index: active.index, total: active.total, ambiente: active.ambiente, since: Date.now() };
+          var nav = { max_photo_index: active.index + 1, photo_total: active.total };
+          if (active.ambiente) nav.ambiente = active.ambiente;
+          push('slider_nav', nav);
+          flush();
+        }, 500);
+      }, { passive: true });
+    }
+    function exitReportDetail() {
+      var sectionNames = { fotos: 'Fotos', descricao: 'Descrição', comodidades: 'Comodidades', calendario: 'Calendário', avaliacoes: 'Avaliações', corretor: 'Corretor', fim: 'Rodapé' };
+      var topSection = Object.keys(sectionTotals).sort(function (a, b) { return sectionTotals[b] - sectionTotals[a]; })[0];
+      var topPhotoKey = Object.keys(photoDwellTotals).sort(function (a, b) { return photoDwellTotals[b] - photoDwellTotals[a]; })[0];
+      var parts = [];
+      if (topSection) parts.push('Mais tempo: ' + (sectionNames[topSection] || topSection) + ' (' + sectionTotals[topSection] + 's)');
+      if (topPhotoKey != null) parts.push('Foto ' + (Number(topPhotoKey) + 1) + ' (' + photoDwellTotals[topPhotoKey] + 's)');
+      return parts.join(' · ').slice(0, 180);
     }
     function measureScroll() {
       var doc = document.documentElement;
@@ -754,6 +828,45 @@
         setReaction(btn.dataset.reaction);
       });
     }
+    /* Pedido de opinião no gesto de voltar: pequeno, opcional e sem
+     * impedir a saída. Se a pessoa pular, segue para a página anterior. */
+    var exitFeedbackShown = false;
+    var exitFeedbackDone = false;
+    var exitBackPending = false;
+    function showExitFeedback() {
+      if (exitFeedbackShown || exitFeedbackDone) return;
+      exitFeedbackShown = true;
+      var bar = document.createElement('div');
+      bar.className = 'bi-exit-feedback';
+      bar.setAttribute('role', 'dialog');
+      bar.setAttribute('aria-label', 'Avaliação opcional do anúncio');
+      bar.innerHTML = '<span>Gostou do anúncio? <small>(opcional)</small></span><button type="button" data-exit-feedback="like">Gostei</button><button type="button" data-exit-feedback="dislike">Não gostei</button><button type="button" class="bi-exit-skip">Pular</button>';
+      document.body.appendChild(bar);
+      bar.addEventListener('click', function (event) {
+        var choice = event.target.closest && event.target.closest('[data-exit-feedback]');
+        if (choice) {
+          if (reactionCurrent !== choice.dataset.exitFeedback) setReaction(choice.dataset.exitFeedback);
+          exitFeedbackDone = true;
+          bar.remove();
+          if (exitBackPending) history.go(-2);
+          return;
+        }
+        if (event.target.closest && event.target.closest('.bi-exit-skip')) {
+          exitFeedbackDone = true;
+          bar.remove();
+          if (exitBackPending) history.go(-2);
+        }
+      });
+    }
+    try {
+      history.pushState({ bancoimobExitGuard: true }, '', location.href);
+      window.addEventListener('popstate', function () {
+        if (exitFeedbackDone) return;
+        exitBackPending = true;
+        try { history.pushState({ bancoimobExitGuard: true }, '', location.href); } catch (e) {}
+        showExitFeedback();
+      });
+    } catch (e) {}
     /* Coração pequeno tocável: no canto da capa e no slider. Curte e
      * descurte (o double tap, não: ele só curte). */
     function heartCss() {
@@ -1144,10 +1257,17 @@
         visibleSince = Date.now();
       }
     });
+    var exitReportSent = false;
     window.addEventListener('pagehide', function () {
       if (visibleSince) { activeMs += Date.now() - visibleSince; visibleSince = null; }
       flushActivity();
       pushEngagement(true);
+      if (!exitReportSent) {
+        exitReportSent = true;
+        var report = snapshot();
+        report.detalhe = exitReportDetail();
+        push('exit_report', report);
+      }
       flush();
     });
   } catch (e) { /* analytics nunca quebra o anúncio */ }

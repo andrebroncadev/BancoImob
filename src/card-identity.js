@@ -2,7 +2,7 @@ const escapeText = value => String(value).replace(/[&<>"']/g, char => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 }[char]));
 
-export function cardIdentityHtml(home = {}) {
+export function cardIdentityHtml(home = {}, options = {}) {
   const alias = String(home.apelido_privado || '').trim();
   const owner = String(home.proprietario || '').trim();
   const field = (label, value, name) =>
@@ -11,5 +11,5 @@ export function cardIdentityHtml(home = {}) {
     '</dd></div>';
   return '<dl class="card-identity" aria-label="Identificação interna">'+
     field('Apelido interno',alias,'card-identity-alias')+
-    field('Proprietário',owner,'card-identity-owner')+'</dl>';
+    (options.showOwner === false ? '' : field('Proprietário',owner,'card-identity-owner'))+'</dl>';
 }

@@ -5,8 +5,8 @@
   var demo=root.hasAttribute('data-demo'), id=root.dataset.propertyId;
   var format=new Intl.NumberFormat('pt-BR');
   var eye='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-  root.innerHTML='<button type="button" class="views-trigger" aria-haspopup="dialog">'+eye+'<span class="views-label">Ver visualizações</span><span class="views-count" hidden></span></button>';
-  var trigger=root.querySelector('button'), count=root.querySelector('.views-count');
+  root.innerHTML='<button type="button" class="views-trigger" aria-haspopup="dialog">'+eye+'<span class="views-label">Visualizações</span><span class="views-count" hidden></span></button>';
+  var trigger=root.querySelector('button'), label=root.querySelector('.views-label'), count=root.querySelector('.views-count');
   var dialog=document.createElement('dialog');
   dialog.className='views-dialog';
   dialog.setAttribute('aria-labelledby','views-title');
@@ -16,8 +16,8 @@
   var sample={total:328,today:12,week:64,month:219};
   function setCount(n){
     if(!Number.isSafeInteger(n)||n<0)return;
-    count.textContent=format.format(n);count.hidden=false;
-    trigger.setAttribute('aria-label','Ver visualizações do anúncio, '+format.format(n));
+    count.textContent=format.format(n);count.hidden=false;label.textContent='visualizações';
+    trigger.setAttribute('aria-label','Visualizações do anúncio, '+format.format(n));
   }
   async function load(detail){
     if(demo)return sample;
@@ -28,21 +28,20 @@
   }
   function render(data){
     setCount(data.total);
-    var rows=[['Dia',data.today],['Semana',data.week],['Mês',data.month],['Todo o período',data.total]];
+    var rows=[['Hoje',data.today],['Esta semana',data.week],['Este mês',data.month]];
     content.replaceChildren();
-    var table=document.createElement('table');table.className='views-table';
-    var head=document.createElement('thead'), header=document.createElement('tr');
-    ['Período','Visualizações'].forEach(function(label){
-      var th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
-    });
-    head.append(header);table.append(head);
-    var body=document.createElement('tbody');
+    var total=document.createElement('div');
+    total.className='views-total';
+    var caption=document.createElement('span'), value=document.createElement('strong');
+    caption.textContent='Total registrado';value.textContent=format.format(data.total);
+    total.append(caption,value);content.append(total);
+    var list=document.createElement('dl');list.className='views-periods';
     rows.forEach(function(row){
-      var tr=document.createElement('tr'), period=document.createElement('th'), number=document.createElement('td');
-      period.scope='row';period.textContent=row[0];number.textContent=format.format(row[1]);
-      tr.append(period,number);body.append(tr);
+      var item=document.createElement('div'), term=document.createElement('dt'), number=document.createElement('dd');
+      term.textContent=row[0];number.textContent=format.format(row[1]);
+      item.append(term,number);list.append(item);
     });
-    table.append(body);content.append(table);
+    content.append(list);
     var note=document.createElement('p');note.className='views-note';
     note.textContent=demo?'Dados ilustrativos desta demonstração.':'Cada abertura registrada conta como uma visualização. A mesma pessoa pode acessar mais de uma vez.';
     content.append(note);

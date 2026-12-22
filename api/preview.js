@@ -1260,7 +1260,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
  * inclusive antes de a tabela mare_anuncio_eventos existir no Supabase.
  * Sem IP bruto gravado. Escrita só via service_role (RLS fecha o resto). */
 
-const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify', 'section_time', 'photo_view', 'amenity_click']);
+const EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open', 'counter_click', 'slider_open', 'slider_nav', 'room_click', 'like_click', 'dislike_click', 'reaction_remove', 'reserve_click', 'share_click', 'expand_click', 'location_click', 'phone_click', 'contact_click', 'availability_click', 'identify', 'section_time', 'photo_view', 'amenity_click', 'exit_report']);
 const AMBIENTES = new Set(['fachada', 'piscina', 'sala', 'cozinha', 'suite', 'quarto', 'banheiro', 'varanda', 'churrasqueira', 'sauna', 'area-externa', 'garagem', 'vista', 'outros']);
 const LEGACY_EVENT_TYPES = new Set(['pageview', 'engagement', 'gallery_open']);
 const SECTIONS = new Set(['fotos', 'descricao', 'comodidades', 'calendario', 'avaliacoes', 'corretor', 'fim']);
@@ -1324,7 +1324,7 @@ function cleanEvent(raw) {
     photo_total: intIn(raw.photo_total, 0, 1000),
     photos_viewed: intIn(raw.photos_viewed, 0, 1000),
     ambiente: (type === 'room_click' || type === 'slider_open' || type === 'slider_nav' || type === 'photo_view' || type === 'amenity_click') && AMBIENTES.has(text(raw.ambiente, 30)) ? text(raw.ambiente, 30) : null,
-    detalhe: (type === 'section_time' || type === 'amenity_click') ? (text(raw.detalhe, 80) || null) : null,
+    detalhe: (type === 'section_time' || type === 'amenity_click' || type === 'exit_report') ? (text(raw.detalhe, 180) || null) : null,
     referrer: text(raw.referrer, 300) || null,
     origem: origemOf(raw),
     device_type: DEVICES.has(text(raw.device_type, 10)) ? text(raw.device_type, 10) : null,
@@ -1431,7 +1431,6 @@ async function handleTrackEvent(req, res) {
        * - Gostei, Quero reservar, contato/telefone: sempre na hora.
        *   Beacon não bloqueia a página do visitante. */
       const PUSH_EVENTS = {
-        pageview: r => ({ title: 'Nova visita', body: (r.visitor_name ? r.visitor_name + ' abriu' : 'Alguém abriu') + ' o anúncio de {titulo}.' }),
         like_click: r => ({ title: 'Gostei novo', body: (r.visitor_name || 'Um visitante') + ' gostou de {titulo}.' }),
         reserve_click: r => ({ title: 'Quero reservar', body: (r.visitor_name || 'Um visitante') + ' tocou em Quero reservar em {titulo}.' }),
         contact_click: r => ({ title: 'Clique no WhatsApp', body: (r.visitor_name || 'Um visitante') + ' tocou para falar no WhatsApp sobre {titulo}.' }),
@@ -1439,9 +1438,22 @@ async function handleTrackEvent(req, res) {
       };
       const seen = new Set();
       for (const { raw, row } of pairs) {
+        if (row.event_type === 'pageview' && raw?.equipe === true) continue;
+        if (row.event_type === 'exit_report') {
+          if (raw?.equipe === true) continue;
+          const countResponse = await fetch(base + '/rest/v1/mare_anuncio_eventos?select=id&imovel_id=eq.' + encodeURIComponent(row.imovel_id) + '&visitor_id=eq.' + encodeURIComponent(row.visitor_id) + '&event_type=eq.pageview', {
+            headers: { apikey: secret, Authorization: 'Bearer ' + secret, Prefer: 'count=exact', Range: '0-0' }
+          });
+          const countRange = countResponse.ok ? (countResponse.headers.get('content-range') || '') : '';
+          const accesses = Number((countRange.split('/')[1] || '').trim()) || 1;
+          const details = row.detalhe ? ' ' + row.detalhe + '.' : '';
+          const photos = row.photos_viewed ? ' Fotos vistas: ' + row.photos_viewed + (row.photo_total ? '/' + row.photo_total : '') + '.' : '';
+          const body = (row.visitor_name || 'Um visitante') + ' saiu do anúncio de {titulo}. Tempo no anúncio: ' + (row.duration_seconds || 0) + 's. Acessos: ' + accesses + '.' + details + photos;
+          await notifyImovelEvent({ imovelId: row.imovel_id, title: 'Relatório de visita', body, url: '/?push=acessos', tag: 'bi-exit-' + row.imovel_id + '-' + row.visitor_id + '-' + row.session_id });
+          continue;
+        }
         const make = PUSH_EVENTS[row.event_type];
         if (!make) continue;
-        if (row.event_type === 'pageview' && raw?.equipe === true) continue;
         const combo = row.imovel_id + '|' + row.visitor_id + '|' + row.event_type;
         if (seen.has(combo)) continue;
         seen.add(combo);
