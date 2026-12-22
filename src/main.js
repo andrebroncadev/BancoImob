@@ -2345,7 +2345,7 @@ function analyticsEventLabel(event) {
   if (event.tipo === 'gallery_open') return 'Abriu a galeria';
   if (event.tipo === 'counter_click') return 'Abriu o slider pelo contador de fotos';
   if (event.tipo === 'slider_open') return 'Abriu o slider de fotos' + (event.foto ? ' na foto ' + event.foto : '');
-  if (event.tipo === 'slider_nav') return 'Navegou no slider';
+  if (event.tipo === 'slider_nav') return 'Chegou à foto ' + (event.foto || '?') + (event.ambiente ? ' · ' + roomLabel(event.ambiente) : '');
   if (event.tipo === 'like_click') return 'Deu like (Gostei)';
   if (event.tipo === 'dislike_click') return 'Deu dislike (Não gostei)';
   if (event.tipo === 'reaction_remove') return 'Removeu o like/dislike';
@@ -2476,9 +2476,13 @@ function analyticsVisitorHomeLogHtml(v, h) {
     const delta = new Date(a.t) - new Date(b.t);
     return analyticsState.logOldestFirst ? delta : -delta;
   });
+  const visibleEvents = orderedEvents.filter(event => {
+    if (event.tipo !== 'slider_nav') return true;
+    return !orderedEvents.some(other => other.tipo === 'photo_view' && Number(other.foto) === Number(event.foto) && Math.abs(new Date(other.t).getTime() - new Date(event.t).getTime()) <= 15000);
+  });
   const logHeading = '<div class="analytics-log-heading"><h2>Log neste imóvel</h2><button type="button" class="btn secondary analytics-log-invert" data-analytics-toggle-log>' + (analyticsState.logOldestFirst ? 'Mais recentes primeiro' : 'Inverter log') + '</button></div>';
-  const timelineHtml = eventos.length
-    ? '<section class="panel analytics-panel">' + logHeading + '<div class="analytics-timeline">' + orderedEvents.map(event => {
+  const timelineHtml = visibleEvents.length
+    ? '<section class="panel analytics-panel">' + logHeading + '<div class="analytics-timeline">' + visibleEvents.map(event => {
         const durationTag = event.tipo === 'photo_view' && Number(event.duracao) > 0
           ? '<span class="analytics-event-duration">' + safe(String(event.duracao)) + 's</span>' : '';
         const detail = event.tipo === 'exit_report' && event.detalhe ? '<small>' + safe(event.detalhe) + '</small>' : '';
