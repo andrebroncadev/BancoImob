@@ -31,8 +31,7 @@ async function rest(path, options = {}) {
   } catch { return null; }
 }
 
-/* Quem recebe evento de um imóvel: o corretor dono (mare_imoveis.user_id)
- * + o admin (recebe tudo). Assinatura é por conta/aparelho. */
+/* O dono do imóvel, os corretores explicitamente autorizados e o admin recebem o evento. */
 async function subscriptionsForImovel(imovelId) {
   let ownerId = null, titulo = '';
   const r = await rest('mare_imoveis?id=eq.' + encodeURIComponent(imovelId) + '&select=user_id,titulo&limit=1');
@@ -42,6 +41,15 @@ async function subscriptionsForImovel(imovelId) {
   }
   const filters = ['user_email.eq.' + ADMIN_EMAIL];
   if (ownerId && UUID.test(ownerId)) filters.push('user_id.eq.' + ownerId);
+  const assignedResponse = await rest('mare_broker_home_access?imovel_id=eq.' + encodeURIComponent(imovelId) + '&select=broker_user_id&limit=100');
+  if (assignedResponse && assignedResponse.ok) {
+    const assignments = await assignedResponse.json().catch(() => []);
+    for (const assignment of Array.isArray(assignments) ? assignments : []) {
+      if (assignment.broker_user_id && UUID.test(assignment.broker_user_id) && assignment.broker_user_id !== ownerId) {
+        filters.push('user_id.eq.' + assignment.broker_user_id);
+      }
+    }
+  }
   const q = 'push_subscriptions?select=endpoint,p256dh,auth&app=eq.bancoimob&or=(' + filters.join(',') + ')';
   const sr = await rest(q);
   if (!sr || !sr.ok) return { subs: [], titulo };
