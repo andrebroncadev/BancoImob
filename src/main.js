@@ -4976,18 +4976,21 @@ async function loadInner(){
   * visível enquanto o servidor responde (sem skeleton por cima). */
  const hadLocal=state.homes.length>0;
  state.loading=!hadLocal;state.loadError=null;uxProgressStart();
+  try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,access_level,can_view_owner_data').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
  if(state.user)shell();
  try{
   /* Fotos paginadas: o PostgREST corta a consulta em 1000 linhas, e o
    * selo de fotos sem cômodo mostrava "1000" como se fosse o total. */
   const fetchAllPhotos=async()=>{const all=[];for(let from=0;;from+=1000){const page=await db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}).order('id',{ascending:true}).range(from,from+999);if(page.error)return{data:all,error:page.error};all.push(...(page.data||[]));if(!page.data||page.data.length<1000)break;}return{data:all,error:null};};
-  const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),fetchAllPhotos(),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),db.from('mare_reservas').select('*').order('data_inicio',{ascending:true}),db.from('mare_precos_imovel').select('*')]);
+   const accessLevel=brokerAccessLevel();
+   const reservationsQuery=accessLevel==='minimo'?Promise.resolve({data:[],error:null}):accessLevel==='intermediario'?db.from('mare_reservas_calendario').select('*').order('data_inicio',{ascending:true}):db.from('mare_reservas').select('*').order('data_inicio',{ascending:true});
+   const pricesQuery=accessLevel==='minimo'?Promise.resolve({data:[],error:null}):db.from('mare_precos_imovel').select('*');
+   const [h,f,dismissals,reservations,prices]=await Promise.all([db.from('mare_imoveis').select('*').order('created_at',{ascending:false}),fetchAllPhotos(),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),reservationsQuery,pricesQuery]);
   if(h.error)throw new Error(h.error.message);
   /* Servidor devolveu vazio mas há snapshot cheio: é falha de
    * auth/RLS, não "apagaram tudo" — mantém o salvo, nunca sobrescreve. */
   if(!(h.data||[]).length&&hadLocal)throw new Error('resposta vazia do servidor');
   {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
-  try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,access_level,can_view_owner_data').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
   if(reservations.error)say('Não foi possível carregar o calendário: '+reservations.error.message,true);
   if(prices.error)say('Não foi possível carregar os preços: '+prices.error.message,true);
   state.offlineSnapshot=false;
