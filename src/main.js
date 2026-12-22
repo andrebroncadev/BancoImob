@@ -2293,7 +2293,7 @@ function analyticsEventLabel(event) {
   if (event.tipo === 'gallery_open') return 'Abriu a galeria';
   if (event.tipo === 'counter_click') return 'Abriu o slider pelo contador de fotos';
   if (event.tipo === 'slider_open') return 'Abriu o slider de fotos' + (event.foto ? ' na foto ' + event.foto : '');
-  if (event.tipo === 'slider_nav') return 'Chegou à foto ' + (event.foto || '?');
+  if (event.tipo === 'slider_nav') return 'Navegou no slider';
   if (event.tipo === 'like_click') return 'Deu like (Gostei)';
   if (event.tipo === 'dislike_click') return 'Deu dislike (Não gostei)';
   if (event.tipo === 'reaction_remove') return 'Removeu o like/dislike';
@@ -2301,6 +2301,7 @@ function analyticsEventLabel(event) {
   if (event.tipo === 'amenity_click') return 'Tocou na comodidade ' + (event.detalhe || '') + (event.ambiente ? ' e viu a foto ' + ({ piscina: 'da piscina', churrasqueira: 'da churrasqueira', suite: 'da suíte', cozinha: 'da cozinha', garagem: 'da garagem', vista: 'da vista', varanda: 'da varanda', sauna: 'da sauna', sala: 'da sala', quarto: 'do quarto', banheiro: 'do banheiro', 'area-externa': 'da área externa' }[event.ambiente] || '') : '');
   if (event.tipo === 'section_time') return 'Passou ' + analyticsDuration(event.duracao) + ' em ' + (analyticsSectionName[event.detalhe] || event.detalhe || 'uma seção');
   if (event.tipo === 'photo_view') return 'Chegou à foto ' + (event.foto || '?') + (event.ambiente ? ' · ' + roomLabel(event.ambiente) : '');
+  if (event.tipo === 'exit_report') return 'Saiu do anúncio';
   if (event.tipo === 'room_click') { const roomPhrase = { sala: 'da Sala', cozinha: 'da Cozinha', quarto: 'do Quarto', suite: 'da Suíte', banheiro: 'do Banheiro', piscina: 'da Piscina', sauna: 'da Sauna', varanda: 'da Varanda', 'area-externa': 'da Área externa', fachada: 'da Fachada', churrasqueira: 'da Churrasqueira', garagem: 'da Garagem', vista: 'da Vista', outros: 'de outros espaços' }; return 'Viu fotos ' + (roomPhrase[event.ambiente] || 'do cômodo'); }
   if (event.tipo === 'engagement') {
     const parts = [
@@ -2425,9 +2426,10 @@ function analyticsVisitorHomeLogHtml(v, h) {
   const logHeading = '<div class="analytics-log-heading"><h2>Log neste imóvel</h2><button type="button" class="btn secondary analytics-log-invert" data-analytics-toggle-log>' + (analyticsState.logOldestFirst ? 'Mais recentes primeiro' : 'Inverter log') + '</button></div>';
   const timelineHtml = eventos.length
     ? '<section class="panel analytics-panel">' + logHeading + '<div class="analytics-timeline">' + orderedEvents.map(event => {
-        const durationTag = (event.tipo === 'photo_view' || event.tipo === 'slider_nav') && Number(event.duracao) > 0
+        const durationTag = event.tipo === 'photo_view' && Number(event.duracao) > 0
           ? '<span class="analytics-event-duration">' + safe(String(event.duracao)) + 's</span>' : '';
-        return '<div class="analytics-event"><span class="analytics-event-when">' + safe(analyticsWhen(event.t)) + '</span><span class="analytics-event-what"><b>' + safe(analyticsEventLabel(event)) + '</b>' + durationTag + '</span></div>';
+        const detail = event.tipo === 'exit_report' && event.detalhe ? '<small>' + safe(event.detalhe) + '</small>' : '';
+        return '<div class="analytics-event"><span class="analytics-event-when">' + safe(analyticsWhen(event.t)) + '</span><span class="analytics-event-what"><b>' + safe(analyticsEventLabel(event)) + '</b>' + durationTag + detail + '</span></div>';
       }).join('') + '</div></section>'
     : '<section class="panel analytics-panel">' + logHeading + '<p class="field-help">Nenhuma atividade detalhada registrada neste imóvel.</p></section>';
   const identity = [
