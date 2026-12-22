@@ -390,26 +390,35 @@ function visitorDetails(events, limit = 100) {
     });
 }
 
+async function analyticsHomeIds(cfg, user) {
+  if (String(user?.email || '').toLowerCase() === ADMIN_EMAIL) return null;
+  const headers = { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret };
+  const [ownResponse, accessResponse] = await Promise.all([
+    fetch(cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000', { headers }),
+    fetch(cfg.base + '/rest/v1/mare_broker_home_access?broker_user_id=eq.' + encodeURIComponent(user.id) + '&select=imovel_id&limit=1000', { headers })
+  ]);
+  if (!ownResponse.ok || !accessResponse.ok) throw new Error('Não foi possível identificar os anúncios autorizados deste corretor.');
+  const ownRows = await ownResponse.json().catch(() => []);
+  const accessRows = await accessResponse.json().catch(() => []);
+  return [...new Set([
+    ...(Array.isArray(ownRows) ? ownRows : []).map(row => String(row.id || '')),
+    ...(Array.isArray(accessRows) ? accessRows : []).map(row => String(row.imovel_id || ''))
+  ].filter(id => UUID_RE.test(id)))];
+}
+
 async function handleAnalytics(cfg, res, user) {
   try {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
     const headers = { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret };
-    const admin = String(user?.email || '').toLowerCase() === ADMIN_EMAIL;
     let homeScope = '';
-    if (!admin) {
-      const ownedResponse = await fetch(
-        cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000',
-        { headers }
-      );
-      if (!ownedResponse.ok) throw new Error('Não foi possível identificar os anúncios deste corretor.');
-      const owned = await ownedResponse.json().catch(() => []);
-      const ids = [...new Set((Array.isArray(owned) ? owned : []).map(row => String(row.id || '')).filter(id => UUID_RE.test(id)))];
-      if (!ids.length) return respond(res, 200, {
+    const visibleHomeIds = await analyticsHomeIds(cfg, user);
+    if (visibleHomeIds !== null) {
+      if (!visibleHomeIds.length) return respond(res, 200, {
         pendingMigration: false, pendingIntelligenceMigration: false,
         geral: null, imoveis: {}, visitantesRecentes: {}, visitantesDetalhe: [], vinculos: [], atualizadoEm: now.toISOString()
       });
-      homeScope = '&imovel_id=in.(' + ids.join(',') + ')';
+      homeScope = '&imovel_id=in.(' + visibleHomeIds.join(',') + ')';
     }
     const fetchEvents = select => fetch(
       cfg.base + '/rest/v1/mare_anuncio_eventos?event_type=not.in.(public_view,broker_message)&select=' + select +
@@ -551,15 +560,10 @@ async function handleAnalyticsBadge(cfg, res, query, user) {
       .map(id => id.trim())
       .filter(id => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
     let path = 'mare_anuncio_eventos?select=id&event_type=eq.pageview&created_at=gt.' + encodeURIComponent(since);
-    if (String(user?.email || '').toLowerCase() !== ADMIN_EMAIL) {
-      const ownedResponse = await fetch(cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000', {
-        headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret }
-      });
-      if (!ownedResponse.ok) return respond(res, 200, { novos: 0, pendingMigration: false });
-      const owned = await ownedResponse.json().catch(() => []);
-      const ids = [...new Set((Array.isArray(owned) ? owned : []).map(row => String(row.id || '')).filter(id => UUID_RE.test(id)))];
-      if (!ids.length) return respond(res, 200, { novos: 0, pendingMigration: false });
-      path += '&imovel_id=in.(' + ids.join(',') + ')';
+    const visibleHomeIds = await analyticsHomeIds(cfg, user);
+    if (visibleHomeIds !== null) {
+      if (!visibleHomeIds.length) return respond(res, 200, { novos: 0, pendingMigration: false });
+      path += '&imovel_id=in.(' + visibleHomeIds.join(',') + ')';
     }
     if (exclude.length) path += '&visitor_id=not.in.(' + exclude.join(',') + ')';
     const response = await fetch(cfg.base + '/rest/v1/' + path, {
@@ -983,11 +987,8 @@ async function handler(req, res) {
       if (!/^[A-Za-z0-9-]{8,64}$/.test(visitorId) || !name) return respond(res, 400, { error: 'Informe um visitante válido e um nome.' });
       let eventFilter = 'visitor_id=eq.' + encodeURIComponent(visitorId);
       if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) {
-        const ownedResponse = await fetch(cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000', { headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret } });
-        if (!ownedResponse.ok) return respond(res, 502, { error: 'Não foi possível validar os anúncios deste corretor.' });
-        const owned = await ownedResponse.json().catch(() => []);
-        const ids = [...new Set((Array.isArray(owned) ? owned : []).map(row => String(row.id || '')).filter(id => UUID_RE.test(id)))];
-        if (!ids.length) return respond(res, 403, { error: 'Você não possui anúncios para reatribuir este visitante.' });
+        const ids = await analyticsHomeIds(cfg, user);
+        if (!ids?.length) return respond(res, 403, { error: 'Você não possui anúncios autorizados para reatribuir este visitante.' });
         const visibleResponse = await fetch(cfg.base + '/rest/v1/mare_anuncio_eventos?select=id&visitor_id=eq.' + encodeURIComponent(visitorId) + '&imovel_id=in.(' + ids.join(',') + ')&limit=1', { headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret } });
         if (!visibleResponse.ok || !(await visibleResponse.json().catch(() => [])).length) return respond(res, 404, { error: 'Visitante não encontrado nos seus anúncios.' });
         eventFilter += '&imovel_id=in.(' + ids.join(',') + ')';
