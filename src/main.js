@@ -2177,9 +2177,9 @@ function openAnalyticsAssignSheet(visitorIds) {
     });
   };
   const linkBtn = overlay.querySelector('[data-visitor-link-lead]');
-  if (linkBtn && ids.length === 1) linkBtn.onclick = () => { close(); openAnalyticsLeadLinkSheet(ids[0]);
-   const brokerAssignBtn = overlay.querySelector('[data-visitor-assign-broker]');
-   if (brokerAssignBtn && ids.length === 1) brokerAssignBtn.onclick = () => { close(); openAnalyticsBrokerAssignSheet(ids[0]); }; };
+  if (linkBtn && ids.length === 1) linkBtn.onclick = () => { close(); openAnalyticsLeadLinkSheet(ids[0]); };
+  const brokerAssignBtn = overlay.querySelector('[data-visitor-assign-broker]');
+  if (brokerAssignBtn && ids.length === 1) brokerAssignBtn.onclick = () => { close(); openAnalyticsBrokerAssignSheet(ids[0]); };
   overlay.querySelectorAll('[data-assign-group]').forEach(btn => btn.onclick = () => {
     const grupo = grupos.find(g => g.id === btn.dataset.assignGroup);
     analyticsExitSelecting();
