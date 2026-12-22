@@ -1281,6 +1281,29 @@ async function handler(req, res) {
         return parsed.protocol === 'https:' && parsed.host === base.host && parsed.pathname.includes('/storage/v1/object/public/broker-profiles/');
       } catch { return false; }
     };
+    const cleanAccessLevel = value => ['minimo','intermediario','maximo'].includes(String(value || '')) ? String(value) : '';
+    const cleanAllowedHomeIds = value => [...new Set((Array.isArray(value) ? value : []).map(id => String(id || '').trim()).filter(id => UUID_RE.test(id)))].slice(0, 300);
+    const validateAllowedHomes = async ids => {
+      if (!ids.length) return [];
+      const response = await fetch(url + '/rest/v1/mare_imoveis?id=in.(' + ids.join(',') + ')&select=id', { headers: adminHeaders });
+      if (!response.ok) throw new Error('Não foi possível validar os anúncios selecionados.');
+      const rows = await response.json().catch(() => []);
+      if (!Array.isArray(rows) || rows.length !== ids.length) throw new Error('Um ou mais anúncios selecionados não existem mais.');
+      return ids;
+    };
+    const replaceHomeAccess = async (userId, ids) => {
+      const deleted = await fetch(url + '/rest/v1/mare_broker_home_access?broker_user_id=eq.' + encodeURIComponent(userId), {
+        method: 'DELETE', headers: { ...adminHeaders, Prefer: 'return=minimal' }
+      });
+      if (!deleted.ok) throw new Error('Não foi possível atualizar os anúncios autorizados.');
+      if (!ids.length) return;
+      const response = await fetch(url + '/rest/v1/mare_broker_home_access', {
+        method: 'POST',
+        headers: { ...adminHeaders, Prefer: 'return=minimal' },
+        body: JSON.stringify(ids.map(imovel_id => ({ broker_user_id: userId, imovel_id, assigned_by: currentUser.id })))
+      });
+      if (!response.ok) throw new Error('Não foi possível salvar todos os anúncios autorizados.');
+    };
 
     if (req.method === 'GET') {
       const allUsers = [];
@@ -1293,9 +1316,18 @@ async function handler(req, res) {
         if (batch.length < 100) break;
       }
       let profiles = [];
-      const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active', { headers: adminHeaders });
+      const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,is_active,access_level,can_view_owner_data', { headers: adminHeaders });
       if (profileResponse.ok) profiles = await profileResponse.json().catch(() => []);
-      const profilesByUser = new Map((Array.isArray(profiles) ? profiles : []).map(profile => [profile.user_id, profile]));
+      const accessResponse = await fetch(url + '/rest/v1/mare_broker_home_access?select=broker_user_id,imovel_id', { headers: adminHeaders });
+      const accessRows = accessResponse.ok ? await accessResponse.json().catch(() => []) : [];
+      const homesByUser = new Map();
+      for (const row of Array.isArray(accessRows) ? accessRows : []) {
+        if (!homesByUser.has(row.broker_user_id)) homesByUser.set(row.broker_user_id, []);
+        homesByUser.get(row.broker_user_id).push(row.imovel_id);
+      }
+      const profilesByUser = new Map((Array.isArray(profiles) ? profiles : []).map(profile => [profile.user_id, {
+        ...profile, allowed_home_ids: homesByUser.get(profile.user_id) || []
+      }]));
       const users = allUsers.map(user => {
         const profile = profilesByUser.get(user.id) || null;
         const banned = Boolean(user.banned_until && new Date(user.banned_until).getTime() > Date.now());
@@ -1388,21 +1420,37 @@ async function handler(req, res) {
       const active = typeof body.active === 'boolean' ? body.active : !currentBan;
       const photoUrl = body.photo_url === undefined ? null : clean(body.photo_url,2048);
       const documentUrl = body.creci_document_url === undefined ? null : clean(body.creci_document_url,2048);
+      const accessLevel = body.accessLevel === undefined ? (cleanAccessLevel(old.access_level) || 'maximo') : cleanAccessLevel(body.accessLevel);
+      const canViewOwnerData = body.canViewOwnerData === undefined ? old.can_view_owner_data !== false : body.canViewOwnerData === true;
+      const allowedHomeIds = body.allowedHomeIds === undefined ? null : cleanAllowedHomeIds(body.allowedHomeIds);
+      if (!accessLevel) return res.status(400).json({ error: 'Selecione um nível de acesso válido.' });
+      if (allowedHomeIds) {
+        try { await validateAllowedHomes(allowedHomeIds); }
+        catch (error) { return res.status(400).json({ error: error.message }); }
+      }
       if (!validPublicStorageUrl(photoUrl) || !validPublicStorageUrl(documentUrl)) {
         return res.status(400).json({ error: 'Foto e documento devem ser arquivos públicos do BancoImob.' });
       }
 
-      const oldProfileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) + '&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active', { headers: adminHeaders });
+      const oldProfileResponse = await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId) + '&select=user_id,display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,is_active,access_level,can_view_owner_data', { headers: adminHeaders });
       if (!oldProfileResponse.ok) return res.status(502).json({ error: 'Não foi possível consultar o perfil atual.' });
       const oldRows = await oldProfileResponse.json().catch(() => []);
       const old = Array.isArray(oldRows) && oldRows[0] ? oldRows[0] : {};
+      const oldAccessResponse = await fetch(url + '/rest/v1/mare_broker_home_access?broker_user_id=eq.' + encodeURIComponent(userId) + '&select=imovel_id', { headers: adminHeaders });
+      const oldAccessRows = oldAccessResponse.ok ? await oldAccessResponse.json().catch(() => []) : [];
+      const oldAllowedHomeIds = (Array.isArray(oldAccessRows) ? oldAccessRows : []).map(row => row.imovel_id);
+      const isMinimum = accessLevel === 'minimo';
       const profile = {
         user_id: userId,
         display_name: name,
-        whatsapp: body.whatsapp === undefined ? String(old.whatsapp || '') : whatsapp,
+        whatsapp: isMinimum ? '' : (body.whatsapp === undefined ? String(old.whatsapp || '') : whatsapp),
         creci: body.creci === undefined ? String(old.creci || '') : creci,
         photo_url: body.photo_url === undefined ? (old.photo_url || null) : (photoUrl || null),
-        creci_document_url: body.creci_document_url === undefined ? (old.creci_document_url || null) : (documentUrl || null),
+        creci_document_url: isMinimum ? null : (body.creci_document_url === undefined ? (old.creci_document_url || null) : (documentUrl || null)),
+        instagram_handle: isMinimum ? null : (old.instagram_handle || null),
+        instagram_url: isMinimum ? null : (old.instagram_url || null),
+        access_level: accessLevel,
+        can_view_owner_data: canViewOwnerData,
         is_active: active,
         updated_at: new Date().toISOString()
       };
@@ -1419,6 +1467,17 @@ async function handler(req, res) {
         return res.status(502).json({ error: 'Não foi possível salvar o perfil do corretor. A conta não foi alterada.' });
       }
 
+      if (allowedHomeIds) {
+        try {
+          await replaceHomeAccess(userId, allowedHomeIds);
+        } catch (error) {
+          await fetch(url + '/rest/v1/mare_broker_profiles?user_id=eq.' + encodeURIComponent(userId), {
+            method: 'PATCH', headers: { ...adminHeaders, Prefer: 'return=minimal' }, body: JSON.stringify(old)
+          }).catch(() => {});
+          await replaceHomeAccess(userId, oldAllowedHomeIds).catch(() => {});
+          return res.status(502).json({ error: error.message || 'Não foi possível salvar os anúncios autorizados.' });
+        }
+      }
       const userPayload = {
         user_metadata: { ...(targetUser.user_metadata || {}), full_name: name },
         ban_duration: active ? 'none' : '876000h'
@@ -1445,16 +1504,23 @@ async function handler(req, res) {
         console.error('[BancoImob team users] auth update failed; profile rollback ' + (rollbackOk ? 'succeeded' : 'failed'));
         return res.status(502).json({ error: 'Não foi possível atualizar a conta ou a senha do corretor.' + (rollbackOk ? ' Os dados do perfil foram restaurados.' : ' Confira o perfil antes de tentar novamente.') });
       }
-      return res.status(200).json({ user: { id: userId, email: targetUser.email, name, active }, passwordChanged: Boolean(password) });
+      return res.status(200).json({ user: { id: userId, email: targetUser.email, name, active, accessLevel, canViewOwnerData, allowedHomeIds: allowedHomeIds || oldAllowedHomeIds }, passwordChanged: Boolean(password) });
     }
 
     if (req.method !== 'POST') return res.status(400).json({ error: 'Ação administrativa inválida.' });
     const name = clean(body.name, 100);
     const email = clean(body.email, 254).toLowerCase();
     const password = String(body.password || '');
+    const accessLevel = cleanAccessLevel(body.accessLevel || 'minimo');
+    const canViewOwnerData = body.canViewOwnerData === true;
+    const allowedHomeIds = cleanAllowedHomeIds(body.allowedHomeIds);
     if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Informe nome e e-mail válidos.' });
     if (email === ADMIN_EMAIL) return res.status(400).json({ error: 'Este e-mail já é reservado ao administrador.' });
     if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'A senha inicial deve ter entre 10 e 128 caracteres.' });
+    if (!accessLevel) return res.status(400).json({ error: 'Selecione um nível de acesso válido.' });
+    if (!allowedHomeIds.length) return res.status(400).json({ error: 'Autorize pelo menos um anúncio para este acesso.' });
+    try { await validateAllowedHomes(allowedHomeIds); }
+    catch (error) { return res.status(400).json({ error: error.message }); }
 
     const response = await fetch(url + '/auth/v1/admin/users', {
       method: 'POST',
@@ -1481,15 +1547,25 @@ async function handler(req, res) {
         const profileResponse = await fetch(url + '/rest/v1/mare_broker_profiles', {
           method: 'POST',
           headers: { ...adminHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify({ user_id: createdUserId, display_name: name, whatsapp: '', creci: '', photo_url: null, creci_document_url: null, is_active: true })
+          body: JSON.stringify({ user_id: createdUserId, display_name: name, whatsapp: '', creci: '', photo_url: null, creci_document_url: null, is_active: true, access_level: accessLevel, can_view_owner_data: canViewOwnerData })
         });
         profileReady = profileResponse.ok;
         if (!profileReady) console.error('[BancoImob team users] profile bootstrap HTTP ' + profileResponse.status, (await profileResponse.text().catch(() => '')).slice(0, 250));
+        if (profileReady) {
+          try { await replaceHomeAccess(createdUserId, allowedHomeIds); }
+          catch (error) {
+            await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(createdUserId), { method: 'DELETE', headers: adminHeaders }).catch(() => {});
+            profileReady = false;
+            console.error('[BancoImob team users] home assignment failed:', error?.message || error);
+          }
+        }
       } catch (error) {
         console.error('[BancoImob team users] profile bootstrap failed:', error?.message || error);
       }
     }
-    return res.status(201).json({ user: { id: createdUserId, email: result.email || email, name, role: 'Corretor', active: true }, profileReady });
+    return profileReady
+      ? res.status(201).json({ user: { id: createdUserId, email: result.email || email, name, role: 'Corretor', active: true, accessLevel, canViewOwnerData, allowedHomeIds }, profileReady })
+      : res.status(502).json({ error: 'A conta não foi concluída porque não foi possível configurar os anúncios autorizados. Tente novamente.' });
   } catch (error) {
     console.error('[BancoImob team users]', error?.message || error);
     return res.status(502).json({ error: error?.message || 'Falha ao acessar o serviço de autenticação.' });
