@@ -383,8 +383,8 @@ function visitorDetails(events, limit = 100) {
             tempoSeg: tempoPorImovel.get(home.imovel_id) || 0,
             visitas: _sessions.size,
             eventos: [...eventos]
-              .sort((a, b) => new Date(a.t) - new Date(b.t))
-              .slice(-160)
+              .sort((a, b) => new Date(b.t) - new Date(a.t))
+              .slice(0, 160)
           }))
       };
     });
@@ -395,9 +395,25 @@ async function handleAnalytics(cfg, res, user) {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * DAY_MS).toISOString();
     const headers = { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret };
+    const admin = String(user?.email || '').toLowerCase() === ADMIN_EMAIL;
+    let homeScope = '';
+    if (!admin) {
+      const ownedResponse = await fetch(
+        cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000',
+        { headers }
+      );
+      if (!ownedResponse.ok) throw new Error('Não foi possível identificar os anúncios deste corretor.');
+      const owned = await ownedResponse.json().catch(() => []);
+      const ids = [...new Set((Array.isArray(owned) ? owned : []).map(row => String(row.id || '')).filter(id => UUID_RE.test(id)))];
+      if (!ids.length) return respond(res, 200, {
+        pendingMigration: false, pendingIntelligenceMigration: false,
+        geral: null, imoveis: {}, visitantesRecentes: {}, visitantesDetalhe: [], vinculos: [], atualizadoEm: now.toISOString()
+      });
+      homeScope = '&imovel_id=in.(' + ids.join(',') + ')';
+    }
     const fetchEvents = select => fetch(
       cfg.base + '/rest/v1/mare_anuncio_eventos?event_type=not.in.(public_view,broker_message)&select=' + select +
-      '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
+      homeScope + '&created_at=gte.' + encodeURIComponent(since) + '&order=created_at.desc&limit=20000',
       { headers }
     );
     /* screen_width/screen_height/language entram nos três selects (full/mid/legacy).
