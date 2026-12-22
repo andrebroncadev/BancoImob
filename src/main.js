@@ -2478,7 +2478,12 @@ function analyticsVisitorHomeLogHtml(v, h) {
   });
   const visibleEvents = orderedEvents.filter(event => {
     if (event.tipo !== 'slider_nav') return true;
-    return !orderedEvents.some(other => other.tipo === 'photo_view' && Number(other.foto) === Number(event.foto) && Math.abs(new Date(other.t).getTime() - new Date(event.t).getTime()) <= 15000);
+    return !orderedEvents.some(other => {
+      if (other.tipo !== 'photo_view' || Number(other.foto) !== Number(event.foto)) return false;
+      const diff = Math.abs(new Date(other.t).getTime() - new Date(event.t).getTime());
+      const dwellMs = Math.max(0, Number(other.duracao) || 0) * 1000;
+      return diff <= Math.max(15000, dwellMs + 5000);
+    });
   });
   const logHeading = '<div class="analytics-log-heading"><h2>Log neste imóvel</h2><button type="button" class="btn secondary analytics-log-invert" data-analytics-toggle-log>' + (analyticsState.logOldestFirst ? 'Mais recentes primeiro' : 'Inverter log') + '</button></div>';
   const timelineHtml = visibleEvents.length
