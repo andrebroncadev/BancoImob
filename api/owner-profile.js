@@ -1061,16 +1061,6 @@ async function handler(req, res) {
       };
       const saved = await dbRequest(cfg, 'mare_broker_profiles', 'POST', row, 'resolution=merge-duplicates,return=representation');
       const profile = Array.isArray(saved) ? saved[0] : saved;
-      if (!minimum) {
-        try {
-          const metadata = { instagram_handle: instagramHandle, instagram_url: instagramUrl };
-          await fetch(cfg.base + '/auth/v1/user', {
-            method: 'PUT',
-            headers: { apikey: cfg.publishableKey, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ data: metadata })
-          });
-        } catch {}
-      }
       return respond(res, 200, { profile: profile || row });
     }
 
