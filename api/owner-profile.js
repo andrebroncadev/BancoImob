@@ -541,7 +541,7 @@ async function handleAnalytics(cfg, res, user) {
  * (visitor_ids excluídos pelo front). Leve: contagem exata do PostgREST
  * sem baixar eventos. Sem a tabela (migration pendente) ou qualquer
  * falha, responde novos: 0 — o selo some em silêncio, sem erro no BI. */
-async function handleAnalyticsBadge(cfg, res, query) {
+async function handleAnalyticsBadge(cfg, res, query, user) {
   try {
     const parsed = new Date(String(query?.since || ''));
     const floor = Date.now() - 30 * DAY_MS;
@@ -551,6 +551,16 @@ async function handleAnalyticsBadge(cfg, res, query) {
       .map(id => id.trim())
       .filter(id => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
     let path = 'mare_anuncio_eventos?select=id&event_type=eq.pageview&created_at=gt.' + encodeURIComponent(since);
+    if (String(user?.email || '').toLowerCase() !== ADMIN_EMAIL) {
+      const ownedResponse = await fetch(cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000', {
+        headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret }
+      });
+      if (!ownedResponse.ok) return respond(res, 200, { novos: 0, pendingMigration: false });
+      const owned = await ownedResponse.json().catch(() => []);
+      const ids = [...new Set((Array.isArray(owned) ? owned : []).map(row => String(row.id || '')).filter(id => UUID_RE.test(id)))];
+      if (!ids.length) return respond(res, 200, { novos: 0, pendingMigration: false });
+      path += '&imovel_id=in.(' + ids.join(',') + ')';
+    }
     if (exclude.length) path += '&visitor_id=not.in.(' + exclude.join(',') + ')';
     const response = await fetch(cfg.base + '/rest/v1/' + path, {
       headers: {
@@ -597,8 +607,9 @@ async function deleteAnalyticsEvents(cfg, filter) {
   const total = Number((range.split('/')[1] || '').trim());
   return { pendingMigration: false, deleted: Number.isFinite(total) ? total : 0 };
 }
-async function handleAnalyticsClear(cfg, res, mode, body) {
+async function handleAnalyticsClear(cfg, res, mode, body, user) {
   try {
+    if (String(user?.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: 'Somente o administrador pode limpar os acessos.' });
     if (mode === 'all') {
       const result = await deleteAnalyticsEvents(cfg, 'id=not.is.null&event_type=not.in.(public_view,broker_message)');
       return respond(res, 200, { ok: true, ...result });
@@ -970,7 +981,18 @@ async function handler(req, res) {
       const visitorId = String(body?.visitorId || '').trim();
       const name = String(body?.name || '').trim().slice(0, 100);
       if (!/^[A-Za-z0-9-]{8,64}$/.test(visitorId) || !name) return respond(res, 400, { error: 'Informe um visitante válido e um nome.' });
-      await dbRequest(cfg, 'mare_anuncio_eventos?visitor_id=eq.' + encodeURIComponent(visitorId), 'PATCH', { visitor_name: name }, 'return=minimal');
+      let eventFilter = 'visitor_id=eq.' + encodeURIComponent(visitorId);
+      if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) {
+        const ownedResponse = await fetch(cfg.base + '/rest/v1/mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=id&limit=1000', { headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret } });
+        if (!ownedResponse.ok) return respond(res, 502, { error: 'Não foi possível validar os anúncios deste corretor.' });
+        const owned = await ownedResponse.json().catch(() => []);
+        const ids = [...new Set((Array.isArray(owned) ? owned : []).map(row => String(row.id || '')).filter(id => UUID_RE.test(id)))];
+        if (!ids.length) return respond(res, 403, { error: 'Você não possui anúncios para reatribuir este visitante.' });
+        const visibleResponse = await fetch(cfg.base + '/rest/v1/mare_anuncio_eventos?select=id&visitor_id=eq.' + encodeURIComponent(visitorId) + '&imovel_id=in.(' + ids.join(',') + ')&limit=1', { headers: { apikey: cfg.secret, Authorization: 'Bearer ' + cfg.secret } });
+        if (!visibleResponse.ok || !(await visibleResponse.json().catch(() => [])).length) return respond(res, 404, { error: 'Visitante não encontrado nos seus anúncios.' });
+        eventFilter += '&imovel_id=in.(' + ids.join(',') + ')';
+      }
+      await dbRequest(cfg, 'mare_anuncio_eventos?' + eventFilter, 'PATCH', { visitor_name: name }, 'return=minimal');
       return respond(res, 200, { ok: true, visitorId, name });
     }
 
@@ -993,14 +1015,14 @@ async function handler(req, res) {
 
     if (req.method === 'GET' && action === 'analytics-badge') {
       stage = 'counting new announcement accesses';
-      return handleAnalyticsBadge(cfg, res, req.query || {});
+      return handleAnalyticsBadge(cfg, res, req.query || {}, user);
     }
 
     if (req.method === 'POST' && (action === 'analytics-clear-all' || action === 'analytics-clear-team')) {
       stage = 'clearing announcement analytics';
       let body = req.body;
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
-      return handleAnalyticsClear(cfg, res, action === 'analytics-clear-all' ? 'all' : 'team', body || {});
+      return handleAnalyticsClear(cfg, res, action === 'analytics-clear-all' ? 'all' : 'team', body || {}, user);
     }
 
     if (req.method === 'GET' && action === 'analytics-groups') {
