@@ -3552,7 +3552,9 @@ function manualPage(){
 function page(){uxCloseCardMenus();const c=document.querySelector('#content');if(!c)return;
  if(isMinimumBroker()&&!['imoveis','perfil','manual'].includes(state.page))state.page='imoveis';
  if(!canViewCalendar()&&state.page==='precos-datas')state.page='imoveis';
- if(!canViewOwnerData()&&state.page==='proprietarios')state.page='imoveis';const hadSkeletonBefore=!!c.querySelector('[data-skel]');const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:(scrollMemory[state.page]||0);const draft=state.filterDraft;
+ if(!canViewOwnerData()&&state.page==='proprietarios')state.page='imoveis';
+ if(!isAdmin()&&state.page==='equipe')state.page='imoveis';
+ if(brokerAccessLevel()!=='maximo'&&['revisar','importar'].includes(state.page))state.page='imoveis';const hadSkeletonBefore=!!c.querySelector('[data-skel]');const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:(scrollMemory[state.page]||0);const draft=state.filterDraft;
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
 if(state.page==='manual')c.innerHTML=manualPage();
  if(state.page==='perfil')c.innerHTML=brokerProfilePage();
