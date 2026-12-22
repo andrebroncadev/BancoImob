@@ -1579,6 +1579,7 @@ async function handler(req, res) {
           });
           rollbackOk = rollback.ok;
         }
+        if (allowedHomeIds) await replaceHomeAccess(userId, oldAllowedHomeIds).catch(() => {});
         console.error('[BancoImob team users] auth update failed; profile rollback ' + (rollbackOk ? 'succeeded' : 'failed'));
         return res.status(502).json({ error: 'Não foi possível atualizar a conta ou a senha do corretor.' + (rollbackOk ? ' Os dados do perfil foram restaurados.' : ' Confira o perfil antes de tentar novamente.') });
       }
@@ -1641,6 +1642,7 @@ async function handler(req, res) {
         console.error('[BancoImob team users] profile bootstrap failed:', error?.message || error);
       }
     }
+    if (!profileReady && createdUserId) await fetch(url + '/auth/v1/admin/users/' + encodeURIComponent(createdUserId), { method: 'DELETE', headers: adminHeaders }).catch(() => {});
     return profileReady
       ? res.status(201).json({ user: { id: createdUserId, email: result.email || email, name, role: 'Corretor', active: true, accessLevel, canViewOwnerData, allowedHomeIds }, profileReady })
       : res.status(502).json({ error: 'A conta não foi concluída porque não foi possível configurar os anúncios autorizados. Tente novamente.' });
