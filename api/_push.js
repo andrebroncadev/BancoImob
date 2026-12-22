@@ -34,10 +34,10 @@ async function rest(path, options = {}) {
 /* O dono do imóvel, os corretores explicitamente autorizados e o admin recebem o evento. */
 async function subscriptionsForImovel(imovelId) {
   let ownerId = null, titulo = '';
-  const r = await rest('mare_imoveis?id=eq.' + encodeURIComponent(imovelId) + '&select=user_id,titulo&limit=1');
+  const r = await rest('mare_imoveis?id=eq.' + encodeURIComponent(imovelId) + '&select=user_id,titulo,apelido_privado&limit=1');
   if (r && r.ok) {
     const rows = await r.json().catch(() => []);
-    if (rows[0]) { ownerId = rows[0].user_id; titulo = rows[0].titulo || ''; }
+    if (rows[0]) { ownerId = rows[0].user_id; titulo = rows[0].apelido_privado || rows[0].titulo || ''; }
   }
   const filters = ['user_email.eq.' + ADMIN_EMAIL];
   if (ownerId && UUID.test(ownerId)) filters.push('user_id.eq.' + ownerId);
