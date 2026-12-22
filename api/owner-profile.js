@@ -341,7 +341,7 @@ function visitorDetails(events, limit = 100) {
       entry.rolagem = Math.max(entry.rolagem, Number(e.scroll_pct) || 0);
       entry.fotosDistintas = Math.max(entry.fotosDistintas, Number(e.photos_viewed) || 0);
       entry.foto = Math.max(entry.foto, Number(e.max_photo_index) || 0);
-    } else if (e.event_type === 'pageview' || e.event_type === 'identify' || CLICK_TYPES.includes(e.event_type) || e.event_type === 'section_time' || e.event_type === 'photo_view') {
+    } else if (e.event_type === 'pageview' || e.event_type === 'identify' || CLICK_TYPES.includes(e.event_type) || e.event_type === 'section_time' || e.event_type === 'photo_view' || e.event_type === 'exit_report') {
       home.eventos.push({ t: e.created_at, tipo: e.event_type, imovel_id: e.imovel_id, ambiente: e.ambiente || null, detalhe: e.detalhe || null, duracao: Number(e.duration_seconds) || 0, foto: Number(e.max_photo_index) || 0, fotoTotal: Number(e.photo_total) || 0 });
     }
   }
