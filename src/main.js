@@ -3568,7 +3568,7 @@ else if(state.page==='imoveis'){if(state.loadError&&!state.homes.length){c.inner
  const typeMatch=!f.type||normalizeSearchText(d.tipo_imovel)===normalizeSearchText(f.type);
  const distanceMatch=f.distance===''||p.distancia_praia===null||p.distancia_praia===undefined||(f.distance==='0'?Number(p.distancia_praia)===0:Number(p.distancia_praia)<=Number(f.distance));
  const amenitiesMatch=f.amenities.every(item=>amenities.has(normalizeSearchText(item)));
- const st=homeStatus(p);
+ const st=isMinimumBroker()?null:homeStatus(p);
  const statusMatch=state.statusFilter==='todos'?p.ativo!==false:state.statusFilter==='arquivado'?p.ativo===false:(st?st.key===state.statusFilter:true);
  return matchesText&&numericMatch(p.capacidade,f.guests)&&numericMatch(p.dormitorios,f.bedrooms)&&numericMatch(p.suites,f.suites)&&numericMatch(d.banheiros??p.banheiros,f.bathrooms)&&locationMatch&&typeMatch&&distanceMatch&&amenitiesMatch&&priceMatches(p,f)&&statusMatch;
 }).sort(distanceSort))}${isAdmin()?'<button type="button" class="fab fab-new" data-new-home aria-label="Novo imóvel">＋</button>':''}<button type="button" class="fab fab-filters" id="open-filters" aria-label="Abrir filtros"><span class="fab-filters-glyphs" aria-hidden="true"><span class="glyph-search">⌕</span><span class="glyph-close">×</span></span><span class="fab-filters-label">Filtros</span></button>`;}
@@ -3823,7 +3823,7 @@ function cards(list){
   const listDescription=description?'<p class="card-description">'+safe(description.length>170?description.slice(0,167).trim()+'…':description)+'</p>':'';
   const priceQuote=homePriceSummary(p);
   const st=homeStatus(p);
-  const identity=cardIdentityHtml(p);
+  const identity=cardIdentityHtml(p,{showOwner:canViewOwnerData()});
   const listHeading='<div class="list-card-heading"><h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+highlightSearch(titleLine,state.query)+'</h3></div>';
   const listFacts='<div class="facts list-card-facts">'+(p.capacidade?'Até '+p.capacidade+' pessoas':'')+(p.capacidade&&p.dormitorios?' · ':'')+(p.dormitorios?p.dormitorios+' dormitórios':'')+(p.suites?' · '+p.suites+' suítes':'')+'</div>';
    const shareButton='<button type="button" class="btn-share" data-share-public-link="'+p.id+'" aria-label="Compartilhar anúncio">'+planeIconHtml+'Compartilhar</button>';
@@ -3831,7 +3831,7 @@ function cards(list){
    const moreMenu=isMinimumBroker()?'':'<span class="menu-wrap"><button type="button" class="btn-menu" data-card-menu aria-haspopup="menu" aria-expanded="false" aria-label="Mais opções">•••</button><span class="menu" role="menu">'+menuItems+'</span></span>';
    const listActions='<div class="card-foot"><div class="card-actions">'+moreMenu+shareButton+'</div></div>';
    const gridActions='<div class="card-foot"><div class="card-actions">'+shareButton+moreMenu+'</div></div>';
-   const swipeActions=(canViewOwnerData()?'<button type="button" class="home-swipe-bg home-swipe-bg-owner" data-slide-owner="'+p.id+'" tabindex="-1" aria-label="Chamar proprietário no WhatsApp"><span class="swipe-ico" aria-hidden="true">✆</span> Proprietário</button>':'')+(canViewCalendar()?'<button type="button" class="home-swipe-bg home-swipe-bg-cal" data-slide-calendar="'+p.id+'" tabindex="-1" aria-label="Abrir calendário de datas do imóvel">Datas <span class="swipe-ico" aria-hidden="true">▦</span></button>':'');
+   const swipeActions=isMinimumBroker()?'':(canViewOwnerData()?'<button type="button" class="home-swipe-bg home-swipe-bg-owner" data-slide-owner="'+p.id+'" tabindex="-1" aria-label="Chamar proprietário no WhatsApp"><span class="swipe-ico" aria-hidden="true">✆</span> Proprietário</button>':'')+(canViewCalendar()?'<button type="button" class="home-swipe-bg home-swipe-bg-cal" data-slide-calendar="'+p.id+'" tabindex="-1" aria-label="Abrir calendário de datas do imóvel">Datas <span class="swipe-ico" aria-hidden="true">▦</span></button>':'');
    return (isMinimumBroker()?'':'<div class="home-swipe-wrap">'+swipeActions)+'<article class="home-card" id="home-card-'+safe(p.id)+'" data-home-card data-home-initial="'+homeInitial(p)+'">'+(isList?'':'<button type="button" class="card-copy-corner" data-copy-corner="'+p.id+'" aria-label="Copiar link do anúncio">'+copyIconHtml+'</button>')+'<div class="cover public-open" role="link" tabindex="0" data-open-public="'+p.id+'" aria-label="Abrir anúncio público">'+cover+'</div>'+'<div class="card-body">'+(isList?listHeading+identity+listFacts:'<h3 class="public-open-title" role="link" tabindex="0" data-open-public="'+p.id+'">'+highlightSearch(titleLine,state.query)+'</h3>'+identity+listDescription+'<div class="facts">'+location+' · '+(p.dormitorios||0)+' dormitórios'+(p.suites?' · '+p.suites+' suítes':'')+' · '+distance+'</div>'+priceQuote+(st?'<button type="button" class="card-status card-status-btn status-'+st.key+'" data-card-status="'+p.id+'" aria-label="Situação: '+safe(st.label)+'. Abrir calendário do imóvel">'+safe(st.label)+'</button>':'')+syncLineHtml(p))+'</div>'+(isList?listActions:gridActions)+'</article>'+(isMinimumBroker()?'':'</div>');
  }).join('')+'</div>'+(homeSortIsDefault()&&state.filters.distance===''?homeAlphaRailHtml(ordered):'');
 }
