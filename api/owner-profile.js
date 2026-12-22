@@ -1064,16 +1064,32 @@ async function handler(req, res) {
       return respond(res, 200, { profile: profile || row });
     }
 
+    const allowedOwnerKeys = async () => {
+      if (String(user.email || '').toLowerCase() === ADMIN_EMAIL) return null;
+      const profileRows = await dbRequest(cfg, 'mare_broker_profiles?user_id=eq.' + encodeURIComponent(user.id) + '&select=can_view_owner_data&limit=1');
+      if (!profileRows?.[0]?.can_view_owner_data) return new Set();
+      const ownHomes = await dbRequest(cfg, 'mare_imoveis?user_id=eq.' + encodeURIComponent(user.id) + '&select=proprietario&limit=1000');
+      const accessRows = await dbRequest(cfg, 'mare_broker_home_access?broker_user_id=eq.' + encodeURIComponent(user.id) + '&select=imovel_id&limit=1000');
+      const ids = [...new Set((accessRows || []).map(row => row.imovel_id).filter(id => UUID_RE.test(String(id || ''))))];
+      const assignedHomes = ids.length ? await dbRequest(cfg, 'mare_imoveis?id=in.(' + ids.join(',') + ')&select=proprietario&limit=1000') : [];
+      const names = [...(ownHomes || []), ...(assignedHomes || [])].map(home => ownerKey(home.proprietario || '')).filter(Boolean);
+      return new Set(names);
+    };
     if (req.method === 'GET' && action === 'list') {
       stage = 'loading owner profiles';
+      const allowed = await allowedOwnerKeys();
       const rows = await dbRequest(cfg, 'mare_owner_profiles?select=owner_key,owner_name,details,updated_at&order=owner_name.asc');
-      return respond(res, 200, { owners: rows || [] });
+      const owners = allowed === null ? (rows || []) : (rows || []).filter(row => allowed.has(row.owner_key));
+      return respond(res, 200, { owners });
     }
 
     if (req.method === 'POST' && action === 'save') {
       stage = 'saving owner profile';
       const name = String(req.body?.ownerName || '').trim();
       if (!name) return respond(res, 400, { error: 'Informe o nome do proprietário.' });
+      const allowed = await allowedOwnerKeys();
+      const ownerKeyValue = ownerKey(name);
+      if (allowed !== null && !allowed.has(ownerKeyValue)) return respond(res, 403, { error: 'Este proprietário não pertence a um anúncio autorizado para sua conta.' });
       const details = cleanDetails(req.body?.details);
       /* Cliente antigo/cache que não envia a chave não apaga o token:
        * se 'whatsapp' nem veio no pedido, o baú passa intacto. */
@@ -1083,7 +1099,7 @@ async function handler(req, res) {
         if (typeof token === 'string' && token !== '') details.whatsapp = token;
       }
       const row = {
-        owner_key: ownerKey(name),
+        owner_key: ownerKeyValue,
         owner_name: name,
         details,
         updated_by: user.id,
