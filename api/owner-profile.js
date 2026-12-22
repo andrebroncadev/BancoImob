@@ -1107,6 +1107,7 @@ async function handler(req, res) {
     }
 
     if (req.method === 'POST' && action === 'save') {
+      if (String(user.email || '').toLowerCase() !== ADMIN_EMAIL) return respond(res, 403, { error: 'Somente o administrador pode editar dados do proprietário.' });
       stage = 'saving owner profile';
       const name = String(req.body?.ownerName || '').trim();
       if (!name) return respond(res, 400, { error: 'Informe o nome do proprietário.' });
