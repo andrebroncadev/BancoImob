@@ -3556,6 +3556,7 @@ function manualPage(){
 }
 function page(){uxCloseCardMenus();const c=document.querySelector('#content');if(!c)return;
  if(isMinimumBroker()&&!['imoveis','perfil','manual'].includes(state.page)&&!(state.page==='proprietarios'&&canViewOwnerData()))state.page='imoveis';
+ if(brokerAccessLevel()==='intermediario'&&!['imoveis','precos-datas','acessos','perfil','manual'].includes(state.page)&&!(state.page==='proprietarios'&&canViewOwnerData()))state.page='imoveis';
  if(!canViewCalendar()&&state.page==='precos-datas')state.page='imoveis';
  if(!canViewOwnerData()&&state.page==='proprietarios')state.page='imoveis';
  if(!isAdmin()&&state.page==='equipe')state.page='imoveis';
