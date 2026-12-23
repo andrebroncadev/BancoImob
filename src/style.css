@@ -2611,3 +2611,97 @@ html[data-theme="black"] .view-switch button.active{color:#17130d!important}
 .fux-actions button{min-height:40px;padding:0 14px;border-radius:9px;font-weight:700;cursor:pointer}
 .fux-skip{background:transparent;border:1px solid #514a3d;color:#d1c7b6}
 .fux-next{background:#cdbb98;border:1px solid #cdbb98;color:#17130d}
+
+
+/* Tema preto: nenhuma superfície clara de formulário, cartão ou painel.
+   Texto permanece claro; as três camadas mantêm separação perceptível. */
+html[data-theme="black"]{
+ --theme-bg:#05080d;
+ --theme-surface:#111923;
+ --theme-surface-2:#1a2634;
+ --theme-surface-3:#253548;
+ --theme-text:#f5f7fb;
+ --theme-muted:#aab6c5;
+ --theme-line:#35475b;
+ --surface:var(--theme-surface);
+ --surface2:var(--theme-surface-2);
+ --surface-2:var(--theme-surface-2);
+ --text:var(--theme-text);
+ --muted:var(--theme-muted);
+ --line:var(--theme-line);
+}
+html[data-theme="black"] :is(
+ .setup-card,.metrics article,.panel,.home-card,.modal,.photo-manager,.photo-tile,
+ .table-wrap,.data-table,.data-table tbody tr,.empty,.season-result,.auth-login-card,
+ .auth-card,.auth-form input,.crop-dialog,.bronca-legal-panel,.rental-filter-panel,
+ .filter-footer,.filter-panel-head,.property-detail-editor,.review-card,.review-counter,
+ .review-capacity,.review-facts span,.review-amenities span,.wa-composer textarea,
+ .wa-link-preview,.reservation-month button,.reservation-day:not(.busy),
+ .reservation-row-actions button,.filter-price-note,.price-manager-modal,
+ .card-price-quote,.price-filter-block,.price-filter-values input,.price-filter-block select,
+ .header-logout,.amenity-editor,.amenity-order-item,.amenity-order-item button,
+ .draft-preview-title,.upload-zone,.import-gallery-preview,.import-gallery-empty,
+ .import-gallery-preview .image-unavailable,.photo-controls button,.photo-empty,
+ .broker-doc-preview,.broker-doc-preview iframe,.broker-crop-dialog,.owner-search,
+ .owner-card,.pending-review,.room-dialog,.room-thumb-bar,.room-chip-edit,
+ .ctx-menu,.contract-dates-grid input,.analytics-periods button,.analytics-metric,
+ .analytics-home,.analytics-fab,.analytics-fab-menu,.analytics-select-bar,
+ .analytics-group-head-menu,.analytics-sheet-item,.analytics-sheet .form input,
+ .go-to-btn,.goto-sheet,.goto-close,.goto-letter,.tag-review,.tag-review-group-chip,
+ .tag-review-group-banner,.terms-details,.terms-text,.terms-details summary,
+ .soc-apple,.broker-message-dialog,.broker-message-dialog input,
+ .broker-message-dialog textarea,.about-wrap #aboutPanel,.menu,.profile-menu,
+ .btn-menu,.fab-filters,.distance-chips button,.cal-month-nav button,
+ .cal-editor input,.cal-home-list button,.analytics-lead-search input,
+ .analytics-event-duration,.team-level-badge,.analytics-broker-assign-field select,
+ .owner-row,.settings-page,.settings-choice,.settings-row,.settings-action,
+ #unifiedSettingsDrawer,#unifiedSettingsPage
+){
+ background-color:var(--theme-surface)!important;
+ border-color:var(--theme-line);
+ color:var(--theme-text);
+}
+html[data-theme="black"] :is(
+ .photo-tile,.property-detail-editor,.review-counter,.review-capacity,
+ .review-facts span,.review-amenities span,.wa-link-preview,.reservation-day:not(.busy),
+ .filter-price-note,.price-filter-block,.amenity-order-item,.draft-preview-title,
+ .import-gallery-empty,.pending-review,.goto-close,.goto-letter,.terms-details,
+ .analytics-event-duration,.team-level-badge
+){background-color:var(--theme-surface-2)!important}
+html[data-theme="black"] :is(
+ .auth-login-card,.auth-card,.crop-dialog,.bronca-legal-panel,.rental-filter-panel,
+ .filter-footer,.filter-panel-head,.review-card,.price-manager-modal,.amenity-editor,
+ .upload-zone,.import-gallery-preview,.broker-crop-dialog,.room-dialog,.room-thumb-bar,
+ .ctx-menu,.analytics-fab-menu,.analytics-select-bar,.analytics-sheet-item,
+ .tag-review,.goto-sheet,.broker-message-dialog,.menu,.profile-menu,
+ #unifiedSettingsDrawer,#unifiedSettingsPage
+){box-shadow:0 12px 32px rgba(0,0,0,.34)}
+html[data-theme="black"] :is(
+ .auth-login-card,.auth-card,.crop-dialog,.bronca-legal-panel,.rental-filter-panel,
+ .filter-footer,.filter-panel-head,.property-detail-editor,.review-card,.review-counter,
+ .review-capacity,.review-facts span,.review-amenities span,.wa-link-preview,
+ .filter-price-note,.card-price-quote,.price-filter-block,.header-logout,
+ .amenity-editor,.amenity-order-item,.draft-preview-title,.upload-zone,
+ .import-gallery-preview,.import-gallery-empty,.photo-controls button,
+ .broker-doc-preview,.broker-crop-dialog,.owner-search,.owner-card,.pending-review,
+ .room-dialog,.room-thumb-bar,.room-chip-edit,.ctx-menu,.contract-dates-grid input,
+ .analytics-periods button,.analytics-metric,.analytics-home,.analytics-fab,
+ .analytics-fab-menu,.analytics-select-bar,.analytics-group-head-menu,
+ .analytics-sheet-item,.analytics-sheet .form input,.go-to-btn,.goto-sheet,
+ .goto-close,.goto-letter,.tag-review,.tag-review-group-chip,.tag-review-group-banner,
+ .terms-details,.soc-apple,.broker-message-dialog,.broker-message-dialog input,
+ .broker-message-dialog textarea,.about-wrap #aboutPanel,.menu,.profile-menu,
+ .btn-menu,.fab-filters,.distance-chips button,.cal-month-nav button,
+ .cal-editor input,.cal-home-list button,.analytics-lead-search input,
+ .analytics-event-duration,.team-level-badge,.analytics-broker-assign-field select,
+ .owner-row,.settings-choice,.settings-row,.settings-action
+){color:var(--theme-text)}
+html[data-theme="black"] :is(input,select,textarea,.form input,.form select,.form textarea,
+ .toolbar input,.toolbar select,.auth-form input,.price-filter-values input,
+ .price-filter-block select,.contract-dates-grid input,.analytics-sheet .form input){
+ background:var(--theme-surface-2)!important;color:var(--theme-text)!important;
+ border-color:var(--theme-line)!important;color-scheme:dark;
+}
+html[data-theme="black"] .soc-apple{background:var(--theme-surface-2)!important;color:var(--theme-text)!important}
+html[data-theme="black"] .btn.primary{background:#cdbb98!important;color:#17130d!important}
+html[data-theme="black"] .btn.primary :is(svg,span){color:#17130d!important}
