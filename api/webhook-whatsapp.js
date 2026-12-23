@@ -117,22 +117,32 @@ async function saveMessage(cfg, telefone, role, conteudo) {
  * corretor já falou com o lead antes do bot existir. Sem isso o bot entra
  * no meio da conversa sem contexto e repete pergunta já respondida.
  * Falha = [] e vale só o histórico gravado no banco. */
-async function wahaChatHistory(cfg, telefone) {
+async function wahaChatHistory(cfg, telefone, wahaChatId) {
   if (!cfg.wahaUrl) return [];
-  try {
-    const r = await fetch(
-      cfg.wahaUrl + '/api/' + encodeURIComponent(cfg.wahaSession) +
-      '/chats/' + encodeURIComponent(telefone + '@c.us') + '/messages?limit=40&downloadMedia=false',
-      { headers: cfg.wahaKey ? { 'X-Api-Key': cfg.wahaKey } : {}, signal: AbortSignal.timeout(15000) }
-    );
-    if (!r.ok) return [];
-    const rows = await r.json().catch(() => null);
-    if (!Array.isArray(rows)) return [];
-    return rows
-      .filter(m => typeof m?.body === 'string' && m.body.trim())
-      .map(m => ({ role: m.fromMe ? 'model' : 'user', conteudo: m.body.trim().slice(0, 600) }))
-      .reverse();
-  } catch { return []; }
+  // Em conversas LID, consultar o número @c.us pode retornar vazio.
+  // Tenta primeiro o chatId original recebido do WAHA e depois o telefone.
+  const chatIds = [...new Set([
+    typeof wahaChatId === 'string' && wahaChatId.endsWith('@lid') ? wahaChatId : '',
+    telefone + '@c.us'
+  ].filter(Boolean))];
+  for (const chatId of chatIds) {
+    try {
+      const r = await fetch(
+        cfg.wahaUrl + '/api/' + encodeURIComponent(cfg.wahaSession) +
+        '/chats/' + encodeURIComponent(chatId) + '/messages?limit=40&downloadMedia=false',
+        { headers: cfg.wahaKey ? { 'X-Api-Key': cfg.wahaKey } : {}, signal: AbortSignal.timeout(15000) }
+      );
+      if (!r.ok) continue;
+      const rows = await r.json().catch(() => null);
+      if (!Array.isArray(rows)) continue;
+      const messages = rows
+        .filter(m => typeof m?.body === 'string' && m.body.trim())
+        .map(m => ({ role: m.fromMe ? 'model' : 'user', conteudo: m.body.trim().slice(0, 600) }))
+        .reverse();
+      if (messages.length) return messages;
+    } catch { /* tenta o próximo identificador de chat */ }
+  }
+  return [];
 }
 
 /* Une os históricos do WAHA e do banco sem duplicar a faixa sobreposta.
@@ -501,7 +511,7 @@ async function handler(req, res) {
     const dbHistory = (Array.isArray(historyRows) ? historyRows : []).reverse();
     /* Conversa que já existia antes do bot: o histórico do WhatsApp manda,
      * senão o bot retoma desconexo e repete o que já foi declarado. */
-    const waHistory = await wahaChatHistory(cfg, telefone);
+    const waHistory = await wahaChatHistory(cfg, telefone, data.key?.wahaChatId);
     const history = mergeConversationHistory(waHistory, dbHistory).slice(-40);
     // A mensagem atual já vai no campo separado do prompt; não a duplique no histórico.
     if (history.length && history[history.length - 1].role === 'user' &&
