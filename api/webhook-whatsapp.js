@@ -1075,9 +1075,16 @@ export default async function handler(req, res) {
   const route = String(req.query?.__route || '');
   if (req.query) delete req.query.__route;
   if (route === 'control') return handleWhatsappControl(req, res);
-  if (route === 'waha') {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    if (body.event && body.event !== 'message') return res.status(200).json({ ok: true, ignored: 'event' });
+
+  // Aceita o webhook WAHA mesmo se a instância estiver apontando para a URL
+  // antiga (/api/webhook-whatsapp), além da rota dedicada (/api/whatsapp-webhook).
+  // O WAHA pode emitir "message" ou "message.any"; ambos passam pelo mesmo
+  // adaptador. Eventos de estado/ack continuam sendo ignorados.
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+  const event = String(body.event || '').toLowerCase();
+  const isWahaEvent = event === 'message' || event === 'message.any';
+  if (route === 'waha' || isWahaEvent) {
+    if (event && !isWahaEvent) return res.status(200).json({ ok: true, ignored: 'event' });
     req.body = await wahaToEvolution(body);
   }
   return handleEvolutionWebhook(req, res);
