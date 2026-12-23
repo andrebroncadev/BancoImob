@@ -129,6 +129,21 @@ $function$;
 revoke all on function public.mare_get_imoveis_completos() from public;
 grant execute on function public.mare_get_imoveis_completos() to authenticated;
 grant select on public.mare_imoveis_publicos to authenticated;
+
+-- Lista mínima de imóveis para o calendário geral. Ela não concede acesso
+-- ao anúncio completo nem revela apelido, proprietário, detalhes ou valores.
+create or replace view public.mare_imoveis_calendario_publico
+with (security_barrier = true)
+as
+select i.id, i.codigo, i.titulo, i.bairro, i.cidade, i.uf,
+       i.capacidade, i.dormitorios, i.suites, i.distancia_praia,
+       i.ativo, i.created_at
+from public.mare_imoveis i
+where public.mare_has_bancoimob_access()
+  and public.mare_can_view_calendar()
+  and i.ativo is distinct from false;
+
+grant select on public.mare_imoveis_calendario_publico to authenticated;
 revoke select on public.mare_imoveis from public, anon, authenticated;
 grant select (id, ativo) on public.mare_imoveis to authenticated;
 
