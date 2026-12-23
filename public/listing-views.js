@@ -11,7 +11,7 @@
   var trigger=root.querySelector('button'), label=root.querySelector('.views-label'), count=root.querySelector('.views-count');
   inline(trigger,'display:inline-flex!important;flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:8px!important;width:auto!important;min-width:0!important;max-width:100%!important;min-height:44px!important;height:auto!important;padding:8px 14px!important;margin:0!important;border:1px solid #cbd6df!important;border-radius:999px!important;background:#f5f8fa!important;color:#294761!important;font:600 14px/1.2 system-ui,sans-serif!important;white-space:nowrap!important;box-shadow:none!important;');
   inline(label,'display:inline!important;flex:0 1 auto!important;margin:0!important;padding:0!important;font:600 14px/1.2 system-ui,sans-serif!important;color:inherit!important;white-space:nowrap!important;');
-  inline(count,'display:inline!important;flex:0 0 auto!important;margin:0!important;padding:0!important;font:800 14px/1.2 system-ui,sans-serif!important;font-variant-numeric:tabular-nums!important;color:inherit!important;');
+  inline(count,'display:none!important;flex:0 0 auto!important;margin:0!important;padding:0!important;font:800 14px/1.2 system-ui,sans-serif!important;font-variant-numeric:tabular-nums!important;color:inherit!important;');
   var dialog=document.createElement('dialog');
   dialog.className='views-dialog';
   inline(dialog,'box-sizing:border-box!important;width:min(420px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;max-height:calc(100dvh - 32px)!important;margin:auto!important;padding:0!important;border:1px solid #d6dfe6!important;border-radius:18px!important;background:#fffefa!important;color:#17345b!important;box-shadow:0 20px 70px #10243838!important;overflow:auto!important;font-family:system-ui,sans-serif!important;');
@@ -28,7 +28,7 @@
   var sample={total:328,today:12,week:64,month:219};
   function setCount(n){
     if(!Number.isSafeInteger(n)||n<0)return;
-    count.textContent=format.format(n);count.hidden=false;label.textContent='visualizações';
+    count.textContent=format.format(n);count.hidden=false;count.style.cssText='display:inline!important;flex:0 0 auto!important;margin:0!important;padding:0!important;font:800 14px/1.2 system-ui,sans-serif!important;font-variant-numeric:tabular-nums!important;color:inherit!important;';label.textContent='visualizações';
     trigger.setAttribute('aria-label','Visualizações do anúncio, '+format.format(n));
   }
   async function load(detail){
