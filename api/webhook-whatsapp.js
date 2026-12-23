@@ -269,49 +269,59 @@ async function leadByPhone(cfg, telefone) {
  * não são incluídos. */
 async function loadBancoLeadContext(cfg, telefone) {
   try {
-    const lead = await leadByPhone(cfg, telefone);
-    if (!lead?.id) return null;
-    const rows = await dbRequest(
-      cfg,
-      'lead_search_profiles?select=localizacoes,hospedes,data_checkin,data_checkout,orcamento_min,orcamento_max,dormitorios_min,suites_min,distancia_praia_max_m,comodidades,observacoes,regras,updated_at&lead_id=eq.' +
-        encodeURIComponent(lead.id) + '&modalidade=eq.temporada&status=eq.ativo&order=updated_at.desc&limit=1'
-    );
-    const profile = Array.isArray(rows) ? rows[0] : null;
-    if (!profile) return { cliente: lead.name || null, demanda_ja_registrada: null };
-    const rules = profile.regras && typeof profile.regras === 'object' ? profile.regras : {};
+    const [lead, waRows] = await Promise.all([
+      leadByPhone(cfg, telefone),
+      dbRequest(cfg, 'whatsapp_leads?select=nome,datas_desejadas,qtd_pessoas,orcamento_estimado,updated_at&telefone=eq.' + encodeURIComponent(telefone))
+    ]);
+    const waLead = Array.isArray(waRows) ? waRows[0] : null;
+    let profile = null;
+    if (lead?.id) {
+      const rows = await dbRequest(
+        cfg,
+        'lead_search_profiles?select=localizacoes,hospedes,data_checkin,data_checkout,orcamento_min,orcamento_max,dormitorios_min,suites_min,distancia_praia_max_m,comodidades,observacoes,regras,updated_at&lead_id=eq.' +
+          encodeURIComponent(lead.id) + '&modalidade=eq.temporada&status=eq.ativo&order=updated_at.desc&limit=1'
+      );
+      profile = Array.isArray(rows) ? rows[0] : null;
+    }
+    if (!lead && !waLead) return null;
+    const rules = profile?.regras && typeof profile.regras === 'object' ? profile.regras : {};
     const budgetType = ['diaria', 'total', 'pacote'].includes(rules.orcamento_tipo)
       ? rules.orcamento_tipo
-      : (profile.orcamento_max != null ? 'total' : null);
-    const budgetValue = rules.orcamento_valor != null && Number.isFinite(Number(rules.orcamento_valor))
+      : (profile?.orcamento_max != null ? 'total' : null);
+    const profileBudget = rules.orcamento_valor != null && Number.isFinite(Number(rules.orcamento_valor))
       ? Number(rules.orcamento_valor)
-      : (profile.orcamento_max != null ? Number(profile.orcamento_max) : null);
-    const messages = Array.isArray(rules.whatsapp_ultimas_mensagens)
+      : (profile?.orcamento_max != null ? Number(profile.orcamento_max) : null);
+    const savedMessages = Array.isArray(rules.whatsapp_ultimas_mensagens)
       ? rules.whatsapp_ultimas_mensagens.slice(-10).map(item => ({
           role: item?.role === 'atendente' || item?.role === 'model' ? 'model' : 'user',
           conteudo: typeof item?.message === 'string' ? item.message.trim().slice(0, 500) : ''
         })).filter(item => item.conteudo)
       : [];
+    const hasProfileBudget = profileBudget != null || profile?.orcamento_min != null;
+    const whatsappBudget = waLead?.orcamento_estimado != null && Number.isFinite(Number(waLead.orcamento_estimado))
+      ? Number(waLead.orcamento_estimado) : null;
     return {
-      cliente: lead.name || null,
+      cliente: (waLead?.nome && waLead.nome.trim()) || lead?.name || null,
       demanda_ja_registrada: {
-        checkin: profile.data_checkin || null,
-        checkout: profile.data_checkout || null,
-        hospedes: profile.hospedes ?? null,
+        checkin: profile?.data_checkin || null,
+        checkout: profile?.data_checkout || null,
+        periodo_informado: waLead?.datas_desejadas || null,
+        hospedes: profile?.hospedes ?? waLead?.qtd_pessoas ?? null,
         adultos: rules.adultos != null && Number.isFinite(Number(rules.adultos)) ? Number(rules.adultos) : null,
         criancas: rules.criancas != null && Number.isFinite(Number(rules.criancas)) ? Number(rules.criancas) : null,
-        dormitorios_min: profile.dormitorios_min ?? null,
-        suites_min: profile.suites_min ?? null,
-        localizacoes: Array.isArray(profile.localizacoes) ? profile.localizacoes.slice(0, 12) : [],
-        distancia_praia_max_m: profile.distancia_praia_max_m ?? null,
-        orcamento: budgetValue == null && profile.orcamento_min == null ? null : {
+        dormitorios_min: profile?.dormitorios_min ?? null,
+        suites_min: profile?.suites_min ?? null,
+        localizacoes: Array.isArray(profile?.localizacoes) ? profile.localizacoes.slice(0, 12) : [],
+        distancia_praia_max_m: profile?.distancia_praia_max_m ?? null,
+        orcamento: hasProfileBudget ? {
           tipo: budgetType,
-          minimo: profile.orcamento_min ?? null,
-          valor: budgetValue
-        },
-        comodidades: profile.comodidades && typeof profile.comodidades === 'object' ? profile.comodidades : {},
-        observacoes_do_cliente: typeof profile.observacoes === 'string' ? profile.observacoes.slice(0, 800) : null,
-        atualizado_em: profile.updated_at || null,
-        ultimas_mensagens_registradas: messages
+          minimo: profile?.orcamento_min ?? null,
+          valor: profileBudget
+        } : (whatsappBudget != null ? { tipo: 'unidade não confirmada', valor: whatsappBudget } : null),
+        comodidades: profile?.comodidades && typeof profile.comodidades === 'object' ? profile.comodidades : {},
+        observacoes_do_cliente: typeof profile?.observacoes === 'string' ? profile.observacoes.slice(0, 800) : null,
+        atualizado_em: profile?.updated_at || waLead?.updated_at || null,
+        ultimas_mensagens_registradas: savedMessages
       }
     };
   } catch (error) {
