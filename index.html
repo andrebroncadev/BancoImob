@@ -45,7 +45,7 @@
 <section id="unifiedSettingsPage" hidden aria-label="Configurações do site">
   <div class="usp-inner"><button type="button" class="usp-back" id="uspBack">← Voltar ao site</button><div style="font-size:.76rem;font-weight:800;letter-spacing:.15em;text-transform:uppercase;color:var(--red,#b52332)">Preferências</div><h1>Configurações</h1><p class="usp-intro">Ajustes do aplicativo neste aparelho. Novas opções também ficarão organizadas aqui.</p>
   <div class="usp-list">
-    <div class="usp-item"><div><strong>Modo escuro</strong><small>Salva sua preferência neste aparelho.</small></div><label class="usp-switch" aria-label="Ativar modo escuro"><input id="uspThemeSwitch" type="checkbox"><span></span></label></div>
+    <div class="usp-item usp-theme-item"><div><strong>Aparência</strong><small>Escolha entre claro, azul escuro e preto.</small></div><select id="uspThemeSelect" aria-label="Tema do aplicativo"><option value="light">Claro</option><option value="dark">Azul escuro</option><option value="black">Preto</option></select></div>
     <div class="usp-item"><div><strong>Instalar / baixar aplicativo</strong><small>Adicione este site à tela inicial para abrir como um aplicativo.</small></div><button type="button" class="usp-action" id="uspInstall">↓ Instalar</button></div>
     <div class="usp-item"><div><strong>Atualizar aplicativo</strong><small>Verifica se há uma versão mais recente.</small></div><button type="button" class="usp-action" id="uspUpdate">Verificar</button></div>
     <div class="usp-item"><div><strong>Uso offline</strong><small>A página pode abrir sem internet após ser carregada. Recursos conectados e dados compartilhados ainda podem exigir conexão.</small></div><span aria-hidden="true">ⓘ</span></div>
@@ -53,11 +53,11 @@
 </section>
 <script>
 (function(){
- const root=document.documentElement,key='bronca-unified-theme',drawer=document.getElementById('unifiedSettingsDrawer'),backdrop=document.getElementById('unifiedSettingsBackdrop'),settings=document.getElementById('unifiedSettingsPage'),pages=document.getElementById('usdPages'),status=document.getElementById('uspStatus'),switcher=document.getElementById('uspThemeSwitch');
+ const root=document.documentElement,key='bronca-unified-theme',drawer=document.getElementById('unifiedSettingsDrawer'),backdrop=document.getElementById('unifiedSettingsBackdrop'),settings=document.getElementById('unifiedSettingsPage'),pages=document.getElementById('usdPages'),status=document.getElementById('uspStatus'),themeSelect=document.getElementById('uspThemeSelect');
  const siteTitle=(document.title||'Aplicativo').split(/[—|]/)[0].trim()||'Aplicativo';document.getElementById('usdSiteTitle').textContent=siteTitle;
  let deferredPrompt=null;
- function theme(){let t='light';try{t=localStorage.getItem(key)||root.dataset.theme||'light'}catch(e){t=root.dataset.theme||'light'}root.dataset.theme=t;switcher.checked=t==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='dark'?'#222326':'#ffffff';}
- function setTheme(t){root.dataset.theme=t;switcher.checked=t==='dark';try{localStorage.setItem(key,t)}catch(e){}const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='dark'?'#222326':'#ffffff'}
+ function theme(){let t='light';try{t=localStorage.getItem(key)||root.dataset.theme||'light'}catch(e){t=root.dataset.theme||'light'}if(!['light','dark','black'].includes(t))t='light';root.dataset.theme=t;themeSelect.value=t;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='black'?'#080706':t==='dark'?'#131b26':'#ffffff';}
+ function setTheme(t){if(!['light','dark','black'].includes(t))return;root.dataset.theme=t;themeSelect.value=t;try{localStorage.setItem(key,t)}catch(e){}const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='black'?'#080706':t==='dark'?'#131b26':'#ffffff'}
  function openMenu(v){drawer.classList.toggle('open',v);backdrop.classList.toggle('open',v);drawer.setAttribute('aria-hidden',String(!v));backdrop.setAttribute('aria-hidden',String(!v));document.body.style.overflow=v?'hidden':''}
  function openSettings(){openMenu(false);settings.hidden=false;status.textContent='';theme();document.body.style.overflow='hidden'}
  function closeSettings(){settings.hidden=true;document.body.style.overflow=''}
@@ -66,7 +66,7 @@
  document.addEventListener('click',e=>{const brand=e.target.closest('.settings-brand-trigger');if(brand){e.preventDefault();openMenu(true)}});
  document.addEventListener('keydown',e=>{const brand=e.target.closest?.('.settings-brand-trigger');if(brand&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openMenu(true)}if(e.key==='Escape'){openMenu(false);if(!settings.hidden)closeSettings()}});
  document.getElementById('usdClose').addEventListener('click',()=>openMenu(false));backdrop.addEventListener('click',()=>openMenu(false));document.getElementById('usdOpenSettings').addEventListener('click',openSettings);document.getElementById('uspBack').addEventListener('click',closeSettings);
- switcher.addEventListener('change',()=>setTheme(switcher.checked?'dark':'light'));
+ themeSelect.addEventListener('change',()=>setTheme(themeSelect.value));
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e});
  document.getElementById('uspInstall').addEventListener('click',async()=>{if(deferredPrompt){deferredPrompt.prompt();const c=await deferredPrompt.userChoice;status.textContent=c.outcome==='accepted'?'Instalação iniciada.':'Instalação cancelada.';deferredPrompt=null;return}if(window.matchMedia('(display-mode: standalone)').matches){status.textContent='Este aplicativo já está instalado neste aparelho.';return}status.textContent='No Chrome, abra o menu ⋮ e escolha “Instalar app” ou “Adicionar à tela inicial”.'});
  document.getElementById('uspUpdate').addEventListener('click',async()=>{status.textContent='Verificando atualizações…';try{if('serviceWorker'in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg){await reg.update();if(reg.waiting){reg.waiting.postMessage({type:'SKIP_WAITING'});status.textContent='Atualização encontrada. Recarregando…';setTimeout(()=>location.reload(),600);return}}}status.textContent='Verificação concluída. Recarregue a página se uma nova versão foi publicada.'}catch(e){status.textContent='Não foi possível verificar agora. Confira a conexão e tente novamente.'}});
