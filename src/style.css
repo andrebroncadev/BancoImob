@@ -2599,7 +2599,7 @@ html[data-theme="black"] button[data-new-home],
 html[data-theme="black"] .search-go{background:#cdbb98!important;color:#17130d!important;border-color:#cdbb98!important}
 html[data-theme="black"] .btn.primary :is(svg,span),
 html[data-theme="black"] .view-switch button.active{color:#17130d!important}
-.fux-backdrop{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.74);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.fux-backdrop{position:fixed;inset:0;z-index:10000;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
 .fux-spotlight{position:fixed;inset:0;pointer-events:none;--fux-x:50vw;--fux-y:50vh;--fux-rx:80px;--fux-ry:50px;background:rgba(0,0,0,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%);-webkit-mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%)}
 .fux-target-active{outline:2px solid #d8c49d!important;outline-offset:5px!important;border-radius:10px}
 .fux-guide{position:fixed;z-index:10003;width:min(340px,calc(100vw - 32px));padding:17px 18px 15px;background:#151515;color:#f3ead8;border:1px solid #75664c;border-radius:14px;box-shadow:0 14px 48px rgba(0,0,0,.48)}
