@@ -637,7 +637,7 @@ function showFirstUseExperience(force=false){
     cs.borderBottomRightRadius,cs.borderBottomLeftRadius
    ];
    const radii=sourceCorners.map(value=>{
-    const parts=String(value||'0px').trim().split(/\\s+/);
+    const parts=String(value||'0px').trim().split(/\s+/);
     return [cornerValue(parts[0],'x'),cornerValue(parts[1]||parts[0],'y')];
    });
    const [tl,tr,br,bl]=radii;
