@@ -559,9 +559,7 @@ async function handler(req, res) {
     for (const property of properties) {
       const internalTitle = String(property?.titulo || '').trim();
       if (internalTitle.length < 5) continue;
-      const escapedTitle = internalTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\    const rawReply = await askGemini(cfg, prompt);
-    const parsed = extractJson(rawReply);
-    const reply = cleanText(parsed?.reply || rawReply).slice(0, 4000) || 'Oi! Pode me dizer as datas e quantas pessoas? Assim eu te mostro os imóveis disponíveis.';');
+      const escapedTitle = [...internalTitle].map(char => ".*+?^${}()|[]\\".includes(char) ? "\\" + char : char).join("");
       reply = reply.replace(new RegExp(escapedTitle, 'gi'), 'essa opção');
     }
 
