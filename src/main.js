@@ -5102,7 +5102,7 @@ async function loadInner(){
    * selo de fotos sem cômodo mostrava "1000" como se fosse o total. */
   const fetchAllPhotos=async()=>{const all=[];for(let from=0;;from+=1000){const page=await db.from('mare_fotos_imovel').select('*').order('ordem',{ascending:true}).order('id',{ascending:true}).range(from,from+999);if(page.error)return{data:all,error:page.error};all.push(...(page.data||[]));if(!page.data||page.data.length<1000)break;}return{data:all,error:null};};
    const accessLevel=brokerAccessLevel();
-   const reservationsQuery=['minimo','intermediario'].includes(accessLevel)?db.from('mare_reservas_calendario').select('*').order('data_inicio',{ascending:true}):db.from('mare_reservas').select('*').order('data_inicio',{ascending:true});
+   const reservationsQuery=['minimo','intermediario'].includes(accessLevel)?db.from('mare_reservas_calendario_publico').select('*').order('data_inicio',{ascending:true}):db.from('mare_reservas').select('*').order('data_inicio',{ascending:true});
    const pricesQuery=accessLevel==='maximo'?db.from('mare_precos_imovel').select('*'):Promise.resolve({data:[],error:null});
    const homesQuery=accessLevel==='maximo'?db.rpc('mare_get_imoveis_completos').order('created_at',{ascending:false}):db.from('mare_imoveis_publicos').select('*').order('created_at',{ascending:false});
    const calendarHomesQuery=['minimo','intermediario'].includes(accessLevel)?db.from('mare_imoveis_calendario_publico').select('*').order('created_at',{ascending:false}):Promise.resolve({data:[],error:null});
