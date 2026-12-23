@@ -588,9 +588,11 @@ function showFirstUseExperience(force=false){
  };
  let index=0,target=null,original=null;
  const overlay=document.createElement('div');overlay.className='fux-backdrop';
+ overlay.style.cssText='position:fixed!important;inset:0!important;z-index:10000!important;background:transparent!important;pointer-events:none!important;';
  const spotlight=document.createElement('div');spotlight.className='fux-spotlight';
- const panel=document.createElement('section');panel.className='fux-guide';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','fux-title');
- const restore=()=>{if(target&&original){target.style.position=original.position;target.style.zIndex=original.zIndex;target.style.isolation=original.isolation;target.classList.remove('fux-target-active')}target=null;original=null};
+ spotlight.style.cssText='position:fixed!important;inset:0!important;z-index:0!important;pointer-events:none!important;background:rgba(0,0,0,.72)!important;-webkit-backdrop-filter:blur(4px)!important;backdrop-filter:blur(4px)!important;--fux-x:50vw;--fux-y:50vh;--fux-rx:80px;--fux-ry:50px;-webkit-mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%)!important;mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%)!important;';
+ const panel=document.createElement('section');panel.className='fux-guide';panel.style.cssText='position:fixed!important;z-index:10003!important;pointer-events:auto!important;width:min(340px,calc(100vw - 32px))!important;padding:17px 18px 15px!important;background:#151515!important;color:#f3ead8!important;border:1px solid #75664c!important;border-radius:14px!important;box-shadow:0 14px 48px rgba(0,0,0,.48)!important;';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','fux-title');
+ const restore=()=>{if(target&&original){target.style.position=original.position;target.style.zIndex=original.zIndex;target.style.isolation=original.isolation;target.style.outline=original.outline;target.style.outlineOffset=original.outlineOffset;target.style.borderRadius=original.borderRadius;target.classList.remove('fux-target-active')}target=null;original=null};
  const finish=()=>{restore();try{localStorage.setItem(key,'done')}catch{}overlay.remove()};
  const render=()=>{
   restore();
@@ -598,10 +600,11 @@ function showFirstUseExperience(force=false){
   const step=steps[index];
   target=pickTarget(step.selectors);
   if(target)target.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
-  original=target?{position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation}:null;
+  original=target?{position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation,outline:target.style.outline,outlineOffset:target.style.outlineOffset,borderRadius:target.style.borderRadius}:null;
   if(target){
    if(getComputedStyle(target).position==='static')target.style.position='relative';
    target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
+   target.style.outline='2px solid #d8c49d';target.style.outlineOffset='5px';target.style.borderRadius='10px';
   }
   const place=()=>{
    if(!target){spotlight.style.display='none';panel.style.left='16px';panel.style.top='50%';panel.style.transform='translateY(-50%)';return}
@@ -1215,8 +1218,8 @@ const nav=()=>isMinimumBroker()?[['imoveis','Imóveis','⌂']]:brokerAccessLevel
 /* NAVEGAÇÃO MOBILE-FIRST: sem header no topo. A barra inferior é a
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
-function brokerNavAvatarHtml(){const url=String(state.brokerProfile?.photo_url||'').trim();return url?'<img src="'+safe(url)+'" alt="" width="28" height="28" loading="eager" decoding="async" referrerpolicy="no-referrer" style="display:block!important;width:28px!important;height:28px!important;min-width:28px!important;max-width:28px!important;min-height:28px!important;max-height:28px!important;object-fit:cover!important;object-position:center!important;border-radius:50%!important;visibility:visible!important;opacity:1!important;flex:0 0 28px!important" onerror="this.hidden=true;this.parentElement.textContent=\''+safe(initials(state.user))+'\'">':safe(initials(state.user))}
-function refreshProfileNavAvatar(){document.querySelectorAll('.bottom-nav .user-mini').forEach(el=>{el.innerHTML=brokerNavAvatarHtml()})}
+function brokerNavAvatarHtml(){const meta=state.user?.user_metadata||{},urls=[state.brokerProfile?.photo_url,meta.avatar_url,meta.picture,meta.photo_url].map(v=>String(v||'').trim()).filter((v,i,a)=>v&&a.indexOf(v)===i);if(!urls.length)return safe(initials(state.user));const fallback=urls[1]||'';return '<img src="'+safe(urls[0])+'" data-avatar-fallback="'+safe(fallback)+'" alt="" width="28" height="28" loading="eager" decoding="async" referrerpolicy="no-referrer" style="display:block!important;width:28px!important;height:28px!important;min-width:28px!important;max-width:28px!important;min-height:28px!important;max-height:28px!important;object-fit:cover!important;object-position:center!important;border-radius:50%!important;visibility:visible!important;opacity:1!important;flex:0 0 28px!important" onerror="if(this.dataset.avatarFallback){this.src=this.dataset.avatarFallback;this.dataset.avatarFallback=''}else{this.remove();this.parentElement.textContent=\''+safe(initials(state.user))+'\'}">'}
+function refreshProfileNavAvatar(){const html=brokerNavAvatarHtml();document.querySelectorAll('.bottom-nav .user-mini').forEach(el=>{el.innerHTML=html;el.style.cssText='display:grid!important;place-items:center!important;width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;max-width:28px!important;max-height:28px!important;overflow:hidden!important;border-radius:50%!important;flex:0 0 28px!important;line-height:1!important;';});}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','acessos','revisar'].includes(id));
  const target=state.page==='sensivel'?'imoveis':state.page;
