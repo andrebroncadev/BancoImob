@@ -5,6 +5,9 @@
   var id=root.dataset.propertyId, inboxButton=root.querySelector('[data-inbox-toggle]'),
     inboxPanel=root.querySelector('#public-inbox-panel'), list=root.querySelector('[data-inbox-list]'),
     badge=root.querySelector('[data-unread]'), toast=root.querySelector('.engagement-toast');
+  inboxButton.style.cssText='display:inline-flex!important;align-items:center!important;justify-content:flex-start!important;gap:8px!important;width:auto!important;min-width:0!important;min-height:40px!important;padding:8px 12px!important;margin:0!important;border:1px solid #cbd6df!important;border-radius:999px!important;background:#f5f8fa!important;color:#294761!important;font:600 14px/1.2 system-ui,sans-serif!important;text-decoration:none!important;box-shadow:none!important;';
+  var inboxIcon=inboxButton.querySelector('svg');if(inboxIcon)inboxIcon.style.cssText='display:block!important;width:19px!important;height:19px!important;flex:0 0 19px!important;';
+  if(inboxPanel)inboxPanel.style.cssText='box-sizing:border-box!important;width:min(420px,calc(100vw - 32px))!important;max-width:100%!important;margin-top:8px!important;padding:14px!important;border:1px solid #d6dce3!important;border-radius:14px!important;background:#fffefa!important;color:#17345b!important;box-shadow:0 6px 18px #17345b16!important;';
   var messages=[], toastTimer, notified=new Set(), read=new Set();
   var number=new Intl.NumberFormat('pt-BR');
   function visitor(){try{return localStorage.getItem('bancoimob:visitor-id')||'';}catch(e){return '';}}
