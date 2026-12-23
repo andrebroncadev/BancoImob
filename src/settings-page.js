@@ -28,7 +28,7 @@ export function settingsHub({ownerAllowed,analyticsAllowed,toolsAllowed,admin}){
  const adminRows=(ownerAllowed?row('building','Proprietários','Gerenciar dados dos proprietários','data-settings-page="proprietarios"'):'')+
  (analyticsAllowed?row('chart','Acessos aos anúncios','Consultar visitas e relatórios','data-settings-page="acessos"'):'')+
  (admin?row('profile','Contas e permissões','Gerenciar equipe e níveis existentes','data-settings-page="equipe"'):'');
- return '<div class="heading"><div><small class="kicker">BANCOIMOB</small><h1>Perfil e configurações</h1></div></div><div class="settings-page">'+section('Perfil e conta',profileAndAccount)+section('Navegação e interface',interfaceOptions)+section('Ajuda e ferramentas pessoais',help)+section('Gestão administrativa',adminRows)+'</div>';
+ return '<div class="heading"><div><small class="kicker">BANCOIMOB</small><h1>Perfil e configurações</h1></div></div><div class="settings-page">'+section('Perfil e conta',profileAndAccount)+section('Navegação e interface',interfaceOptions)+section('Ajuda e ferramentas pessoais',help)+section('ADM',adminRows)+'</div>';
 }
 export function settingsHeading(title,description){
  return '<div class="settings-backline"><button type="button" data-settings-section="inicio">‹ Voltar às configurações</button></div><div class="heading"><div><small class="kicker">CONFIGURAÇÕES</small><h1>'+title+'</h1><p>'+description+'</p></div></div>';
