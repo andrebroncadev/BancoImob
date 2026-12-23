@@ -1044,12 +1044,24 @@ return handler;
  * fromMe manual pausa o bot (trava humana), eco do bot é ignorado. */
 async function wahaToEvolution(body) {
   const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
-  let from = String(payload.from || '');
-  // WhatsApp novo manda o remetente como @lid (id interno), sem o telefone.
-  // O WAHA sabe traduzir: GET /api/{sessao}/lids/{lid} -> { pn: '5512...@c.us' }.
-  if (from.endsWith('@lid')) {
+  const rawKey = payload?._data?.key && typeof payload._data.key === 'object' ? payload._data.key : {};
+  // WAHA/WhatsApp pode entregar o chat principal como @lid e o telefone
+  // real em remoteJidAlt. Priorize sempre o PN antes de consultar /lids.
+  const candidates = [
+    rawKey.remoteJidAlt,
+    rawKey.remoteJid,
+    payload.from,
+    payload.fromAlt,
+    payload.chatId
+  ].filter(value => typeof value === 'string' && value.trim());
+  const phoneJid = candidates.find(value =>
+    value.endsWith('@c.us') || value.endsWith('@s.whatsapp.net') || /^\\d{10,}$/.test(value)
+  );
+  let from = String(phoneJid || candidates[0] || '');
+  // Fallback: consultar o mapeamento LID -> PN mantido pelo WAHA.
+  if (!phoneJid && from.endsWith('@lid')) {
     try {
-      const wahaUrl = String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+      const wahaUrl = String(process.env.WAHA_API_URL || '').replace(/\\/+$/, '');
       const session = process.env.WAHA_SESSION || String(body.session || 'default');
       if (wahaUrl) {
         const r = await fetch(wahaUrl + '/api/' + encodeURIComponent(session) + '/lids/' + encodeURIComponent(from), {
@@ -1058,15 +1070,15 @@ async function wahaToEvolution(body) {
         const data = r.ok ? await r.json().catch(() => null) : null;
         if (data?.pn) from = String(data.pn);
       }
-    } catch { /* sem tradução, a mensagem é ignorada adiante como antes */ }
+    } catch { /* o webhook seguirá para o log de diagnóstico sem telefone */ }
   }
   const remoteJid = from.endsWith('@c.us') ? from.replace('@c.us', '@s.whatsapp.net') : from;
   return {
     event: 'messages.upsert',
     data: {
-      key: { remoteJid, fromMe: payload.fromMe === true, id: String(payload.id || '') },
-      message: { conversation: String(payload.body || '') },
-      pushName: String(payload.notifyName || '')
+      key: { remoteJid, fromMe: payload.fromMe === true, id: String(payload.id || rawKey.id || '') },
+      message: { conversation: String(payload.body || payload._data?.body || '') },
+      pushName: String(payload.notifyName || payload._data?.notifyName || '')
     }
   };
 }
