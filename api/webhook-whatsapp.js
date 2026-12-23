@@ -87,7 +87,7 @@ function configEnv() {
   const evolutionUrl = String(process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
   const evolutionKey = process.env.EVOLUTION_API_KEY || '';
   const evolutionInstance = process.env.EVOLUTION_INSTANCE || '';
-  const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+  const wahaUrl = String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
   const wahaKey = process.env.WAHA_API_KEY || '';
   const wahaSession = process.env.WAHA_SESSION || 'default';
   if (!supabaseUrl || !supabaseSecret) throw new Error('Configure SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no Vercel.');
