@@ -620,15 +620,15 @@ function showFirstUseExperience(force=false){
   overlay.remove();
  };
  const place=()=>{
+  clearHighlights();
   if(!targets.length){spotlight.style.display='none';focusLayer.replaceChildren();panel.style.left='16px';panel.style.top='50%';panel.style.transform='translateY(-50%)';return}
   spotlight.style.display='';
   panel.style.transform='';
-  clearHighlights();
   focusLayer.replaceChildren();
   const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight);
   const rects=targets.map(el=>({el,r:el.getBoundingClientRect(),cs:getComputedStyle(el)})).filter(x=>x.r.width>0&&x.r.height>0);
   if(!rects.length){spotlight.style.display='none';return}
-  const holes=rects.map(({r,cs})=>{
+  const holes=rects.map(({el,r,cs})=>{
    const pad=5,x=Math.max(0,r.left-pad),y=Math.max(0,r.top-pad);
    const width=Math.min(w-x,r.width+pad*2),height=Math.min(h-y,r.height+pad*2);
    const cornerValue=(value,axis)=>{
