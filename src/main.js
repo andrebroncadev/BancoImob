@@ -565,26 +565,37 @@ function showTermsModal(){
  };
  try{check.focus({preventScroll:true});}catch(e){}
 }
-function showFirstUseExperience(){
+function showFirstUseExperience(force=false){
  if(!state.user||document.querySelector('.fux-backdrop'))return;
- const key='bi:first-use:v2:'+state.user.id;try{if(localStorage.getItem(key)==='done')return}catch{}
+ const key='bi:first-use:v3:'+state.user.id;
+ try{if(!force&&localStorage.getItem(key)==='done')return}catch{}
  const steps=[
-  {selector:'[data-new-home]',kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
-  {selector:'#search',kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
-  {selector:'.rental-filter-panel summary',kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
-  {selector:'[data-home-card] [data-open-public]',kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título do card para entrar no anúncio e consultar os detalhes.'},
-  {selector:'[data-page="acessos"]',kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Aqui você acompanha os acessos aos seus anúncios e a atividade dos visitantes.'}
- ].filter(step=>document.querySelector(step.selector));
- if(!steps.length)return;
+  {selectors:['.fab-new[data-new-home]','button[data-new-home]'],kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
+  {selectors:['#search'],kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
+  {selectors:['.rental-filter-panel > summary'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
+  {selectors:['[data-home-card]'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque no card, na foto ou no título para abrir o anúncio e consultar os detalhes do imóvel.'},
+  {selectors:['.bottom-nav [data-page="acessos"]'],kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Aqui você acompanha os acessos aos seus anúncios e a atividade dos visitantes.'}
+ ];
+ const pickTarget=selectors=>{
+  for(const selector of selectors){
+   for(const el of document.querySelectorAll(selector)){
+    const r=el.getBoundingClientRect(),cs=getComputedStyle(el);
+    if(r.width>0&&r.height>0&&cs.display!=='none'&&cs.visibility!=='hidden'&&!el.closest('[hidden]'))return el;
+   }
+  }
+  return null;
+ };
  let index=0,target=null,original=null;
  const overlay=document.createElement('div');overlay.className='fux-backdrop';
  const spotlight=document.createElement('div');spotlight.className='fux-spotlight';
- const panel=document.createElement('section');panel.className='fux-guide';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
+ const panel=document.createElement('section');panel.className='fux-guide';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','fux-title');
  const restore=()=>{if(target&&original){target.style.position=original.position;target.style.zIndex=original.zIndex;target.style.isolation=original.isolation;target.classList.remove('fux-target-active')}target=null;original=null};
  const finish=()=>{restore();try{localStorage.setItem(key,'done')}catch{}overlay.remove()};
  const render=()=>{
-  restore();const step=steps[index];target=document.querySelector(step.selector);
-  if(!target){index++;if(index>=steps.length){finish();return}render();return}
+  restore();
+  while(index<steps.length&&! (target=pickTarget(steps[index].selectors)))index++;
+  if(index>=steps.length){finish();return}
+  const step=steps[index];
   target.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
   original={position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation};
   if(getComputedStyle(target).position==='static')target.style.position='relative';
@@ -592,19 +603,30 @@ function showFirstUseExperience(){
   const place=()=>{
    if(!target||!target.isConnected)return;
    const r=target.getBoundingClientRect();
-   spotlight.style.setProperty('--fux-x',(r.left+r.width/2)+'px');spotlight.style.setProperty('--fux-y',(r.top+r.height/2)+'px');
-   spotlight.style.setProperty('--fux-rx',Math.max(48,r.width/2+10)+'px');spotlight.style.setProperty('--fux-ry',Math.max(34,r.height/2+10)+'px');
-   const w=Math.min(340,innerWidth-32),left=Math.max(16,Math.min(innerWidth-w-16,r.left+r.width/2-w/2));
-   const top=r.bottom+190<innerHeight?Math.min(innerHeight-185,r.bottom+18):Math.max(16,r.top-178);
-   panel.style.left=left+'px';panel.style.top=top+'px';
+   spotlight.style.setProperty('--fux-x',(r.left+r.width/2)+'px');
+   spotlight.style.setProperty('--fux-y',(r.top+r.height/2)+'px');
+   spotlight.style.setProperty('--fux-rx',Math.max(44,r.width/2+10)+'px');
+   spotlight.style.setProperty('--fux-ry',Math.max(32,r.height/2+10)+'px');
+   const width=Math.min(340,innerWidth-32),left=Math.max(16,Math.min(innerWidth-width-16,r.left+r.width/2-width/2));
+   const below=r.bottom+190<innerHeight;
+   panel.style.left=left+'px';
+   panel.style.top=(below?Math.min(innerHeight-185,r.bottom+18):Math.max(16,r.top-178))+'px';
   };
-  panel.innerHTML='<small class="fux-kicker">'+step.kicker+'</small><span class="fux-count">'+(index+1)+' de '+steps.length+'</span><h2>'+step.title+'</h2><p>'+step.body+'</p><div class="fux-actions"><button type="button" class="fux-skip" data-fux-skip>Pular</button><button type="button" class="fux-next" data-fux-next>'+(index===steps.length-1?'Concluir':'Próximo →')+'</button></div>';
-  overlay.replaceChildren(spotlight,panel);place();
+  panel.innerHTML='<small class="fux-kicker">'+step.kicker+'</small><span class="fux-count">'+(index+1)+' de '+steps.length+'</span><h2 id="fux-title">'+step.title+'</h2><p>'+step.body+'</p><div class="fux-actions"><button type="button" class="fux-skip" data-fux-skip>Pular</button><button type="button" class="fux-next" data-fux-next>'+(index===steps.length-1?'Concluir':'Próximo →')+'</button></div>';
+  overlay.replaceChildren(spotlight,panel);
+  requestAnimationFrame(place);
   panel.querySelector('[data-fux-skip]').onclick=finish;
-  panel.querySelector('[data-fux-next]').onclick=()=>{if(index<steps.length-1){index++;render()}else finish()};
+  panel.querySelector('[data-fux-next]').onclick=()=>{index++;render()};
   window.addEventListener('resize',place,{passive:true});
  };
  document.body.append(overlay);render();
+}
+function startDynamicTutorial(){
+ if(!state.user)return;
+ state.page='imoveis';settingsSection='inicio';
+ try{localStorage.removeItem('bi:first-use:v3:'+state.user.id)}catch{}
+ shell();
+ requestAnimationFrame(()=>requestAnimationFrame(()=>showFirstUseExperience(true)));
 }
 function gateTerms(){
  if(!state.user)return false;
@@ -1183,7 +1205,7 @@ const nav=()=>isMinimumBroker()?[['imoveis','Imóveis','⌂']]:brokerAccessLevel
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
 function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="eager" decoding="async" onerror="this.replaceWith(document.createTextNode(\''+safe(initials(state.user))+'\'))">':safe(initials(state.user))}
-function refreshProfileNavAvatar(){const el=document.querySelector('.user-mini');if(el)el.innerHTML=brokerNavAvatarHtml()}
+function refreshProfileNavAvatar(){document.querySelectorAll('.bottom-nav .user-mini').forEach(el=>{el.innerHTML=brokerNavAvatarHtml()})}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','acessos','revisar'].includes(id));
  const target=state.page==='sensivel'?'imoveis':state.page;
@@ -1390,6 +1412,7 @@ function wireSettings(){
   if(action==='tags')return openTagReview();
   if(action==='classification')return applyPhotoClassification();
   if(action==='about')return openAboutModal();
+  if(action==='tutorial')return startDynamicTutorial();
   if(action==='push'||action==='push-test'){
    b.disabled=true;
    try{
@@ -3560,23 +3583,16 @@ async function openBrokerProfile(){
 const scrollMemory={};
 let scrollMemoryTick=false;
 window.addEventListener('scroll',()=>{if(scrollMemoryTick)return;scrollMemoryTick=true;requestAnimationFrame(()=>{scrollMemoryTick=false;if(state.user&&document.querySelector('#content')&&!document.querySelector('.backdrop,.crop-backdrop,.room-backdrop'))scrollMemory[state.page]=window.scrollY})},{passive:true});
-function manualPage(){
- return '<div class="heading"><div><small class="kicker">BANCOIMOB</small><h1>Manual</h1></div></div>'+
- '<section class="panel manual-panel"><h2>Níveis de acesso</h2><ul><li><b>• Mínimo:</b> vê apenas anúncios autorizados, copia ou compartilha links e edita nome, foto e CRECI do perfil.</li><li><b>•• Intermediário:</b> vê anúncios autorizados, preços e calendário em modo de leitura, além dos acessos aos próprios anúncios.</li><li><b>••• Máximo:</b> acesso completo às ferramentas de corretor, incluindo calendário e dados de proprietário quando liberados pelo administrador.</li></ul></section>'+
- '<section class="panel manual-panel"><h2>Anúncios</h2><ul><li>O apelido interno identifica o imóvel dentro do BancoImob.</li><li>O nome do proprietário e os dados contratuais aparecem conforme a permissão concedida pelo administrador.</li><li>Use compartilhar ou copiar link para enviar o anúncio.</li></ul></section>'+
- '<section class="panel manual-panel"><h2>Acessos e visitas</h2><ul><li>O histórico começa pelo acesso mais recente. Use <b>Inverter log</b> para mudar a ordem.</li><li>O registro de foto mostra a chegada à imagem e o tempo de permanência em segundos.</li><li>A navegação pelo slider também é registrada sem precisar abrir a foto.</li><li>Ao sair do anúncio, o corretor recebe um resumo da visita. A avaliação Gostei/Não gostei é opcional.</li></ul></section>'+
- '<section class="panel manual-panel"><h2>Calendário e preços</h2><ul><li>O nível intermediário consulta datas e valores sem editar.</li><li>O nível máximo usa as ferramentas de calendário e proprietário liberadas para sua conta.</li></ul></section>';
-}
+
 function page(){uxCloseCardMenus();const c=document.querySelector('#content');if(!c)return;
- if(isMinimumBroker()&&!['imoveis','perfil','manual'].includes(state.page)&&!(state.page==='proprietarios'&&canViewOwnerData()))state.page='imoveis';
- if(brokerAccessLevel()==='intermediario'&&!['imoveis','precos-datas','acessos','perfil','manual'].includes(state.page)&&!(state.page==='proprietarios'&&canViewOwnerData()))state.page='imoveis';
+ if(isMinimumBroker()&&!['imoveis','perfil'].includes(state.page)&&!(state.page==='proprietarios'&&canViewOwnerData()))state.page='imoveis';
+ if(brokerAccessLevel()==='intermediario'&&!['imoveis','precos-datas','acessos','perfil'].includes(state.page)&&!(state.page==='proprietarios'&&canViewOwnerData()))state.page='imoveis';
  if(!canViewCalendar()&&state.page==='precos-datas')state.page='imoveis';
  if(!canViewOwnerData()&&state.page==='proprietarios')state.page='imoveis';
  if(!isAdmin()&&state.page==='equipe')state.page='imoveis';
  if(brokerAccessLevel()!=='maximo'&&['revisar','importar'].includes(state.page))state.page='imoveis';const hadSkeletonBefore=!!c.querySelector('[data-skel]');const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:(scrollMemory[state.page]||0);const draft=state.filterDraft;
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
-if(state.page==='manual')c.innerHTML=manualPage();
- if(state.page==='perfil')c.innerHTML=settingsSectionPage();
+if(state.page==='perfil')c.innerHTML=settingsSectionPage();
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
 else if(state.page==='acessos'){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
