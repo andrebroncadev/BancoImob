@@ -27,7 +27,7 @@ export function settingsHub({ownerAllowed,analyticsAllowed,toolsAllowed,admin}){
  row('tools','Ferramentas','Ações disponíveis para sua conta','data-settings-section="ferramentas"');
  const adminRows=(ownerAllowed?row('building','Proprietários','Gerenciar dados dos proprietários','data-settings-page="proprietarios"'):'')+
  (analyticsAllowed?row('chart','Acessos aos anúncios','Consultar visitas e relatórios','data-settings-page="acessos"'):'')+
- (admin?row('profile','Contas e permissões','Gerenciar equipe e níveis existentes','data-settings-page="equipe"'):'');
+ (admin?row('shield','Menu ADM','Ações e configurações exclusivas do administrador','data-settings-section="adm"')+row('profile','Contas e permissões','Gerenciar equipe, níveis e anúncios autorizados','data-settings-page="equipe"'):'');
  return '<div class="heading"><div><small class="kicker">BANCOIMOB</small><h1>Perfil e configurações</h1></div></div><div class="settings-page">'+section('Perfil e conta',profileAndAccount)+section('Navegação e interface',interfaceOptions)+section('Ajuda e ferramentas pessoais',help)+section('ADM',adminRows)+'</div>';
 }
 export function settingsHeading(title,description){
