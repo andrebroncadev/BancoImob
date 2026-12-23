@@ -1182,7 +1182,7 @@ const nav=()=>isMinimumBroker()?[['imoveis','Imóveis','⌂']]:brokerAccessLevel
 /* NAVEGAÇÃO MOBILE-FIRST: sem header no topo. A barra inferior é a
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
-function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="lazy" decoding="async">':safe(initials(state.user))}
+function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="eager" decoding="async" onerror="this.replaceWith(document.createTextNode(\''+safe(initials(state.user))+'\'))">':safe(initials(state.user))}
 function refreshProfileNavAvatar(){const el=document.querySelector('.user-mini');if(el)el.innerHTML=brokerNavAvatarHtml()}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','acessos','revisar'].includes(id));
@@ -3496,7 +3496,7 @@ function brokerProfilePage(){
  if(state.brokerProfileLoading)return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1></div></div><section class="panel broker-profile-panel" aria-busy="true" aria-label="Carregando seu perfil"><div class="skeleton-profile"><div class="skeleton skeleton-avatar"></div><div class="skeleton skeleton-line skeleton-line-wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-field"></div><div class="skeleton skeleton-field"></div></div></section>';
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{},minimum=p.access_level==='minimo';
  const avatarSrc=state._brokerPhotoPreviewURL||p.photo_url;
- const avatar=avatarSrc?'<img class="broker-profile-preview" src="'+safe(avatarSrc)+'" alt="Foto do perfil" loading="eager" decoding="async" onerror="this.hidden=true">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+ const avatar=avatarSrc?'<img class="broker-profile-preview" src="'+safe(avatarSrc)+'" alt="Foto do perfil" loading="eager" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="broker-profile-placeholder" hidden>'+safe(initials(state.user))+'</span>':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  const docUrl=safeHttpUrl(p.creci_document_url);
  const pendingDoc=state._brokerDocFile||null;
  const docPreviewUrl=pendingDoc?state._brokerDocPreviewURL:docUrl;
@@ -4328,7 +4328,7 @@ if(brokerForm)brokerForm.onsubmit=async e=>{
   if(state._brokerDocPreviewURL){URL.revokeObjectURL(state._brokerDocPreviewURL);state._brokerDocPreviewURL=null}
   if(documentFile?.size&&!saved.data?.creci_document_url)throw new Error('O documento subiu, mas não ficou salvo no perfil. Tente salvar de novo.');
   const synced=await syncAndreProfile();
-  if(synced)state.brokerProfile={...state.brokerProfile,...synced};
+  if(synced)state.brokerProfile={...state.brokerProfile,...synced,photo_url:synced.photo_url||state.brokerProfile.photo_url||null};
   if(state._brokerPhotoPreviewURL){URL.revokeObjectURL(state._brokerPhotoPreviewURL);state._brokerPhotoPreviewURL=null}
   refreshProfileNavAvatar();page();say('Perfil atualizado. Os próximos anúncios já usarão esses dados.');
  }catch(error){say('Não foi possível salvar o perfil: '+(error.message||'erro desconhecido'),true)}
