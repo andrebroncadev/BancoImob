@@ -3803,7 +3803,7 @@ function openTeamPermissionsModal(user){
  const overlay=document.createElement('div');overlay.className='backdrop';overlay.id='team-permissions-modal';
  const checked=value=>value?' checked':'';
  const switchRow=(key,title,description,value,disabled=false)=>'<label class="team-permission-row"><span><b>'+title+'</b><small>'+description+'</small></span><input class="team-permission-switch" type="checkbox" data-permission="'+key+'"'+checked(value)+(disabled?' disabled':'')+'></label>';
- const homeChoices=()=>homes.length?homes.map(h=>'<label class="team-home-choice"><input type="checkbox" name="permission_home_ids" value="'+safe(h.id)+'"'+checked(allowed.includes(String(h.id)))+'><span>'+safe(h.apelido_privado||h.titulo||'Imóvel')+'</span></label>').join(''):'<p class="field-help">Nenhum anúncio ativo disponível.</p>';
+ const homeChoices=()=>homes.length?homes.map(h=>'<label class="team-home-choice"><input type="checkbox" name="allowed_home_ids" value="'+safe(h.id)+'"'+checked(allowed.includes(String(h.id)))+'><span>'+safe(h.apelido_privado||h.titulo||'Imóvel')+'</span></label>').join(''):'<p class="field-help">Nenhum anúncio ativo disponível.</p>';
  overlay.innerHTML='<section class="modal team-permissions-modal" role="dialog" aria-modal="true" aria-labelledby="team-permissions-title"><div class="modal-head"><div><small class="kicker">CONTAS E PERMISSÕES</small><h2 id="team-permissions-title">Permissões do corretor</h2><p>'+safe(profile.display_name||user.name||user.email)+' · '+safe(user.email)+'</p></div><button type="button" class="icon-btn" data-permissions-close aria-label="Fechar">×</button></div><p class="field-help">Os controles seguem os três níveis de acesso já aplicados no BancoImob. Recursos agrupados pelo sistema são ativados em conjunto para manter as regras de segurança consistentes.</p><div class="team-permission-list" id="team-permission-list"></div><details class="team-permission-homes team-home-access" id="team-permission-homes"><summary>Anúncios autorizados no nível mínimo</summary><button type="button" class="team-home-select-all" data-select-all-home-access>Selecionar todos os anúncios</button><div class="team-home-choices">'+homeChoices()+'</div></details><div class="team-permissions-actions"><button type="button" class="btn secondary" data-edit-full-profile>Editar perfil completo</button><button type="button" class="btn primary" data-save-permissions>Salvar permissões</button></div><p class="field-help" id="team-permissions-feedback">Calendário geral permanece disponível em todos os níveis.</p></section>';
  document.body.append(overlay);
  const list=overlay.querySelector('#team-permission-list'),homesBox=overlay.querySelector('#team-permission-homes');
@@ -3835,7 +3835,7 @@ function openTeamPermissionsModal(user){
  overlay.querySelector('[data-edit-full-profile]').onclick=()=>{close();openTeamEditModal(user)};
  overlay.querySelector('[data-save-permissions]').onclick=async e=>{
   const button=e.currentTarget,feedback=overlay.querySelector('#team-permissions-feedback');
-  allowed=[...overlay.querySelectorAll('input[name="permission_home_ids"]:checked')].map(x=>x.value);
+  allowed=[...overlay.querySelectorAll('input[name="allowed_home_ids"]:checked')].map(x=>x.value);
   if(currentLevel==='minimo'&&!allowed.length){feedback.textContent='Selecione pelo menos um anúncio para o nível mínimo.';return}
   uxSetBusy(button,true,'Salvando…');feedback.textContent='Atualizando permissões…';
   try{
