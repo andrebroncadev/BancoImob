@@ -9,7 +9,7 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select p.access_level in ('intermediario','maximo')
+      select coalesce(p.access_level, 'maximo') in ('intermediario','maximo')
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
     ), false)
@@ -34,7 +34,7 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select p.access_level in ('minimo','intermediario','maximo')
+      select coalesce(p.access_level, 'maximo') in ('minimo','intermediario','maximo')
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
     ), false);
@@ -47,7 +47,7 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select p.access_level = 'maximo'
+      select coalesce(p.access_level, 'maximo') = 'maximo'
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
     ), false);
@@ -60,7 +60,7 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select p.access_level = 'maximo'
+      select coalesce(p.access_level, 'maximo') = 'maximo'
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
     ), false);
@@ -118,11 +118,10 @@ as $function$
   where public.mare_has_bancoimob_access()
     and (
       public.mare_is_admin()
-      or exists (
-        select 1 from public.mare_broker_profiles p
+      or coalesce((
+        select p.access_level from public.mare_broker_profiles p
         where p.user_id = (select auth.uid())
-          and p.access_level = 'maximo'
-      )
+      ), 'maximo') = 'maximo'
     )
   order by i.created_at desc;
 $function$;
