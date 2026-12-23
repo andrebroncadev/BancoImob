@@ -23,7 +23,7 @@ export function settingsHub({ownerAllowed,analyticsAllowed,toolsAllowed,admin}){
  const interfaceOptions=row('palette','Tema e aparência','Tema claro, escuro ou do sistema','data-settings-section="aparencia"')+
  row('access','Acessibilidade','Zoom e tamanho da interface','data-settings-section="acessibilidade"')+
  row('nav','Navegação e interface','Posição e orientação do menu flutuante','data-settings-section="navegacao"');
- const help=row('book','Manual','Orientações de uso do BancoImob','data-settings-page="manual"')+
+ const help=row('book','Ativar tutorial dinâmico','Revise as principais funções do BancoImob','data-settings-action="tutorial"')+
  row('tools','Ferramentas','Ações disponíveis para sua conta','data-settings-section="ferramentas"');
  const adminRows=(ownerAllowed?row('building','Proprietários','Gerenciar dados dos proprietários','data-settings-page="proprietarios"'):'')+
  (analyticsAllowed?row('chart','Acessos aos anúncios','Consultar visitas e relatórios','data-settings-page="acessos"'):'')+
