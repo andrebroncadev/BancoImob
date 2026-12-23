@@ -172,6 +172,14 @@ where public.mare_has_bancoimob_access()
 
 grant select on public.mare_reservas_calendario to authenticated;
 
+-- A tabela legada de períodos contém observações internas e não é a fonte
+-- do calendário simplificado. Mínimo/médio usam apenas mare_reservas_calendario.
+drop policy if exists mare_periodos_calendar_scope on public.mare_periodos;
+create policy mare_periodos_calendar_scope
+  on public.mare_periodos as restrictive for all to authenticated
+  using (public.mare_has_bancoimob_access() and public.mare_can_view_prices())
+  with check (public.mare_has_bancoimob_access() and public.mare_can_view_prices());
+
 -- Máximo pode operar preços e períodos; mínimo/médio permanecem somente leitura.
 drop policy if exists mare_reservas_maximo_insert on public.mare_reservas;
 create policy mare_reservas_maximo_insert
