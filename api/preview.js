@@ -1040,7 +1040,7 @@ html.life-init .place-card.life-in,html.life-init .review-card.life-in{opacity:1
 ::view-transition-group(listing-hero) { animation-duration: .38s; animation-timing-function: cubic-bezier(.22,1,.36,1); }
 @media(prefers-reduced-motion:reduce){ @view-transition { navigation: none; } }
 </style>
-<link rel="stylesheet" href="/listing-polish.css">
+<link rel="stylesheet" href="/listing-polish.css?v=20261223-views">
 </head>
 <body>
 ${avaliar?'':'<header class="site-header"><a class="brand" href="/">≈ BancoImob</a><span class="header-note">Anúncio de temporada</span></header>'}
@@ -1256,7 +1256,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
 </script>
 <script src="/track.js" defer></script>
 <script src="/engagement.js" defer></script>
-<script src="/listing-views.js" defer></script>
+<script src="/listing-views.js?v=20261223-views" defer></script>
 </body>
 </html>`;
 }
