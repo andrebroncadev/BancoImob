@@ -112,3 +112,16 @@ html[data-nav-position^="top"] .layout>.main{padding-top:calc(80px + env(safe-ar
 @media(min-width:1100px){
  html[data-nav-position^="bottom"] .layout>.main,html[data-nav-position^="top"] .layout>.main{margin:0!important}
 }
+
+/* Barra lateral vertical: a largura declarada inclui padding e borda, sem invadir o conteúdo. */
+html[data-nav-position^="left"] .layout,html[data-nav-position^="right"] .layout{width:100%!important;max-width:100%!important;overflow-x:clip!important;grid-template-columns:64px minmax(0,1fr)!important}
+html[data-nav-position^="right"] .layout{grid-template-columns:minmax(0,1fr) 64px!important}
+html[data-nav-position^="left"] .layout>.bottom-nav,html[data-nav-position^="right"] .layout>.bottom-nav{box-sizing:border-box!important;width:100%!important;min-width:0!important;padding:8px 3px!important}
+html[data-nav-position^="left"] .layout>.main,html[data-nav-position^="right"] .layout>.main{box-sizing:border-box!important;width:auto!important;min-width:0!important;max-width:none!important}
+html[data-nav-position^="left"] .layout .content,html[data-nav-position^="right"] .layout .content{box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;padding-left:clamp(10px,2vw,24px)!important;padding-right:clamp(10px,2vw,24px)!important}
+html[data-nav-position^="left"] .layout>.bottom-nav .nav,html[data-nav-position^="right"] .layout>.bottom-nav .nav{box-sizing:border-box!important;min-width:0!important}
+@media(min-width:701px){html[data-nav-position^="left"] .layout,html[data-nav-position^="right"] .layout{grid-template-columns:72px minmax(0,1fr)!important}html[data-nav-position^="right"] .layout{grid-template-columns:minmax(0,1fr) 72px!important}}
+@media(min-width:1100px){html[data-nav-position^="left"] .layout,html[data-nav-position^="right"] .layout{grid-template-columns:76px minmax(0,1fr)!important}html[data-nav-position^="right"] .layout{grid-template-columns:minmax(0,1fr) 76px!important}}
+/* Foto do corretor sempre ocupa o círculo da navegação, horizontal ou vertical. */
+.layout .bottom-nav .user-mini{display:grid!important;place-items:center!important;flex:0 0 28px!important;width:28px!important;height:28px!important;min-width:28px!important;min-height:28px!important;padding:0!important;overflow:hidden!important;border-radius:50%!important;line-height:1!important}
+.layout .bottom-nav .user-mini img{display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:cover!important;border-radius:50%!important}
