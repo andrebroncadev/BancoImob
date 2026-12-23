@@ -83,3 +83,32 @@ html[data-theme="dark"] :is(.text-btn,.breadcrumb button,.bottom-nav .nav.active
 .fux-hint{padding:11px 13px;border:1px solid var(--theme-line);border-radius:10px;background:var(--theme-surface-2);font-size:13px}
 .fux-progress{display:flex;gap:6px;margin:16px 0}.fux-progress i{height:4px;flex:1;border-radius:9px;background:var(--theme-line)}.fux-progress i.active{background:var(--theme-navy)}
 .fux-modal .actions{display:flex;gap:8px;justify-content:space-between;margin-top:20px}.fux-modal .actions button{min-height:42px}
+
+/* Posições horizontais continuam disponíveis: superior/inferior e alinhamentos laterais. */
+html[data-nav-position^="bottom"] .layout>.bottom-nav,html[data-nav-position^="top"] .layout>.bottom-nav{
+ position:fixed!important;top:auto;left:50%;right:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px));
+ transform:translateX(-50%)!important;width:min(560px,calc(100% - 20px))!important;height:64px!important;
+ max-height:64px!important;display:flex!important;flex-direction:row!important;align-items:stretch!important;
+ justify-content:space-around!important;gap:4px!important;padding:5px!important;
+ border:1px solid var(--theme-line)!important;border-radius:22px!important;
+ background:color-mix(in srgb,var(--theme-surface) 94%,transparent)!important;
+ box-shadow:0 8px 24px #101b3026!important;overflow:visible!important;
+}
+html[data-nav-position^="top"] .layout>.bottom-nav{top:calc(10px + env(safe-area-inset-top,0px));bottom:auto}
+html[data-nav-position$="-left"] .layout>.bottom-nav{left:10px;right:auto;transform:none!important}
+html[data-nav-position$="-right"] .layout>.bottom-nav{left:auto;right:10px;transform:none!important}
+html[data-nav-position^="bottom"] .layout>.bottom-nav .workspace-brand,html[data-nav-position^="top"] .layout>.bottom-nav .workspace-brand,
+html[data-nav-position^="bottom"] .layout>.bottom-nav .nav-indicator,html[data-nav-position^="top"] .layout>.bottom-nav .nav-indicator{display:none!important}
+html[data-nav-position^="bottom"] .layout>.bottom-nav .nav,html[data-nav-position^="top"] .layout>.bottom-nav .nav{
+ display:flex!important;flex:1 1 0!important;min-width:0!important;min-height:0!important;width:auto!important;
+ flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:2px!important;
+ margin:0!important;padding:4px!important;border:0!important;border-radius:12px!important;font-size:11px!important;
+}
+html[data-nav-position^="bottom"] .layout>.bottom-nav .nav>span,html[data-nav-position^="top"] .layout>.bottom-nav .nav>span{width:auto!important;font-size:19px!important}
+html[data-nav-position^="bottom"] .layout>.bottom-nav .nav-profile,html[data-nav-position^="top"] .layout>.bottom-nav .nav-profile{margin:0!important;border:0!important}
+html[data-nav-position^="bottom"] .layout>.main,html[data-nav-position^="top"] .layout>.main{margin-left:0!important;margin-right:0!important}
+html[data-nav-position^="bottom"] .layout>.main{padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))!important}
+html[data-nav-position^="top"] .layout>.main{padding-top:calc(80px + env(safe-area-inset-top,0px))!important;padding-bottom:24px!important}
+@media(min-width:1100px){
+ html[data-nav-position^="bottom"] .layout>.main,html[data-nav-position^="top"] .layout>.main{margin:0!important}
+}
