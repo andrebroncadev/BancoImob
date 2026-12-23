@@ -34,7 +34,9 @@
 #unifiedSettingsPage .usp-switch span:before{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;border-radius:50%;background:var(--muted,#6f7075);transition:transform .18s cubic-bezier(.22,1,.36,1)}
 #unifiedSettingsPage .usp-switch input:checked+span{background:var(--navy,#17324f)}
 #unifiedSettingsPage .usp-switch input:checked+span:before{transform:translateX(19px);background:#fff}
-@media(max-width:480px){#unifiedSettingsPage .usp-item{align-items:flex-start}#unifiedSettingsPage .usp-action{padding:9px 10px;font-size:.9rem}}
+#unifiedSettingsPage .usp-theme-item select{min-width:132px;max-width:48%;padding:10px 34px 10px 12px;border:1px solid var(--line,#d8d6d0);border-radius:10px;background:var(--surface2,var(--surface-2,#e9e8e5));color:inherit;font:650 .92rem system-ui;cursor:pointer}
+#unifiedSettingsPage .usp-theme-item select:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px}
+@media(max-width:480px){#unifiedSettingsPage .usp-theme-item select{max-width:52%;min-width:120px}#unifiedSettingsPage .usp-action{padding:9px 10px;font-size:.9rem}}
 </style>
 <div id="unifiedSettingsBackdrop" aria-hidden="true"></div>
 <aside id="unifiedSettingsDrawer" aria-label="Menu do site" aria-hidden="true">
