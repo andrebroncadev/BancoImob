@@ -628,11 +628,21 @@ function showFirstUseExperience(force=false){
   const holes=rects.map(({r,cs})=>{
    const pad=5,x=Math.max(0,r.left-pad),y=Math.max(0,r.top-pad);
    const width=Math.min(w-x,r.width+pad*2),height=Math.min(h-y,r.height+pad*2);
-   const raw=cs.borderTopLeftRadius||'0px';
-   const radius=raw.includes('%')?Math.min(r.width,r.height)/2:parseFloat(raw)||0;
-   const corner=Math.max(0,Math.min(radius+pad,width/2,height/2));
+   const cornerValue=(value,axis)=>{
+    const n=parseFloat(value)||0;
+    return Math.max(0,Math.min((value||'').includes('%')?n*(axis==='x'?r.width:r.height)/100:n,width/2,height/2)+pad);
+   };
+   const sourceCorners=[
+    cs.borderTopLeftRadius,cs.borderTopRightRadius,
+    cs.borderBottomRightRadius,cs.borderBottomLeftRadius
+   ];
+   const radii=sourceCorners.map(value=>{
+    const parts=String(value||'0px').trim().split(/\\s+/);
+    return [cornerValue(parts[0],'x'),cornerValue(parts[1]||parts[0],'y')];
+   });
+   const [tl,tr,br,bl]=radii;
    const ring=document.createElement('div');
-   const corners=[cs.borderTopLeftRadius,cs.borderTopRightRadius,cs.borderBottomRightRadius,cs.borderBottomLeftRadius].map(v=>{
+   const corners=sourceCorners.map(v=>{
     if(!v)return '0px';
     if(v.includes('%'))return v;
     return (Math.max(0,(parseFloat(v)||0)+pad))+'px';
@@ -640,7 +650,13 @@ function showFirstUseExperience(force=false){
    ring.style.cssText='position:fixed!important;display:block!important;pointer-events:none!important;box-sizing:border-box!important;border:2px solid #d8c49d!important;box-shadow:0 0 0 3px rgba(216,196,157,.22),0 0 20px rgba(216,196,157,.42)!important;';
    ring.style.left=x+'px';ring.style.top=y+'px';ring.style.width=width+'px';ring.style.height=height+'px';ring.style.borderRadius=corners;
    focusLayer.append(ring);
-   return '<rect x="'+x+'" y="'+y+'" width="'+width+'" height="'+height+'" rx="'+corner+'" ry="'+corner+'" fill="black"/>';
+   const right=x+width,bottom=y+height;
+   const path='M '+(x+tl[0])+' '+y+
+    ' H '+(right-tr[0])+' Q '+right+' '+y+' '+right+' '+(y+tr[1])+
+    ' V '+(bottom-br[1])+' Q '+right+' '+bottom+' '+(right-br[0])+' '+bottom+
+    ' H '+(x+bl[0])+' Q '+x+' '+bottom+' '+x+' '+(bottom-bl[1])+
+    ' V '+(y+tl[1])+' Q '+x+' '+y+' '+(x+tl[0])+' '+y+' Z';
+   return '<path d="'+path+'" fill="black"/>';
   }).join('');
   const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'"><defs><mask id="cut"><rect width="100%" height="100%" fill="white"/>'+holes+'</mask></defs><rect width="100%" height="100%" fill="white" mask="url(#cut)"/></svg>';
   const mask='url("data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)+'")';
