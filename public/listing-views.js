@@ -19,10 +19,11 @@
   dialog.setAttribute('aria-labelledby','views-title');
   dialog.innerHTML='<div class="views-dialog-inner"><header><div><span class="views-kicker">ATIVIDADE DO ANÚNCIO</span><h2 id="views-title">Visualizações</h2></div><button type="button" class="views-close" aria-label="Fechar">×</button></header><div class="views-content" aria-live="polite"></div></div>';
   document.body.append(dialog);
-  var inner=dialog.querySelector('.views-dialog-inner'), header=dialog.querySelector('header'), heading=dialog.querySelector('h2');
+  var inner=dialog.querySelector('.views-dialog-inner'), header=dialog.querySelector('header'), heading=dialog.querySelector('h2'), kicker=dialog.querySelector('.views-kicker');
   inline(inner,'display:block!important;padding:20px!important;background:#fffefa!important;color:#17345b!important;');
   inline(header,'display:flex!important;flex-direction:row!important;align-items:flex-start!important;justify-content:space-between!important;gap:12px!important;margin:0!important;padding:0!important;background:transparent!important;border:0!important;');
   inline(heading,'display:block!important;margin:5px 0 16px!important;padding:0!important;color:#17345b!important;font:700 24px/1.2 system-ui,sans-serif!important;');
+  if(kicker)inline(kicker,'display:block!important;margin:0!important;padding:0!important;color:#71879a!important;font:800 10px/1.3 system-ui,sans-serif!important;letter-spacing:.12em!important;');
   var content=dialog.querySelector('.views-content'), close=dialog.querySelector('.views-close');
   inline(content,'display:block!important;width:100%!important;margin:0!important;padding:0!important;color:#17345b!important;');
   inline(close,'display:grid!important;place-items:center!important;flex:0 0 36px!important;width:36px!important;height:36px!important;min-width:36px!important;padding:0!important;border:0!important;border-radius:50%!important;background:#edf2f5!important;color:#294761!important;font:24px/1 system-ui,sans-serif!important;');
@@ -68,13 +69,15 @@
     content.append(note);
   }
   async function details(){
-    content.textContent='Carregando visualizações…';
+    content.textContent='Carregando visualizações…';inline(content,'display:block!important;width:100%!important;margin:0!important;padding:0!important;color:#4e6577!important;font:14px/1.5 system-ui,sans-serif!important;');
     try{render(await load(true));}
     catch(e){
       content.replaceChildren();
       var p=document.createElement('p'), retry=document.createElement('button');
       p.textContent='Não foi possível carregar as visualizações.';
+      inline(p,'display:block!important;margin:0 0 14px!important;padding:12px 0!important;color:#4e6577!important;font:14px/1.5 system-ui,sans-serif!important;');
       retry.type='button';retry.className='views-retry';retry.textContent='Tentar novamente';
+      inline(retry,'display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:44px!important;padding:10px 16px!important;border:1px solid #294761!important;border-radius:999px!important;background:#294761!important;color:#fff!important;font:650 14px/1.2 system-ui,sans-serif!important;cursor:pointer!important;');
       retry.addEventListener('click',details);content.append(p,retry);
     }
   }
