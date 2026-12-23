@@ -598,12 +598,14 @@ function showFirstUseExperience(force=false){
   const step=steps[index];
   target=pickTarget(step.selectors);
   if(target)target.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
-  original={position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation};
-  if(getComputedStyle(target).position==='static')target.style.position='relative';
-  target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
+  original=target?{position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation}:null;
+  if(target){
+   if(getComputedStyle(target).position==='static')target.style.position='relative';
+   target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
+  }
   const place=()=>{
-   if(!target||!target.isConnected)return;
    if(!target){spotlight.style.display='none';panel.style.left='16px';panel.style.top='50%';panel.style.transform='translateY(-50%)';return}
+   if(!target.isConnected)return;
    spotlight.style.display='';
    panel.style.transform='';
    const r=target.getBoundingClientRect();
