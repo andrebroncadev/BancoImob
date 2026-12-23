@@ -3120,3 +3120,93 @@ html[data-theme="dark"] .team-permission-switch:checked:before{background:#17171
  .fab-filters{right:16px!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
  .fab-new{right:16px!important;bottom:calc(184px + env(safe-area-inset-bottom,0px))!important;width:56px!important;height:56px!important}
 }
+
+/* Revisão de componentes pendentes — dark=azul preservado; black=preto. */
+html[data-theme="light"] .profile-menu{
+ background:#fff!important;color:#252525!important;border:1px solid #d6d6d6!important;
+}
+html[data-theme="light"] .profile-menu button{color:#252525!important}
+html[data-theme="light"] .profile-menu button:hover{background:#f0f0f0!important}
+html[data-theme="black"]{
+ --theme-bg:#000;--theme-surface:#ededed;--theme-surface-2:#dedede;
+ --theme-text:#171717;--theme-muted:#4a4a4a;--theme-line:#c7c7c7;
+ --theme-gold:#b49350;--theme-ink:#b49350;
+}
+html[data-theme="black"] body{background:#000!important;color:#fff!important}
+html[data-theme="black"] .profile-menu{
+ background:#000!important;color:#fff!important;border:1px solid #555!important;
+}
+html[data-theme="black"] .profile-menu button{color:#fff!important}
+html[data-theme="black"] .profile-menu button:hover{background:#242424!important;color:#e6c77e!important}
+html[data-theme="black"] .bottom-nav{
+ background:#000!important;border:1px solid #4c4c4c!important;color:#fff!important;
+}
+html[data-theme="black"] .bottom-nav .nav{color:#d5d5d5!important;background:transparent!important}
+html[data-theme="black"] .bottom-nav .nav.active{color:#e0c27d!important;background:transparent!important}
+html[data-theme="black"] :is(.cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,.price-manager-modal,.price-record-list,.broker-profile-panel,.profile-card,.profile-settings-panel){
+ background:#ededed!important;border-color:#c7c7c7!important;color:#171717!important;
+}
+html[data-theme="black"] :is(.cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,.price-manager-modal,.price-record-list,.broker-profile-panel,.profile-card,.profile-settings-panel) :is(h1,h2,h3,b,strong,p,small,label,span,td,th){
+ color:#171717!important;
+}
+html[data-theme="black"] :is(.cal-home-list button,.cal-month-nav button,.reservation-row,.price-record,.price-form,.profile-settings-panel button){
+ background:#dedede!important;color:#171717!important;border-color:#c7c7c7!important;
+}
+html[data-theme="black"] .cards-list .home-card>.card-body{
+ background:#ededed!important;color:#171717!important;
+}
+html[data-theme="black"] .cards-list .home-card>.card-body :is(h3,p,b,strong,small,span,dd,dt){color:#171717!important}
+html[data-theme="black"] .cards-list .home-card>.cover{border-color:#c7c7c7!important}
+html[data-theme="black"] .property-settings-trigger,
+html[data-theme="light"] .property-settings-trigger{
+ width:40px!important;height:38px!important;min-width:40px!important;padding:0!important;
+ display:inline-flex!important;align-items:center!important;justify-content:center!important;
+ border-radius:10px!important;background:#e8e8e8!important;color:#a98232!important;
+ border:1px solid #c9b27d!important;line-height:1!important;letter-spacing:0!important;
+}
+html[data-theme="black"] .property-settings-trigger{background:#dedede!important;color:#98732c!important}
+.property-settings-trigger svg{display:block;flex:none}
+
+/* Toggle do BancoLead: trilho pill, I/O e knob branco com movimento elástico. */
+.team-permission-switch{
+ appearance:none!important;-webkit-appearance:none!important;
+ position:relative!important;display:block!important;
+ flex:0 0 54px!important;width:54px!important;height:30px!important;min-width:54px!important;
+ margin:0!important;padding:0 8px!important;border-radius:999px!important;
+ background:var(--theme-surface-3,#c5c5c5)!important;border:1px solid var(--theme-line,#c7c7c7)!important;
+ cursor:pointer!important;transition:background .2s ease,border-color .2s ease,transform .16s ease!important;
+}
+.team-permission-switch:before{
+ content:""!important;position:absolute!important;top:3px!important;left:3px!important;
+ width:22px!important;height:22px!important;border-radius:50%!important;background:#fff!important;
+ box-shadow:0 1px 4px rgba(20,30,45,.35)!important;
+ transform:translateX(0)!important;transition:transform .36s cubic-bezier(.22,1.36,.36,1)!important;
+}
+.team-permission-switch:after{
+ content:"O"!important;position:absolute!important;right:8px!important;top:50%!important;
+ transform:translateY(-50%)!important;font:800 10px Manrope,sans-serif!important;color:var(--theme-muted,#777)!important;
+}
+.team-permission-switch:checked{background:#26744b!important;border-color:#26744b!important}
+.team-permission-switch:checked:before{transform:translateX(24px)!important;background:#fff!important}
+.team-permission-switch:checked:after{content:"I"!important;left:8px!important;right:auto!important;color:#fff!important}
+.team-permission-switch:active:not(:disabled){transform:scale(.97)!important}
+.team-permission-switch:focus-visible{outline:2px solid var(--theme-gold,#b49350)!important;outline-offset:2px!important}
+.team-permission-switch:disabled{opacity:.55!important;cursor:not-allowed!important}
+.team-settings-btn{display:none!important}
+.team-permission-row{gap:16px!important}
+.team-permission-row>span{flex:1}
+.team-permission-list{gap:12px!important}
+
+/* Espaçamento consistente nas configurações: cada ação respira;
+   a separação entre grupos é mais ampla que entre itens do mesmo grupo. */
+.settings-page{display:grid!important;gap:22px!important}
+.settings-group{margin:0!important}
+.settings-rows{display:grid!important;gap:10px!important}
+.settings-group+.settings-group{margin-top:4px!important;padding-top:6px}
+.settings-group+.settings-group h2{margin-top:0}
+.settings-row{margin:0!important}
+@media(max-width:700px){
+ .settings-page{gap:24px!important}
+ .settings-rows{gap:11px!important}
+ .team-permission-row{padding:13px!important}
+}
