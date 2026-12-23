@@ -497,7 +497,12 @@ async function handler(req, res) {
     /* Conversa que já existia antes do bot: o histórico do WhatsApp manda,
      * senão o bot retoma desconexo e repete o que já foi declarado. */
     const waHistory = await wahaChatHistory(cfg, telefone);
-    const history = mergeConversationHistory(waHistory, dbHistory);
+    const history = mergeConversationHistory(waHistory, dbHistory).slice(-40);
+    // A mensagem atual já vai no campo separado do prompt; não a duplique no histórico.
+    if (history.length && history[history.length - 1].role === 'user' &&
+        String(history[history.length - 1].conteudo || '').trim() === text.trim()) {
+      history.pop();
+    }
     const properties = await dbRequest(cfg, 'mare_imoveis?select=id,titulo,bairro,cidade,capacidade,dormitorios,suites,distancia_praia,descricao,precos_datas_atualizado_em&ativo=eq.true&order=titulo.asc') || [];
     const prices = await dbRequest(cfg, 'mare_precos_imovel?select=imovel_id,tipo,nome_periodo,data_inicio,data_fim,valor,noites_minimas&order=data_inicio.asc') || [];
     const bookings = await dbRequest(cfg, 'mare_reservas?select=imovel_id,data_inicio,data_fim,status&status=in.(bloqueado,reservado,confirmado)&order=data_inicio.asc') || [];
