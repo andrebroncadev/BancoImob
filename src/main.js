@@ -572,7 +572,7 @@ function showFirstUseExperience(force=false){
  const steps=[
   {selectors:['.fab-new[data-new-home]','button[data-new-home]'],kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
   {selectors:['#search'],kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
-  {selectors:['.rental-filter-panel > summary'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
+  {selectors:['.rental-filter-panel > summary','#open-filters'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
   {selectors:['[data-home-card] .cover.public-open','[data-home-card] .public-open-title'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título destacado para abrir o anúncio e consultar os detalhes do imóvel.'},
   {selectors:['.bottom-nav button[data-page="acessos"]','button[data-page="acessos"]'],kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Toque em Acessos para acompanhar quem visitou seus anúncios e consultar a atividade dos visitantes.'}
  ];
@@ -594,15 +594,20 @@ function showFirstUseExperience(force=false){
  const finish=()=>{restore();try{localStorage.setItem(key,'done')}catch{}overlay.remove()};
  const render=()=>{
   restore();
-  while(index<steps.length&&! (target=pickTarget(steps[index].selectors)))index++;
   if(index>=steps.length){finish();return}
   const step=steps[index];
-  target.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
-  original={position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation};
-  if(getComputedStyle(target).position==='static')target.style.position='relative';
-  target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
+  target=pickTarget(step.selectors);
+  if(target)target.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
+  original=target?{position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation}:null;
+  if(target){
+   if(getComputedStyle(target).position==='static')target.style.position='relative';
+   target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
+  }
   const place=()=>{
-   if(!target||!target.isConnected)return;
+   if(!target){spotlight.style.display='none';panel.style.left='16px';panel.style.top='50%';panel.style.transform='translateY(-50%)';return}
+   if(!target.isConnected)return;
+   spotlight.style.display='';
+   panel.style.transform='';
    const r=target.getBoundingClientRect();
    spotlight.style.setProperty('--fux-x',(r.left+r.width/2)+'px');
    spotlight.style.setProperty('--fux-y',(r.top+r.height/2)+'px');
@@ -1210,7 +1215,7 @@ const nav=()=>isMinimumBroker()?[['imoveis','Imóveis','⌂']]:brokerAccessLevel
 /* NAVEGAÇÃO MOBILE-FIRST: sem header no topo. A barra inferior é a
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
-function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="eager" decoding="async" style="display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;object-position:center;border-radius:50%;flex:none" onerror="this.replaceWith(document.createTextNode(\''+safe(initials(state.user))+'\'))">':safe(initials(state.user))}
+function brokerNavAvatarHtml(){const url=String(state.brokerProfile?.photo_url||'').trim();return url?'<img src="'+safe(url)+'" alt="" width="28" height="28" loading="eager" decoding="async" referrerpolicy="no-referrer" style="display:block!important;width:28px!important;height:28px!important;min-width:28px!important;max-width:28px!important;min-height:28px!important;max-height:28px!important;object-fit:cover!important;object-position:center!important;border-radius:50%!important;visibility:visible!important;opacity:1!important;flex:0 0 28px!important" onerror="this.hidden=true;this.parentElement.textContent=\''+safe(initials(state.user))+'\'">':safe(initials(state.user))}
 function refreshProfileNavAvatar(){document.querySelectorAll('.bottom-nav .user-mini').forEach(el=>{el.innerHTML=brokerNavAvatarHtml()})}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','acessos','revisar'].includes(id));
