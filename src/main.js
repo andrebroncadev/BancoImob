@@ -585,7 +585,7 @@ function showFirstUseExperience(){
  const render=()=>{
   restore();const step=steps[index];target=document.querySelector(step.selector);
   if(!target){index++;if(index>=steps.length){finish();return}render();return}
-  target.scrollIntoView({behavior:'smooth',block:'center',inline:'nearest'});
+  target.scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
   original={position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation};
   if(getComputedStyle(target).position==='static')target.style.position='relative';
   target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
