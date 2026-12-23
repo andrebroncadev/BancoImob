@@ -3824,7 +3824,7 @@ function openTeamPermissionsModal(user){
   if(['prices','internal','operations'].includes(key)){
    currentLevel=toggles[key].checked?'maximo':'intermediario';
   }else if(key==='allHomes'||key==='whatsapp'){
-   currentLevel=(toggles.allHomes.checked||toggles.whatsapp.checked)?'intermediario':'minimo';
+   currentLevel=toggles[key].checked?'intermediario':'minimo';
   }
   render();
  };
