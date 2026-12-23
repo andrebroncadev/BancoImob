@@ -2588,3 +2588,5 @@ html[data-theme="black"] .cards-list .card-actions>button.btn-share{background:#
 html[data-theme="black"] .team-home-choice{background:#101010;border-color:var(--theme-line);color:var(--theme-text)}
 html[data-theme="black"] .fux-hint{background:#151515}html[data-theme="black"] .toast{background:#252525;color:#fff}
 html[data-theme="black"] .theme-toggle{background:#101010;color:#fff;border-color:#333}
+
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
