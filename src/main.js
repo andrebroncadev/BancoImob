@@ -567,10 +567,44 @@ function showTermsModal(){
 }
 function showFirstUseExperience(){
  if(!state.user||document.querySelector('.fux-backdrop'))return;
- const key='bi:first-use:v1:'+state.user.id;try{if(localStorage.getItem(key)==='done')return}catch{}
- const steps=[{kicker:'BEM-VINDO AO BANCOIMOB',title:'Sua operação de temporada, organizada.',body:'Encontre imóveis, consulte preços e datas e acompanhe revisões em um só lugar.',hint:'A navegação principal fica na barra do aplicativo.'},{kicker:'ENCONTRE MAIS RÁPIDO',title:'Use busca, filtros e visualizações.',body:'Pesquise pelo imóvel, apelido ou bairro. Alterne entre Lista e Grade e combine filtros para localizar oportunidades.',hint:'As informações e permissões dependem do seu nível de acesso.'},{kicker:'DEIXE DO SEU JEITO',title:'Personalize o aplicativo.',body:'Em Perfil, abra Configurações para escolher tema, zoom, acessibilidade e posição do menu. Seu perfil e sua conta também ficam ali.',hint:'Você pode voltar a essas opções quando quiser.'}];let index=0;const overlay=document.createElement('div');overlay.className='backdrop fux-backdrop';
- const finish=()=>{try{localStorage.setItem(key,'done')}catch{}overlay.remove()};
- const render=()=>{const step=steps[index];overlay.innerHTML='<section class="modal fux-modal" role="dialog" aria-modal="true" aria-labelledby="fux-title"><small class="kicker">'+step.kicker+'</small><div class="fux-progress">'+steps.map((_,i)=>'<i class="'+(i<=index?'active':'')+'"></i>').join('')+'</div><h2 id="fux-title">'+step.title+'</h2><p>'+step.body+'</p><p class="fux-hint">'+step.hint+'</p><div class="actions"><button type="button" class="btn secondary" data-fux-skip>Pular apresentação</button><button type="button" class="btn primary" data-fux-next>'+(index===steps.length-1?'Começar':'Continuar →')+'</button></div></section>';overlay.querySelector('[data-fux-skip]').onclick=finish;overlay.querySelector('[data-fux-next]').onclick=()=>{if(index<steps.length-1){index++;render()}else finish()};};render();document.body.append(overlay);
+ const key='bi:first-use:v2:'+state.user.id;try{if(localStorage.getItem(key)==='done')return}catch{}
+ const steps=[
+  {selector:'[data-new-home]',kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
+  {selector:'#search',kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
+  {selector:'.rental-filter-panel summary',kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
+  {selector:'[data-home-card] [data-open-public]',kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título do card para entrar no anúncio e consultar os detalhes.'},
+  {selector:'[data-page="acessos"]',kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Aqui você acompanha os acessos aos seus anúncios e a atividade dos visitantes.'}
+ ].filter(step=>document.querySelector(step.selector));
+ if(!steps.length)return;
+ let index=0,target=null,original=null;
+ const overlay=document.createElement('div');overlay.className='fux-backdrop';
+ const spotlight=document.createElement('div');spotlight.className='fux-spotlight';
+ const panel=document.createElement('section');panel.className='fux-guide';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');
+ const restore=()=>{if(target&&original){target.style.position=original.position;target.style.zIndex=original.zIndex;target.style.isolation=original.isolation;target.classList.remove('fux-target-active')}target=null;original=null};
+ const finish=()=>{restore();try{localStorage.setItem(key,'done')}catch{}overlay.remove()};
+ const render=()=>{
+  restore();const step=steps[index];target=document.querySelector(step.selector);
+  if(!target){index++;if(index>=steps.length){finish();return}render();return}
+  target.scrollIntoView({behavior:'smooth',block:'center',inline:'nearest'});
+  original={position:target.style.position,zIndex:target.style.zIndex,isolation:target.style.isolation};
+  if(getComputedStyle(target).position==='static')target.style.position='relative';
+  target.style.zIndex='10002';target.style.isolation='isolate';target.classList.add('fux-target-active');
+  const place=()=>{
+   if(!target||!target.isConnected)return;
+   const r=target.getBoundingClientRect();
+   spotlight.style.setProperty('--fux-x',(r.left+r.width/2)+'px');spotlight.style.setProperty('--fux-y',(r.top+r.height/2)+'px');
+   spotlight.style.setProperty('--fux-rx',Math.max(48,r.width/2+10)+'px');spotlight.style.setProperty('--fux-ry',Math.max(34,r.height/2+10)+'px');
+   const w=Math.min(340,innerWidth-32),left=Math.max(16,Math.min(innerWidth-w-16,r.left+r.width/2-w/2));
+   const top=r.bottom+190<innerHeight?Math.min(innerHeight-185,r.bottom+18):Math.max(16,r.top-178);
+   panel.style.left=left+'px';panel.style.top=top+'px';
+  };
+  panel.innerHTML='<small class="fux-kicker">'+step.kicker+'</small><span class="fux-count">'+(index+1)+' de '+steps.length+'</span><h2>'+step.title+'</h2><p>'+step.body+'</p><div class="fux-actions"><button type="button" class="fux-skip" data-fux-skip>Pular</button><button type="button" class="fux-next" data-fux-next>'+(index===steps.length-1?'Concluir':'Próximo →')+'</button></div>';
+  overlay.replaceChildren(spotlight,panel);place();
+  panel.querySelector('[data-fux-skip]').onclick=finish;
+  panel.querySelector('[data-fux-next]').onclick=()=>{if(index<steps.length-1){index++;render()}else finish()};
+  window.addEventListener('resize',place,{passive:true});
+ };
+ document.body.append(overlay);render();
 }
 function gateTerms(){
  if(!state.user)return false;
@@ -3462,7 +3496,7 @@ function brokerProfilePage(){
  if(state.brokerProfileLoading)return '<div class="heading"><div><small class="kicker">SUA CONTA</small><h1>Meu perfil</h1></div></div><section class="panel broker-profile-panel" aria-busy="true" aria-label="Carregando seu perfil"><div class="skeleton-profile"><div class="skeleton skeleton-avatar"></div><div class="skeleton skeleton-line skeleton-line-wide"></div><div class="skeleton skeleton-line"></div><div class="skeleton skeleton-field"></div><div class="skeleton skeleton-field"></div></div></section>';
  const p=state.brokerProfile||{},meta=state.user?.user_metadata||{},minimum=p.access_level==='minimo';
  const avatarSrc=state._brokerPhotoPreviewURL||p.photo_url;
- const avatar=avatarSrc?'<img class="broker-profile-preview" src="'+safe(avatarSrc)+'" alt="Foto do perfil" loading="lazy" decoding="async">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
+ const avatar=avatarSrc?'<img class="broker-profile-preview" src="'+safe(avatarSrc)+'" alt="Foto do perfil" loading="eager" decoding="async" onerror="this.hidden=true">':'<span class="broker-profile-placeholder">'+safe(initials(state.user))+'</span>';
  const docUrl=safeHttpUrl(p.creci_document_url);
  const pendingDoc=state._brokerDocFile||null;
  const docPreviewUrl=pendingDoc?state._brokerDocPreviewURL:docUrl;
@@ -3510,7 +3544,7 @@ async function openBrokerProfile(){
    const defaults=brokerProfileDefaults();
    state.brokerProfile={...defaults,...(data||{})};
    const synced=await syncAndreProfile();
-   if(synced)state.brokerProfile={...state.brokerProfile,...synced};
+   if(synced)state.brokerProfile={...state.brokerProfile,...synced,photo_url:synced.photo_url||state.brokerProfile.photo_url||null};
    for(const key of ['display_name','whatsapp','creci','photo_url','creci_document_url'])if(!state.brokerProfile[key])state.brokerProfile[key]=defaults[key];
    const metaIg=state.user?.user_metadata||{};
    if(!state.brokerProfile.instagram_handle&&metaIg.instagram_handle)state.brokerProfile.instagram_handle=metaIg.instagram_handle;
