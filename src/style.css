@@ -2887,3 +2887,17 @@ html[data-theme="dark"] .team-permission-row,html[data-theme="black"] .team-perm
 html[data-theme="dark"] .team-permission-row b,html[data-theme="black"] .team-permission-row b{color:#f2f2f2}
 html[data-theme="dark"] .team-permission-row small,html[data-theme="black"] .team-permission-row small{color:#d3d3d3}
 @media(max-width:700px){.fab-new{bottom:calc(166px + env(safe-area-inset-bottom,0px));right:16px}.fab-filters{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}
+
+html:not([data-theme="dark"]):not([data-theme="black"]) :is(.cal-panel,.broker-profile-panel,.broker-profile-photo-wrap,.broker-profile-avatar,.profile-card,.profile-settings-panel){
+ background:#eeeeee;border-color:#c9c9c9;color:#282828;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .cal-panel :is(.cal-home-picker,.cal-select-panel,.cal-home-list){
+ background:#eeeeee;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .broker-profile-panel :is(input,select,textarea){
+ background:#fff;border-color:#c9c9c9;color:#282828;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .broker-profile-panel .broker-profile-avatar{
+ background:#e1e1e1;border-color:#bdbdbd;
+}
+.team-permission-homes.team-home-access[hidden]{display:none!important}
