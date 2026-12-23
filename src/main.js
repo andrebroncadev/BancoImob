@@ -573,7 +573,7 @@ function showFirstUseExperience(force=false){
   {selectors:['.fab-new[data-new-home]','button[data-new-home]'],kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
   {selectors:['#search'],kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
   {selectors:['.rental-filter-panel > summary'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
-  {selectors:['[data-home-card] [data-open-public]','[data-home-card]'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título destacado para abrir o anúncio e consultar os detalhes do imóvel.'},
+  {selectors:['[data-home-card] .cover.public-open','[data-home-card] .public-open-title'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título destacado para abrir o anúncio e consultar os detalhes do imóvel.'},
   {selectors:['.bottom-nav button[data-page="acessos"]','button[data-page="acessos"]'],kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Toque em Acessos para acompanhar quem visitou seus anúncios e consultar a atividade dos visitantes.'}
  ];
  const pickTarget=selectors=>{
@@ -608,10 +608,15 @@ function showFirstUseExperience(force=false){
    spotlight.style.setProperty('--fux-y',(r.top+r.height/2)+'px');
    spotlight.style.setProperty('--fux-rx',Math.max(44,r.width/2+10)+'px');
    spotlight.style.setProperty('--fux-ry',Math.max(32,r.height/2+10)+'px');
+   const viewport=window.visualViewport;
+   const viewTop=viewport?viewport.offsetTop:0;
+   const viewHeight=viewport?viewport.height:innerHeight;
    const width=Math.min(340,innerWidth-32),left=Math.max(16,Math.min(innerWidth-width-16,r.left+r.width/2-width/2));
-   const below=r.bottom+190<innerHeight;
+   const panelHeight=panel.getBoundingClientRect().height||190;
+   const gap=14,belowTop=r.bottom+gap,aboveTop=r.top-panelHeight-gap;
+   const top=belowTop+panelHeight<=viewTop+viewHeight-12?belowTop:aboveTop>=viewTop+12?aboveTop:Math.max(viewTop+12,Math.min(viewTop+viewHeight-panelHeight-12,belowTop));
    panel.style.left=left+'px';
-   panel.style.top=(below?Math.min(innerHeight-185,r.bottom+18):Math.max(16,r.top-178))+'px';
+   panel.style.top=top+'px';
   };
   panel.innerHTML='<small class="fux-kicker">'+step.kicker+'</small><span class="fux-count">'+(index+1)+' de '+steps.length+'</span><h2 id="fux-title">'+step.title+'</h2><p>'+step.body+'</p><div class="fux-actions"><button type="button" class="fux-skip" data-fux-skip>Pular</button><button type="button" class="fux-next" data-fux-next>'+(index===steps.length-1?'Concluir':'Próximo →')+'</button></div>';
   overlay.replaceChildren(spotlight,panel);
@@ -1205,15 +1210,15 @@ const nav=()=>isMinimumBroker()?[['imoveis','Imóveis','⌂']]:brokerAccessLevel
 /* NAVEGAÇÃO MOBILE-FIRST: sem header no topo. A barra inferior é a
  * navegação principal (estilo Instagram); Sair, tema e Sobre vivem no
  * menu de perfil, aberto pelo avatar. Importar/Equipe (admin) também. */
-function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="eager" decoding="async" onerror="this.replaceWith(document.createTextNode(\''+safe(initials(state.user))+'\'))">':safe(initials(state.user))}
+function brokerNavAvatarHtml(){return state.brokerProfile?.photo_url?'<img src="'+safe(state.brokerProfile.photo_url)+'" alt="" loading="eager" decoding="async" style="display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;object-position:center;border-radius:50%;flex:none" onerror="this.replaceWith(document.createTextNode(\''+safe(initials(state.user))+'\'))">':safe(initials(state.user))}
 function refreshProfileNavAvatar(){document.querySelectorAll('.bottom-nav .user-mini').forEach(el=>{el.innerHTML=brokerNavAvatarHtml()})}
 function bottomNavHtml(){
  const items=nav().filter(([id])=>['imoveis','precos-datas','acessos','revisar'].includes(id));
  const target=state.page==='sensivel'?'imoveis':state.page;
  const profileActive=!items.some(([id])=>id===target);
  const activeItem=items.find(([id])=>id===target);
- const ballIcon=profileActive?'<span class="user user-mini">'+brokerNavAvatarHtml()+'</span>':'<span>'+navIcon(activeItem?.[0] || 'imoveis')+'</span>';
- return '<span class="nav-indicator" aria-hidden="true"></span>'+items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(target===id?'active':'')+'"><span>'+navIcon(id)+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile'+(profileActive?' active':'')+'" id="profileBtn" data-page="perfil"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button><button type="button" class="nav-ball" id="navBall" aria-label="Abrir navegação">'+ballIcon+'</button>';
+ const ballIcon=profileActive?'<span class="user user-mini" style="display:grid;place-items:center;width:28px;height:28px;min-width:28px;min-height:28px;overflow:hidden;border-radius:50%;flex:0 0 28px;line-height:1">'+brokerNavAvatarHtml()+'</span>':'<span>'+navIcon(activeItem?.[0] || 'imoveis')+'</span>';
+ return '<span class="nav-indicator" aria-hidden="true"></span>'+items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(target===id?'active':'')+'"><span>'+navIcon(id)+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile'+(profileActive?' active':'')+'" id="profileBtn" data-page="perfil"><span class="user user-mini" style="display:grid;place-items:center;width:28px;height:28px;min-width:28px;min-height:28px;overflow:hidden;border-radius:50%;flex:0 0 28px;line-height:1">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button><button type="button" class="nav-ball" id="navBall" aria-label="Abrir navegação">'+ballIcon+'</button>';
 }
 /* Indicador da ilha de navegação: desliza até o item ativo com spring.
  * A tela inteira é remontada a cada troca de página, então a posição
