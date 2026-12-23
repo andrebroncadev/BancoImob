@@ -1256,7 +1256,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&grid&&grid.
 </script>
 <script src="/track.js" defer></script>
 <script src="/engagement.js" defer></script>
-<script src="/listing-views.js?v=20261223-views" defer></script>
+<script src="/listing-views.js?v=20261223-views2" defer></script>
 </body>
 </html>`;
 }
