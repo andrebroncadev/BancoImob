@@ -88,6 +88,9 @@ select
   i.ativo, i.created_at, i.updated_at, i.comodidades,
   jsonb_strip_nulls(jsonb_build_object(
     'banheiros', i.detalhes->'banheiros',
+    'area_m2', i.detalhes->'area_m2',
+    'camas', i.detalhes->'camas',
+    'vaga_garagem', i.detalhes->'vaga_garagem',
     'vagas', i.detalhes->'vagas',
     'tipo_imovel', i.detalhes->'tipo_imovel',
     'ar_condicionado', i.detalhes->'ar_condicionado',
@@ -102,7 +105,9 @@ select
     'sacada', i.detalhes->'sacada',
     'vista_mar', i.detalhes->'vista_mar',
     'checkin', i.detalhes->'checkin',
-    'checkout', i.detalhes->'checkout'
+    'checkout', i.detalhes->'checkout',
+    'jacuzzi', i.detalhes->'jacuzzi',
+    'condominio_fechado', i.detalhes->'condominio_fechado'
   )) as detalhes
 from public.mare_imoveis i
 where public.mare_has_bancoimob_access()
@@ -135,7 +140,7 @@ grant select on public.mare_imoveis_publicos to authenticated;
 create or replace view public.mare_imoveis_calendario_publico
 with (security_barrier = true)
 as
-select i.id, i.codigo, i.titulo, i.bairro, i.cidade, i.uf,
+select i.id, i.titulo, i.bairro, i.cidade, i.uf,
        i.capacidade, i.dormitorios, i.suites, i.distancia_praia,
        i.ativo, i.created_at
 from public.mare_imoveis i
@@ -176,16 +181,17 @@ create policy mare_precos_imovel_maximo_delete
   on public.mare_precos_imovel for delete to authenticated
   using (public.mare_can_view_prices() and public.mare_can_access_imovel(imovel_id));
 
--- Calendário geral sem dados do hóspede para mínimo/médio.
-create or replace view public.mare_reservas_calendario
+-- Calendário geral sem dados do hóspede ou identificadores internos.
+revoke select on public.mare_reservas_calendario from public, anon, authenticated;
+create or replace view public.mare_reservas_calendario_publico
 with (security_barrier = true)
 as
-select id, user_id, imovel_id, data_inicio, data_fim, status, created_at, updated_at
+select imovel_id, data_inicio, data_fim, status
 from public.mare_reservas
 where public.mare_has_bancoimob_access()
   and public.mare_can_view_calendar();
 
-grant select on public.mare_reservas_calendario to authenticated;
+grant select on public.mare_reservas_calendario_publico to authenticated;
 
 -- A tabela legada de períodos contém observações internas e não é a fonte
 -- do calendário simplificado. Mínimo/médio usam apenas mare_reservas_calendario.
