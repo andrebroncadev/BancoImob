@@ -23,7 +23,7 @@
  .settings-row{padding:11px 12px;gap:10px}
  .settings-icon{flex-basis:32px;height:32px}
 }
-/* A escolha explícita substitui a posição padrão da barra em telas largas e pequenas. */
+/* Posições horizontais e verticais configuráveis para a navegação flutuante. */
 html[data-nav-position^="bottom"] .layout .bottom-nav,
 html[data-nav-position^="top"] .layout .bottom-nav{
  position:fixed;inset:auto auto calc(10px + env(safe-area-inset-bottom,0px)) 50%;
@@ -34,7 +34,7 @@ html[data-nav-position^="top"] .layout .bottom-nav{
  box-shadow:0 8px 24px #101b3026;
 }
 html[data-nav-position^="top"] .layout .bottom-nav{top:calc(10px + env(safe-area-inset-top,0px));bottom:auto}
-html[data-nav-position$="-left"] .layout .bottom-nav{left:10px;transform:none}
+html[data-nav-position$="-left"] .layout .bottom-nav{left:10px;right:auto;transform:none}
 html[data-nav-position$="-right"] .layout .bottom-nav{left:auto;right:10px;transform:none}
 html[data-nav-position^="bottom"] .layout .workspace-brand,
 html[data-nav-position^="top"] .layout .workspace-brand,
@@ -47,6 +47,46 @@ html[data-nav-position^="top"] .layout .bottom-nav .nav{
 }
 html[data-nav-position^="bottom"] .layout .main{margin-left:0;padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))!important}
 html[data-nav-position^="top"] .layout .main{margin-left:0;padding-top:calc(80px + env(safe-area-inset-top,0px));padding-bottom:24px!important}
+html[data-nav-position^="left"] .layout .bottom-nav,
+html[data-nav-position^="right"] .layout .bottom-nav{
+ position:fixed;top:50%;bottom:auto;left:10px;right:auto;transform:translateY(-50%);
+ width:76px;height:auto;max-height:76dvh;overflow-y:auto;
+ display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:4px;
+ padding:8px 5px;border:1px solid var(--theme-line);border-radius:18px;
+ background:color-mix(in srgb,var(--theme-surface) 96%,transparent);
+ box-shadow:0 8px 24px #101b3026;
+}
+html[data-nav-position^="right"] .layout .bottom-nav{left:auto;right:10px}
+html[data-nav-position$="-top"] .layout .bottom-nav{top:10px;bottom:auto;transform:none}
+html[data-nav-position$="-bottom"] .layout .bottom-nav{top:auto;bottom:10px;transform:none}
+html[data-nav-position^="left"] .layout .workspace-brand,
+html[data-nav-position^="right"] .layout .workspace-brand,
+html[data-nav-position^="left"] .layout .nav-indicator,
+html[data-nav-position^="right"] .layout .nav-indicator,
+html[data-nav-position^="left"] .layout .nav-ball,
+html[data-nav-position^="right"] .layout .nav-ball{display:none}
+html[data-nav-position^="left"] .layout .bottom-nav .nav,
+html[data-nav-position^="right"] .layout .bottom-nav .nav{
+ display:flex;flex:0 0 auto;flex-direction:column;align-items:center;justify-content:center;
+ gap:4px;min-height:54px;width:100%;margin:0;padding:6px 2px;border:0;
+ border-radius:10px;font-size:10px;line-height:1.15;white-space:normal;
+}
+html[data-nav-position^="left"] .layout .bottom-nav .nav>span,
+html[data-nav-position^="right"] .layout .bottom-nav .nav>span{width:auto;font-size:19px}
+html[data-nav-position^="left"] .layout .bottom-nav .nav-profile,
+html[data-nav-position^="right"] .layout .bottom-nav .nav-profile{margin-top:4px;border-top:1px solid var(--theme-line)}
+html[data-nav-position^="left"] .layout .main{margin-left:88px!important;margin-right:0!important;padding-top:24px!important;padding-bottom:24px!important}
+html[data-nav-position^="right"] .layout .main{margin-left:0!important;margin-right:88px!important;padding-top:24px!important;padding-bottom:24px!important}
+@media(min-width:1100px){
+ html[data-nav-position^="left"] .layout>.main{margin-left:88px!important}
+ html[data-nav-position^="right"] .layout>.main{margin-left:0!important;margin-right:88px!important}
+}
+@media(max-width:1099px){
+ html[data-nav-position^="left"] .layout .bottom-nav,
+ html[data-nav-position^="right"] .layout .bottom-nav{width:72px}
+ html[data-nav-position^="left"] .layout .main{margin-left:82px!important}
+ html[data-nav-position^="right"] .layout .main{margin-right:82px!important}
+}
 /* Texto dos botões e compartilhamento permanecem legíveis nos dois temas. */
 .btn.primary{color:#fff;background:#17324f}
 .btn.primary:hover{background:#10263e}
@@ -60,7 +100,7 @@ html[data-nav-position^="top"] .layout .main{margin-left:0;padding-top:calc(80px
 .cards-list .home-card>.cover{width:156px!important;height:112px!important}
 @media(max-width:600px){
  .cards-list .home-card{grid-template-columns:156px minmax(0,1fr)!important;grid-template-rows:auto auto!important;grid-template-areas:"cover body" "actions actions"!important}
- .cards-list .home-card>.cover{width:156px!important;height:116px!important;align-self:center!important;justify-self:start!important}
+ .cards-list .home-card>.cover{width:156px!important;height:116px!important;align-self:start!important;justify-self:start!important}
  .cards-list .home-card>.card-body{min-height:116px!important;justify-content:center!important;gap:6px!important;padding:9px 10px!important}
 }
 /* A altura antiga de 96 px cortava a capa e os dados após a ampliação. */

@@ -4966,7 +4966,7 @@ async function loadInner(){
  const hadLocal=state.homes.length>0;
  state.loading=!hadLocal;state.loadError=null;uxProgressStart();
   try{const profileResult=await db.from('mare_broker_profiles').select('display_name,whatsapp,creci,photo_url,creci_document_url,instagram_handle,instagram_url,access_level,can_view_owner_data').eq('user_id',state.user.id).maybeSingle();state.brokerProfile=profileResult.error?brokerProfileDefaults():{...brokerProfileDefaults(),...(profileResult.data||{})}}catch{state.brokerProfile=brokerProfileDefaults()}
- if(state.user)shell();
+ if(state.user)shell();refreshProfileNavAvatar();
  try{
   /* Fotos paginadas: o PostgREST corta a consulta em 1000 linhas, e o
    * selo de fotos sem cômodo mostrava "1000" como se fosse o total. */
