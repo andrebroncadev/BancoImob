@@ -104,7 +104,7 @@ function toggleTheme(originEl){
 }
 (function initTheme(){let saved='light';try{saved=localStorage.getItem(themeKey)||'light'}catch(e){}applyTheme(saved)})();
 
-const state = { user: null, accountSwitch: null, brokerProfile: null, homes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], pendingReviewCounts: {}, pendingReviews: [], offlineSnapshot: false, filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
+const state = { user: null, accountSwitch: null, brokerProfile: null, homes: [], calendarHomes: [], photos: [], ownerProfiles: [], reservations: [], prices: [], page: 'imoveis', query: '', searchDraft: '', minBedrooms: '', minSuites: '', maxBeachDistance: '', mode: 'url', draft: null, message: '', offerIds: [], offerForm: null, viewMode: 'list', loading: false, loadError: null, statusFilter: 'todos', filterPanelOpen: false, sensitiveHomeId: null, reviewDismissals: [], pendingReviewCounts: {}, pendingReviews: [], offlineSnapshot: false, filters: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] }, filterDraft: { guests:'', bedrooms:'', suites:'', bathrooms:'', distance:'', bairro:'', type:'', owner:'', startDate:'', endDate:'', priceType:'', minPrice:'', maxPrice:'', amenities:[] } };
 const isAdmin = () => String(state.user?.email||'').toLowerCase()==='andrebronca60@gmail.com';
 const brokerAccessLevel = () => isAdmin() ? 'maximo' : (state.brokerProfile?.access_level || 'maximo');
 const isMinimumBroker = () => !isAdmin() && brokerAccessLevel() === 'minimo';
@@ -3440,7 +3440,7 @@ function pricesAndDatesPage(){
   const canViewPrices=brokerAccessLevel()==='maximo',calendarTitle=canViewPrices?'Preços e datas':'Disponibilidade';
  if(state.loading&&!state.homes.length)return '<div class="heading"><div><small class="kicker">GESTÃO DE DISPONIBILIDADE</small><h1>'+calendarTitle+'</h1></div></div><section class="panel cal-panel">'+skeletonHtml('Carregando preços e datas','cal',1)+'</section>';
  const canManage=brokerAccessLevel()==='maximo';
- const homes=sortHomesAlphabetically(state.homes.filter(h=>h.ativo!==false));
+ const homes=sortHomesAlphabetically((canViewPrices?state.homes:(state.calendarHomes.length?state.calendarHomes:state.homes)).filter(h=>h.ativo!==false));
  if(!cal.month){const n=new Date();cal.month=new Date(n.getFullYear(),n.getMonth(),1)}
  if(!homes.length)return '<div class="heading"><div><small class="kicker">GESTÃO DE DISPONIBILIDADE</small><h1>'+calendarTitle+'</h1><p>Disponibilidade geral dos imóveis.</p></div></div><div class="empty">Nenhum imóvel ativo. Cadastre um imóvel para gerenciar preços e datas.</div>';
  const home=homes.find(h=>h.id===cal.homeId);
@@ -3472,7 +3472,7 @@ function pricesAndDatesPage(){
  * proprietário. Ao escolher, o card do imóvel aparece e a tela desliza
  * até o calendário. */
 function openCalHomePicker(){
- const homes=sortHomesAlphabetically(state.homes.filter(h=>h.ativo!==false));
+ const homes=sortHomesAlphabetically((brokerAccessLevel()==='maximo'?state.homes:(state.calendarHomes.length?state.calendarHomes:state.homes)).filter(h=>h.ativo!==false));
  const overlay=document.createElement('div');overlay.className='backdrop';
  overlay.innerHTML='<section class="modal cal-home-picker" role="dialog" aria-modal="true" aria-labelledby="calHomePickerTitle"><div class="modal-head"><div><small class="kicker">PREÇOS E DATAS</small><h2 id="calHomePickerTitle">Selecionar imóvel</h2></div><button type="button" data-close aria-label="Fechar">×</button></div><label class="cal-home-search-label"><span>Buscar imóvel</span><input type="search" data-cal-home-search="picker" placeholder="Digite o nome do imóvel…"></label><div class="cal-home-list cal-home-list-indexed" data-alpha-list="picker">'+(homes.length?homes.map(h=>'<button type="button" id="cal-home-picker-'+safe(h.id)+'" data-cal-home-pick="'+h.id+'" class="'+(h.id===cal.homeId?'chip-active':'')+'">'+calHomeThumbHtml(h)+'<span class="cal-home-text"><b>'+safe(h.apelido_privado||h.titulo)+'</b><small>'+safe(h.proprietario||'Proprietário não informado')+'</small>'+priceFreshnessHtml(h)+'</span></button>').join(''):'<p class="field-help">Nenhum imóvel ativo.</p>')+'</div></section>';
  document.body.append(overlay);
@@ -5105,12 +5105,13 @@ async function loadInner(){
    const reservationsQuery=['minimo','intermediario'].includes(accessLevel)?db.from('mare_reservas_calendario').select('*').order('data_inicio',{ascending:true}):db.from('mare_reservas').select('*').order('data_inicio',{ascending:true});
    const pricesQuery=accessLevel==='maximo'?db.from('mare_precos_imovel').select('*'):Promise.resolve({data:[],error:null});
    const homesQuery=accessLevel==='maximo'?db.rpc('mare_get_imoveis_completos').order('created_at',{ascending:false}):db.from('mare_imoveis_publicos').select('*').order('created_at',{ascending:false});
-   const [h,f,dismissals,reservations,prices]=await Promise.all([homesQuery,fetchAllPhotos(),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),reservationsQuery,pricesQuery]);
-  if(h.error)throw new Error(h.error.message);
+   const calendarHomesQuery=['minimo','intermediario'].includes(accessLevel)?db.from('mare_imoveis_calendario_publico').select('*').order('created_at',{ascending:false}):Promise.resolve({data:[],error:null});
+   const [h,f,dismissals,reservations,prices,calendarHomes]=await Promise.all([homesQuery,fetchAllPhotos(),db.from('mare_review_dismissals').select('imovel_id,dismissed_updated_at').eq('user_id',state.user.id),reservationsQuery,pricesQuery,calendarHomesQuery]);
+  if(h.error)throw new Error(h.error.message);if(calendarHomes.error)throw new Error(calendarHomes.error.message);
   /* Servidor devolveu vazio mas há snapshot cheio: é falha de
    * auth/RLS, não "apagaram tudo" — mantém o salvo, nunca sobrescreve. */
   if(!(h.data||[]).length&&hadLocal)throw new Error('resposta vazia do servidor');
-  {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
+  {const serverHomes=h.data||[];const serverPhotos=f.error?[]:(f.data||[]);const keepHomes=state.homes.filter(h=>h._syncing&&!serverHomes.some(x=>x.id===h.id));const keepPhotos=state.photos.filter(f=>f._pending&&[...serverHomes,...keepHomes].some(x=>x.id===f.imovel_id));const removedIds=new Set(Object.values(syncRemovedPhotoIds).flatMap(s=>[...s]));state.homes=[...serverHomes,...keepHomes];state.photos=[...serverPhotos.filter(x=>!removedIds.has(x.id)),...keepPhotos];}state.calendarHomes=calendarHomes.data||[];state.reviewDismissals=dismissals.error?[]:(dismissals.data||[]);state.reservations=reservations.error?[]:(reservations.data||[]);state.prices=prices.error?[]:(prices.data||[]);
   if(reservations.error)say('Não foi possível carregar o calendário: '+reservations.error.message,true);
   if(prices.error)say('Não foi possível carregar os preços: '+prices.error.message,true);
   state.offlineSnapshot=false;
