@@ -156,12 +156,17 @@ function mergeConversationHistory(waha, database) {
 }
 
 /* Envia um balão de texto pela Evolution API. */
-async function sendText(cfg, number, text) {
+async function sendText(cfg, number, text, wahaChatId) {
   if (cfg.wahaUrl) {
     const r = await fetch(cfg.wahaUrl + '/api/sendText', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(cfg.wahaKey ? { 'X-Api-Key': cfg.wahaKey } : {}) },
-      body: JSON.stringify({ session: cfg.wahaSession, chatId: number + '@c.us', text }),
+      body: JSON.stringify({
+        session: cfg.wahaSession,
+        // Contatos LID precisam receber resposta no mesmo chatId recebido.
+        chatId: typeof wahaChatId === 'string' && wahaChatId.endsWith('@lid') ? wahaChatId : number + '@c.us',
+        text
+      }),
       signal: AbortSignal.timeout(20000)
     });
     if (!r.ok) {
@@ -592,7 +597,7 @@ async function handler(req, res) {
     const balloons = reply.split('||').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 2000));
     for (let i = 0; i < balloons.length; i++) {
       if (i > 0) await sleep(1500);
-      await sendText(cfg, telefone, balloons[i]);
+      await sendText(cfg, telefone, balloons[i], data.key?.wahaChatId);
     }
     return res.status(200).json({ ok: true, balloons: balloons.length, paused: leadUpdate.bot_pausado === true });
   } catch (error) {
@@ -1078,10 +1083,12 @@ async function wahaToEvolution(body) {
     } catch { /* o webhook seguirá para o log de diagnóstico sem telefone */ }
   }
   const remoteJid = from.endsWith('@c.us') ? from.replace('@c.us', '@s.whatsapp.net') : from;
+  const wahaChatId = [payload.from, rawKey.remoteJid]
+    .find(value => typeof value === 'string' && value.endsWith('@lid')) || '';
   return {
     event: 'messages.upsert',
     data: {
-      key: { remoteJid, fromMe: payload.fromMe === true, id: String(payload.id || rawKey.id || '') },
+      key: { remoteJid, wahaChatId, fromMe: payload.fromMe === true, id: String(payload.id || rawKey.id || '') },
       message: { conversation: String(payload.body || payload._data?.body || '') },
       pushName: String(payload.notifyName || payload._data?.notifyName || '')
     }
