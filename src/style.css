@@ -2810,10 +2810,8 @@ html[data-theme="black"] .cal-day.is-start,html[data-theme="black"] .cal-day.is-
 .card-actions .menu-wrap{display:inline-flex!important;align-items:center!important;position:relative!important}
 .card-actions .menu-wrap>.btn-menu{width:40px!important;min-width:40px!important;height:38px!important;min-height:38px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;padding:0!important;border-radius:10px!important;line-height:1!important;letter-spacing:0!important}
 .card-actions .menu-wrap>.btn-menu svg{display:none!important}
-.card-actions .menu-wrap>.btn-menu:before{content:"•••";display:block;font:900 15px/1 Manrope,sans-serif;letter-spacing:1px;transform:translateY(-1px)}
-html[data-theme="black"] .card-actions .menu-wrap>.btn-menu:before{color:#e8c987}
-html[data-theme="dark"] .card-actions .menu-wrap>.btn-menu:before{color:var(--theme-gold)}
-html[data-theme="light"] .card-actions .menu-wrap>.btn-menu:before{color:#8c6b2d}
+.card-actions .menu-wrap>.btn-menu{font:900 15px/1 Manrope,sans-serif!important;letter-spacing:1px!important}
+.card-actions .menu-wrap>.btn-menu:before{content:none!important}
 
 /* Engrenagem no card do corretor, ligada à edição de permissões. */
 .team-user-actions{display:flex!important;align-items:center!important;gap:8px!important;flex-wrap:wrap}
