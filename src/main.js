@@ -572,7 +572,7 @@ function showFirstUseExperience(force=false){
  const steps=[
   {selectors:['.fab-new[data-new-home]','button[data-new-home]'],kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
   {selectors:['#search'],kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
-  {selectors:['.rental-filter-panel > summary','#open-filters'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
+  {selectors:['.rental-filter-panel','#open-filters'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
   {selectors:['[data-home-card] .cover.public-open','[data-home-card] .public-open-title'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título destacado para abrir o anúncio e consultar os detalhes do imóvel.'},
   {selectors:['.bottom-nav button[data-page="acessos"]','button[data-page="acessos"]'],kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Toque em Acessos para acompanhar quem visitou seus anúncios e consultar a atividade dos visitantes.'}
  ];
@@ -592,6 +592,7 @@ function showFirstUseExperience(force=false){
  const spotlight=document.createElement('div');spotlight.className='fux-spotlight';
  spotlight.style.cssText='position:fixed!important;inset:0!important;z-index:0!important;pointer-events:none!important;background:rgba(0,0,0,.72)!important;-webkit-backdrop-filter:blur(4px)!important;backdrop-filter:blur(4px)!important;--fux-x:50vw;--fux-y:50vh;--fux-rx:80px;--fux-ry:50px;-webkit-mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%)!important;mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%)!important;';
  const panel=document.createElement('section');panel.className='fux-guide';panel.style.cssText='position:fixed!important;z-index:10003!important;pointer-events:auto!important;width:min(340px,calc(100vw - 32px))!important;padding:17px 18px 15px!important;background:#151515!important;color:#f3ead8!important;border:1px solid #75664c!important;border-radius:14px!important;box-shadow:0 14px 48px rgba(0,0,0,.48)!important;';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-labelledby','fux-title');
+ const focusRing=document.createElement('div');focusRing.className='fux-focus-ring';focusRing.style.cssText='position:fixed!important;z-index:10002!important;display:none;pointer-events:none!important;border:2px solid #d8c49d!important;border-radius:12px!important;box-shadow:0 0 0 4px rgba(216,196,157,.2),0 0 22px rgba(216,196,157,.42)!important;';
  const restore=()=>{if(target&&original){target.style.position=original.position;target.style.zIndex=original.zIndex;target.style.isolation=original.isolation;target.style.outline=original.outline;target.style.outlineOffset=original.outlineOffset;target.style.borderRadius=original.borderRadius;target.classList.remove('fux-target-active')}target=null;original=null};
  const finish=()=>{restore();try{localStorage.setItem(key,'done')}catch{}overlay.remove()};
  const render=()=>{
@@ -607,15 +608,22 @@ function showFirstUseExperience(force=false){
    target.style.outline='2px solid #d8c49d';target.style.outlineOffset='5px';target.style.borderRadius='10px';
   }
   const place=()=>{
-   if(!target){spotlight.style.display='none';panel.style.left='16px';panel.style.top='50%';panel.style.transform='translateY(-50%)';return}
+   if(!target){spotlight.style.display='none';focusRing.style.display='none';panel.style.left='16px';panel.style.top='50%';panel.style.transform='translateY(-50%)';return}
    if(!target.isConnected)return;
    spotlight.style.display='';
    panel.style.transform='';
    const r=target.getBoundingClientRect();
+   const vv=window.visualViewport;
+   const viewportOffsetTop=vv?vv.offsetTop:0;
+   const focusTop=r.top+viewportOffsetTop-7,focusLeft=r.left-7;
+   const focusWidth=r.width+14,focusHeight=r.height+14;
+   focusRing.style.display='block';
+   focusRing.style.left=focusLeft+'px';focusRing.style.top=focusTop+'px';
+   focusRing.style.width=focusWidth+'px';focusRing.style.height=focusHeight+'px';
    spotlight.style.setProperty('--fux-x',(r.left+r.width/2)+'px');
-   spotlight.style.setProperty('--fux-y',(r.top+r.height/2)+'px');
-   spotlight.style.setProperty('--fux-rx',Math.max(44,r.width/2+10)+'px');
-   spotlight.style.setProperty('--fux-ry',Math.max(32,r.height/2+10)+'px');
+   spotlight.style.setProperty('--fux-y',(r.top+r.height/2+viewportOffsetTop)+'px');
+   spotlight.style.setProperty('--fux-rx',Math.max(44,r.width/2+16)+'px');
+   spotlight.style.setProperty('--fux-ry',Math.max(32,r.height/2+16)+'px');
    const viewport=window.visualViewport;
    const viewTop=viewport?viewport.offsetTop:0;
    const viewHeight=viewport?viewport.height:innerHeight;
@@ -627,7 +635,7 @@ function showFirstUseExperience(force=false){
    panel.style.top=top+'px';
   };
   panel.innerHTML='<small class="fux-kicker">'+step.kicker+'</small><span class="fux-count">'+(index+1)+' de '+steps.length+'</span><h2 id="fux-title">'+step.title+'</h2><p>'+step.body+'</p><div class="fux-actions"><button type="button" class="fux-skip" data-fux-skip>Pular</button><button type="button" class="fux-next" data-fux-next>'+(index===steps.length-1?'Concluir':'Próximo →')+'</button></div>';
-  overlay.replaceChildren(spotlight,panel);
+  overlay.replaceChildren(spotlight,focusRing,panel);
   requestAnimationFrame(place);
   panel.querySelector('[data-fux-skip]').onclick=finish;
   panel.querySelector('[data-fux-next]').onclick=()=>{index++;render()};
