@@ -2705,3 +2705,58 @@ html[data-theme="black"] :is(input,select,textarea,.form input,.form select,.for
 html[data-theme="black"] .soc-apple{background:var(--theme-surface-2)!important;color:var(--theme-text)!important}
 html[data-theme="black"] .btn.primary{background:#cdbb98!important;color:#17130d!important}
 html[data-theme="black"] .btn.primary :is(svg,span){color:#17130d!important}
+
+
+/* Ajuste de contraste do tema escuro: cinzas claros para leitura e contornos. */
+html[data-theme="dark"]{
+  --theme-bg:#121a24;
+  --theme-surface:#1b2633;
+  --theme-surface-2:#293746;
+  --theme-surface-3:#3a4a5b;
+  --theme-text:#f2f2f2;
+  --theme-muted:#d3d3d3;
+  --theme-line:#9aa7b5;
+  --theme-gold:#d3d3d3;
+  --theme-navy:#d3d3d3;
+  --theme-ink:#d3d3d3;
+  --line:#9aa7b5;
+  --muted:#d3d3d3;
+  --text:#f2f2f2;
+  --surface:var(--theme-surface);
+  --surface2:var(--theme-surface-2);
+  --surface-2:var(--theme-surface-2);
+}
+html[data-theme="dark"] :is(.panel,.home-card,.modal,.setup-card,.metrics article,.photo-manager,.team-user,.settings-rows,.settings-choices,.profile-menu,.bottom-nav,.owner-card,.review-card,.analytics-person,.analytics-group-card){
+  border-color:var(--theme-line)!important;
+}
+html[data-theme="dark"] :is(.heading h1,.panel h2,.section-title h2,.card-body h3,.metrics strong,.logo,.mobile-logo,.team-user b,.modal h2){
+  color:#f2f2f2!important;
+}
+html[data-theme="dark"] :is(.heading p,.field-help,.team-user small,.team-user span,.settings-page p,.form label,.table-wrap th,.table-wrap td){
+  color:var(--theme-muted)!important;
+}
+html[data-theme="dark"] :is(input,select,textarea,.form input,.form select,.form textarea,.toolbar input,.toolbar select){
+  background:#202c39!important;
+  color:#f2f2f2!important;
+  border-color:#bfc7d0!important;
+}
+html[data-theme="dark"] :is(.btn.secondary,.settings-action,.settings-row,.settings-choice,.team-home-choice,.team-home-select-all,.cal-home-list button){
+  background:#303d4c!important;
+  color:#f2f2f2!important;
+  border-color:#bfc7d0!important;
+}
+html[data-theme="dark"] :is(.btn.primary,.fab-new){
+  background:#d3d3d3!important;
+  color:#17202b!important;
+  border-color:#d3d3d3!important;
+}
+html[data-theme="dark"] .nav.active{
+  background:#303d4c!important;
+  color:#f2f2f2!important;
+  border-color:#d3d3d3!important;
+}
+html[data-theme="dark"] .team-user-status{background:#263f34;color:#b9f0ce}
+html[data-theme="dark"] .team-user-status.inactive{background:#482f30;color:#ffc1bd}
+html[data-theme="dark"] .team-access-rule{color:#d3d3d3!important}
+html[data-theme="dark"] .fab-new{box-shadow:0 6px 20px #0009;outline:1px solid #d3d3d3}
+@media(max-width:700px){.fab-new{right:16px;bottom:calc(88px + env(safe-area-inset-bottom,0px));width:54px;height:54px}}
