@@ -200,7 +200,7 @@ function centroAproximadoSeed(id) {
   const areiaLat = -23.7682 + Math.max(0, (-45.7240 - reg.lng)) * 0.055;
   return { lat: areiaLat + 0.0039, lng: reg.lng };
 }
-async function centroAproximado(id) {
+async function centroAproximado(id, allowRegionalFallback = false) {
   const seed = centroAproximadoSeed(id);
   const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -215,7 +215,7 @@ async function centroAproximado(id) {
       }
     } catch {}
   }
-  return seed;
+  return allowRegionalFallback ? seed : null;
 }
 function localizacaoHtml(centro, id, places = []) {
   const reg = regiaoImovel(id);
@@ -246,12 +246,23 @@ function localizacaoHtml(centro, id, places = []) {
     '<li><a class="place-card" href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' +
     '<img src="' + escapeHtml(foto) + '" alt="' + escapeHtml(nome) + '" loading="lazy" decoding="async">' +
     '<span class="place-body"><small>' + (i + 1) + ' · ' + escapeHtml(cat) + '</small><b>' + escapeHtml(nome) + '</b><span>' + escapeHtml(desc) + '</span></span></a></li>').join('');
-  const mapped = places.map((place, i) =>
-    '<li><a class="place-card place-card-mapped" href="' + escapeHtml(place.url) + '" target="_blank" rel="noopener">' +
-    '<span class="place-symbol" aria-hidden="true">' + escapeHtml(place.icon) + '</span>' +
-    '<span class="place-body"><small>' + escapeHtml(place.label) + '</small><b>' + escapeHtml(place.name) +
-    '</b><span>Ver no OpenStreetMap ↗</span></span></a></li>').join('');
-  const lugares = mapped || curated;
+  const normalizePlaceName = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  const mapped = places.map(place => {
+    const key = normalizePlaceName(place.name);
+    const known = proximos.find(item => {
+      const candidate = normalizePlaceName(item[0]);
+      return candidate && (candidate === key || candidate.includes(key) || key.includes(candidate));
+    });
+    const photo = place.photo || (known && known[4]) || '';
+    if (!photo) return '';
+    return '<li><a class="place-card place-card-mapped" href="' + escapeHtml(place.url) + '" target="_blank" rel="noopener">' +
+      '<img src="' + escapeHtml(photo) + '" alt="' + escapeHtml(place.name) + '" loading="lazy" decoding="async">' +
+      '<span class="place-body"><small>' + escapeHtml(place.label) + '</small><b>' + escapeHtml(place.name) +
+      '</b><span>Ver no OpenStreetMap ↗</span></span></a></li>';
+  }).filter(Boolean).join('');
+  // A seleção editorial mantém fotos reais dos estabelecimentos; resultados
+  // do mapa entram como complementos apenas quando têm foto identificável.
+  const lugares = [curated, mapped].filter(Boolean).join('');
   const fontes = proximos.map(([nome, , , link]) => {
     let host = ''; try { host = new URL(link).hostname.replace(/^www\./, ''); } catch {}
     return '<li>' + escapeHtml(nome) + ' — ' + escapeHtml(host) + '</li>';
@@ -1676,8 +1687,10 @@ export default async function handler(req, res) {
   res.setHeader('X-BancoImob-OG', hasSocialCover ? 'listing-and-cover' : 'listing-without-cover');
   // Referências antigas só se aplicam à região para a qual foram cadastradas.
   // Sem referência confirmada, a página exibe o bairro informado no cadastro.
-  const knownRegion = Boolean(REGIAO_IMOVEL[String(id)]) && isJuquehyRegion(listing.bairro, listing.cidade);
-  const centro = !avaliar && knownRegion ? await centroAproximado(id) : null;
+  // Todos os anúncios de Juquehy recebem uma referência regional aproximada.
+  // Outros bairros só exibem o mapa quando há coordenada aproximada salva para o imóvel.
+  const juquehyRegion = isJuquehyRegion(listing.bairro, listing.cidade);
+  const centro = !avaliar ? await centroAproximado(id, juquehyRegion) : null;
   const places = centro ? await nearbyPlaces(centro) : [];
   res.status(200).send(pageHtml({ id, listing, canonical, version, brokerId, reviews, avaliar, centro, places }));
 }
