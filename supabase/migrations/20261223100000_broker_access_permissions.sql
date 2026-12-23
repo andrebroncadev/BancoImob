@@ -9,10 +9,10 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select coalesce(p.access_level, 'maximo') in ('intermediario','maximo')
+      select p.access_level
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
-    ), false)
+    ), 'maximo') in ('intermediario','maximo')
     or (
       coalesce((
         select p.access_level
@@ -34,10 +34,10 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select coalesce(p.access_level, 'maximo') in ('minimo','intermediario','maximo')
+      select p.access_level
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
-    ), false);
+    ), 'maximo') in ('minimo','intermediario','maximo');
 $function$;
 
 create or replace function public.mare_can_view_owner_data()
@@ -47,10 +47,10 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select coalesce(p.access_level, 'maximo') = 'maximo'
+      select p.access_level
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
-    ), false);
+    ), 'maximo') = 'maximo';
 $function$;
 
 create or replace function public.mare_can_view_prices()
@@ -60,10 +60,10 @@ set search_path to ''
 as $function$
   select public.mare_is_admin()
     or coalesce((
-      select coalesce(p.access_level, 'maximo') = 'maximo'
+      select p.access_level
       from public.mare_broker_profiles p
       where p.user_id = (select auth.uid())
-    ), false);
+    ), 'maximo') = 'maximo';
 $function$;
 
 revoke all on function public.mare_can_access_imovel(uuid) from public;
