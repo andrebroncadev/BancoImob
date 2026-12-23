@@ -7,8 +7,11 @@
   function inline(el,css){el.style.cssText=css;return el;}
   inline(root,'display:inline-flex!important;align-items:center!important;justify-content:flex-start!important;flex:0 0 auto!important;max-width:100%!important;');
   var eye='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-  root.innerHTML='<button type="button" class="views-trigger" aria-haspopup="dialog">'+eye+'<span class="views-label">Visualizações</span><span class="views-count" hidden></span></button>';
-  var trigger=root.querySelector('button'), label=root.querySelector('.views-label'), count=root.querySelector('.views-count');
+  var trigger=root.querySelector('.views-trigger');
+  if(!trigger){root.innerHTML='<button type="button" class="views-trigger" aria-haspopup="dialog">'+eye+'<span class="views-label">Visualizações</span><span class="views-count" hidden></span></button>';trigger=root.querySelector('.views-trigger');}
+  var label=trigger.querySelector('.views-label'), count=trigger.querySelector('.views-count');
+  if(!label){label=document.createElement('span');label.className='views-label';label.textContent='Visualizações';trigger.append(label);}
+  if(!count){count=document.createElement('span');count.className='views-count';count.hidden=true;trigger.append(count);}
   inline(trigger,'display:inline-flex!important;flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:8px!important;width:auto!important;min-width:0!important;max-width:100%!important;min-height:44px!important;height:auto!important;padding:8px 14px!important;margin:0!important;border:1px solid #cbd6df!important;border-radius:999px!important;background:#f5f8fa!important;color:#294761!important;font:600 14px/1.2 system-ui,sans-serif!important;white-space:nowrap!important;box-shadow:none!important;');
   var triggerIcon=trigger.querySelector('svg');if(triggerIcon)inline(triggerIcon,'display:block!important;width:22px!important;height:22px!important;min-width:22px!important;max-width:22px!important;flex:0 0 22px!important;margin:0!important;');
   inline(label,'display:inline!important;flex:0 1 auto!important;margin:0!important;padding:0!important;font:600 14px/1.2 system-ui,sans-serif!important;color:inherit!important;white-space:nowrap!important;');
