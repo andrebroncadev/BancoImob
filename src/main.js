@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
 import './workspace.css';
+import './settings.css';
 import { bindSwipeDismiss, addSwipeHandle } from './swipe-dismiss.js';
 import { navIcon } from './nav-icons.js';
 import { decorateActionMenu } from './action-menu.js';
@@ -9,6 +10,7 @@ import { openListingFromCard } from './listing-navigation.js';
 import { navigateWithMotion } from './page-motion.js';
 import { openBrokerMessage } from './broker-message.js';
 import { cardIdentityHtml } from './card-identity.js';
+import { settingsHub, settingsHeading, appearanceControls, navigationControls, navPositions } from './settings-page.js';
 document.addEventListener('click',event=>{
  const button=event.target.closest?.('#analytics-menu-btn');
  const menu=button?.parentElement?.querySelector('.analytics-fab-menu');
@@ -37,7 +39,7 @@ function applyUiScale(value,save=false){
  const slider=document.querySelector('[data-ui-scale-slider]');if(slider)slider.value=String(uiScaleOptions.findIndex(([v])=>v===scale));
  const label=document.querySelector('[data-ui-scale-label]');if(label)label.textContent=uiScaleOptions.find(([v])=>v===scale)?.[1]||'100%';
  document.querySelectorAll('[data-ui-scale-tick]').forEach(t=>t.classList.toggle('active',Number(t.dataset.uiScaleTick)===uiScaleOptions.findIndex(([v])=>v===scale)));
- if(save)try{localStorage.setItem(uiScaleKey,scale)}catch{}
+ if(save){if(preferenceOwner)savePersonalPreference('scale',scale);else try{localStorage.setItem(uiScaleKey,scale)}catch{}}
 }
 (function initUiScale(){
  let scale='1';try{scale=localStorage.getItem(uiScaleKey)||'1'}catch{}
@@ -72,7 +74,7 @@ document.addEventListener('keydown',e=>{
 });
 function toggleTheme(originEl){
  const next=document.documentElement.dataset.theme==='dark'?'light':'dark';
- const commit=()=>{applyTheme(next);try{localStorage.setItem(themeKey,next)}catch(e){}};
+ const commit=()=>{applyTheme(next);if(preferenceOwner)savePersonalPreference('theme',next);else try{localStorage.setItem(themeKey,next)}catch(e){}};
  const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  const rect=originEl&&originEl.getBoundingClientRect?originEl.getBoundingClientRect():null;
  if(reduced||!rect){commit();return}
@@ -1147,7 +1149,7 @@ function bottomNavHtml(){
  const profileActive=!items.some(([id])=>id===target);
  const activeItem=items.find(([id])=>id===target);
  const ballIcon=profileActive?'<span class="user user-mini">'+brokerNavAvatarHtml()+'</span>':'<span>'+navIcon(activeItem?.[0] || 'imoveis')+'</span>';
- return '<span class="nav-indicator" aria-hidden="true"></span>'+items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(target===id?'active':'')+'"><span>'+navIcon(id)+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile'+(profileActive?' active':'')+'" id="profileBtn" aria-haspopup="true" aria-expanded="false"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button><button type="button" class="nav-ball" id="navBall" aria-label="Abrir navegação">'+ballIcon+'</button>';
+ return '<span class="nav-indicator" aria-hidden="true"></span>'+items.map(([id,label,ico])=>'<button type="button" data-page="'+id+'" class="nav '+(target===id?'active':'')+'"><span>'+navIcon(id)+'</span>'+label+'</button>').join('')+'<button type="button" class="nav nav-profile'+(profileActive?' active':'')+'" id="profileBtn" data-page="perfil"><span class="user user-mini">'+brokerNavAvatarHtml()+'</span>Perfil'+analyticsBadgeHtml()+'</button><button type="button" class="nav-ball" id="navBall" aria-label="Abrir navegação">'+ballIcon+'</button>';
 }
 /* Indicador da ilha de navegação: desliza até o item ativo com spring.
  * A tela inteira é remontada a cada troca de página, então a posição
@@ -1226,48 +1228,6 @@ function uxSwipeTabs(mainEl){
  mainEl.addEventListener('pointerup',end,{passive:true});
  mainEl.addEventListener('pointercancel',end,{passive:true});
 }
-function profileMenuHtml(){
- const accountAction=state.accountSwitch?.active
-  ? '<div class="account-switch-note">Conta acessada: '+safe(state.accountSwitch.targetEmail||state.user?.email||'')+'</div><button type="button" id="profile-return-admin">↩ Voltar à conta admin</button>'
-  : '';
- /* Menu Perfil enxuto (Hick): 5 entradas no primeiro nível. O uso
-  * diário fica visível (Meu perfil, Proprietários, Acessos); o resto
-  * mora em dois submenus com voltar — Ferramentas por ÚLTIMO, lá
-  * embaixo perto da ilha e do polegar (pedido do Andre), e Conta e
-  * sistemas logo acima. Nada some: tudo em 2 toques. Logout segue no
-  * canto superior do Info. */
- const cur=id=>state.page===id?' aria-current="page" class="is-current"':'';
- const minimum=isMinimumBroker(),ownerAllowed=canViewOwnerData(),maximum=brokerAccessLevel()==='maximo';
- const pendingTotal=Object.values(state.pendingReviewCounts||{}).reduce((a,n)=>a+(Number(n)||0),0);
- const back=title=>'<button type="button" class="profile-menu-back" data-menu-back aria-label="Voltar"><span aria-hidden="true">‹</span> '+title+'</button>';
- return '<div class="profile-menu-panel" data-menu-panel="root">'
-  +accountAction
-  +'<button type="button" id="profile-settings">♙ Meu perfil</button>'
-  +'<button type="button" data-page="manual"'+cur('manual')+'>▤ Manual</button>'
-  +(ownerAllowed?'<button type="button" data-page="proprietarios"'+cur('proprietarios')+'>♟ Proprietários</button>':'')
-  +(!minimum?'<button type="button" data-page="acessos"'+cur('acessos')+'>◉ Acessos aos anúncios'+analyticsBadgeHtml()+'</button>':'')
-  +'<button type="button" data-open-panel="account" aria-haspopup="true">◎ Conta e sistemas<span class="submenu-arrow" aria-hidden="true">›</span></button>'
-  +(maximum?'<button type="button" data-open-panel="tools" aria-haspopup="true">⚒ Ferramentas'+(pendingTotal?'<span class="acessos-badge">'+pendingTotal+'</span>':'')+'<span class="submenu-arrow" aria-hidden="true">›</span></button>':'')
-  +'</div>'
-  +'<div class="profile-menu-panel" data-menu-panel="tools" hidden>'
-  +back('Ferramentas')
-  +'<button type="button" id="profile-reviews">★ Aprovar avaliações<span class="acessos-badge" id="profile-reviews-badge"'+(pendingTotal?'':' hidden')+'>'+pendingTotal+'</span></button>'
-  +'<button type="button" id="profile-tag-photos">▦ Etiquetar fotos dos imóveis'+(()=>{const n=untaggedPhotos().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
-  +'<button type="button" id="profile-review-tags">✓ Revisar etiquetas'+(()=>{const n=reviewTagQueue().length;return n?'<span class="acessos-badge">'+n+'</span>':''})()+'</button>'
-  +(isAdmin()?'<button type="button" id="profile-apply-class">▦ Aplicar classificação das fotos</button>':'')
-  +'<button type="button" data-page="importar"'+cur('importar')+'>⇧ Importar anúncio</button>'
-  +(isAdmin()?'<button type="button" data-page="equipe"'+cur('equipe')+'>♙ Equipe</button>':'')
-  +'</div>'
-  +'<div class="profile-menu-panel" data-menu-panel="account" hidden>'
-  +back('Conta e sistemas')
-  +'<div class="ui-scale-setting"><div class="ui-scale-heading"><span>Tamanho da interface</span><strong data-ui-scale-label>'+((uiScaleOptions.find(([v])=>v===currentUiScale)||uiScaleOptions[2])[1])+'</strong></div><div class="ui-scale-slider-wrap"><input data-ui-scale-slider type="range" min="0" max="4" step="1" value="'+uiScaleOptions.findIndex(([v])=>v===currentUiScale)+'" aria-label="Tamanho da interface" /><div class="ui-scale-ticks" aria-hidden="true">'+uiScaleOptions.map(([value,label],i)=>'<span data-ui-scale-tick="'+i+'" class="'+(value===currentUiScale?'active':'')+'">'+label+'</span>').join('')+'</div></div></div>'
-  +'<button type="button" id="profile-theme">☾ Modo escuro</button>'
-  +'<button type="button" id="profile-push" aria-pressed="false">🔔 Notificações: …</button>'
-  +'<button type="button" id="profile-push-test">✉ Enviar notificação de teste</button>'
-  +'<button type="button" id="profile-about">ⓘ Info</button>'
-  +'</div>';
-}
-
 const ACCOUNT_SWITCH_FLAG='bi:conta-acessada-pelo-admin';
 async function refreshAccountSwitchStatus(){
  state.accountSwitch=null;
@@ -1332,69 +1292,81 @@ async function deleteTeamAccount(user,button){
  }catch(error){say(error.message,true);if(button){uxSetBusy(button,false);button.textContent='Excluir conta'}}
 }
 
-function shell(){captureNavIndicator();uxCloseCardMenus();app.innerHTML=`<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>${bottomNavHtml()}</nav><div class="profile-menu" id="profileMenu" hidden>${profileMenuHtml()}</div></div>`;document.querySelectorAll('[data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();navigateWithMotion(b,()=>{state.page=b.dataset.page;if(state.page==='acessos')analyticsState.refreshOnEnter=true;if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()})});const profileBtn=document.querySelector('#profileBtn'),profileMenu=document.querySelector('#profileMenu');if(profileMenu&&profileBtn){addSwipeHandle(profileMenu);bindSwipeDismiss(profileMenu,()=>profileBtn.click());}if(profileBtn&&profileMenu){const setMenu=open=>{profileMenu.hidden=!open;profileBtn.setAttribute('aria-expanded',String(open));if(open){clearTimeout(navBallTimer);navBall=false;applyNavBall()}else{armNavBall();if(typeof closeFlyout==='function')closeFlyout()}};profileBtn.onclick=e=>{e.stopPropagation();const opening=profileMenu.hidden;setMenu(opening);if(opening){if(typeof closeFlyout==='function')closeFlyout();showPanel('root');refreshPendingReviewCounts()}};profileMenu.onclick=e=>e.stopPropagation();const showPanel=name=>{profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!==name})};
- /* Submenu flyout no notebook (estilo VS Code): passar o mouse abre o
-  * popup na frente; área segura triangular protege a diagonal até o
-  * submenu; clicou, fica estável (pinned). Celular: toque troca o
-  * painel como antes. */
- const desktopHover=()=>matchMedia('(hover:hover) and (pointer:fine) and (min-width:900px)').matches;
- let flyoutName='',flyoutPinned=false,flyoutTimer=null,lastPointer=null,safeApex=null;
- const flyoutPanel=name=>profileMenu.querySelector('[data-menu-panel="'+name+'"]');
- const closeFlyout=()=>{flyoutName='';flyoutPinned=false;safeApex=null;profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{pn.hidden=pn.dataset.menuPanel!=='root';pn.classList.remove('flyout-open')});profileMenu.querySelectorAll('[data-open-panel]').forEach(b=>b.classList.remove('is-flyout-open'))};
- const openFlyout=(name,pinned)=>{
-  clearTimeout(flyoutTimer);flyoutName=name;if(pinned)flyoutPinned=true;
-  profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{
-   if(pn.dataset.menuPanel==='root'){pn.hidden=false;return}
-   const on=pn.dataset.menuPanel===name;pn.hidden=!on;pn.classList.toggle('flyout-open',on);
-  });
-  profileMenu.querySelectorAll('[data-open-panel]').forEach(b=>b.classList.toggle('is-flyout-open',b.dataset.openPanel===name));
- };
- const inTriangle=(pt,a,b,c)=>{
-  const area=(p,q,r)=>(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
-  const d1=area(pt,a,b),d2=area(pt,b,c),d3=area(pt,c,a);
-  return !(((d1<0)||(d2<0)||(d3<0))&&((d1>0)||(d2>0)||(d3>0)));
- };
- const inSafeArea=pt=>{
-  if(!flyoutName||!safeApex)return false;
-  const panel=flyoutPanel(flyoutName);if(!panel||panel.hidden)return false;
-  const r=panel.getBoundingClientRect();
-  /* base do triângulo: borda do submenu voltada pro menu (direita) */
-  return inTriangle(pt,safeApex,{x:r.right,y:r.top-6},{x:r.right,y:r.bottom+6});
- };
- profileMenu.addEventListener('pointermove',e=>{
-  if(e.pointerType!=='mouse')return;
-  const prev=lastPointer;lastPointer={x:e.clientX,y:e.clientY};
-  if(flyoutName&&!flyoutPinned&&prev&&!safeApex)safeApex=prev;
+// Preferências de apresentação ficam neste dispositivo e são separadas por conta.
+let settingsSection='inicio',preferenceOwner=null,personalPreferences={};
+const systemTheme=window.matchMedia('(prefers-color-scheme: dark)');
+const preferenceKey=()=>preferenceOwner?'bi:preferencias:'+preferenceOwner:null;
+function savePersonalPreference(key,value){
+ personalPreferences={...personalPreferences,[key]:value};
+ try{if(preferenceKey())localStorage.setItem(preferenceKey(),JSON.stringify(personalPreferences))}catch{}
+}
+function applyPersonalPreferences(){
+ const owner=state.user?.id||null;
+ if(owner!==preferenceOwner){
+  preferenceOwner=owner;personalPreferences={};
+  try{personalPreferences=JSON.parse(localStorage.getItem(preferenceKey())||'{}')||{}}catch{}
+  let fallbackScale='1',fallbackTheme='light';
+  try{fallbackScale=localStorage.getItem(uiScaleKey)||'1';fallbackTheme=localStorage.getItem(themeKey)||'light'}catch{}
+  applyUiScale(personalPreferences.scale||fallbackScale);
+  personalPreferences.theme ||= ['light','dark','system'].includes(fallbackTheme)?fallbackTheme:'light';
+ }
+ const position=navPositions.some(([v])=>v===personalPreferences.position)?personalPreferences.position:'auto';
+ document.documentElement.dataset.navPosition=position;
+ const theme=personalPreferences.theme||'light';
+ applyTheme(theme==='system'?(systemTheme.matches?'dark':'light'):theme);
+}
+systemTheme.addEventListener('change',()=>{if(personalPreferences.theme==='system')applyTheme(systemTheme.matches?'dark':'light')});
+function settingsSectionPage(){
+ const section=settingsSection;
+ if(section==='inicio')return settingsHub({ownerAllowed:canViewOwnerData(),analyticsAllowed:!isMinimumBroker(),admin:isAdmin()});
+ const back='<div class="settings-backline"><button type="button" data-settings-section="inicio">‹ Voltar às configurações</button></div>';
+ if(section==='perfil')return back+brokerProfilePage();
+ if(section==='aparencia')return settingsHeading('Tema e aparência','Escolha como o BancoImob aparece neste dispositivo.')+'<div class="settings-page">'+appearanceControls(personalPreferences.theme||'light')+'</div>';
+ if(section==='acessibilidade')return settingsHeading('Acessibilidade','Ajuste o tamanho da interface neste dispositivo.')+'<div class="settings-page"><section class="settings-group"><h2>Tamanho da interface</h2><div class="settings-choices"><label class="ui-scale-heading"><span>Zoom da interface</span><strong data-ui-scale-label>'+uiScaleOptions.find(([v])=>v===currentUiScale)[1]+'</strong></label><div class="ui-scale-slider-wrap"><input data-ui-scale-slider type="range" min="0" max="4" step="1" value="'+uiScaleOptions.findIndex(([v])=>v===currentUiScale)+'" aria-label="Tamanho da interface"><div class="ui-scale-ticks" aria-hidden="true">'+uiScaleOptions.map(([v,label],i)=>'<span data-ui-scale-tick="'+i+'" class="'+(v===currentUiScale?'active':'')+'">'+label+'</span>').join('')+'</div></div></div></section></div>';
+ if(section==='navegacao')return settingsHeading('Navegação e interface','Escolha onde a barra flutuante fica na tela.')+'<div class="settings-page">'+navigationControls(personalPreferences.position||'auto')+'</div>';
+ if(section==='conta')return settingsHeading('Conta e segurança','Informações da conta conectada.')+'<div class="settings-page"><section class="settings-group"><h2>Conta atual</h2><div class="settings-choices"><p>'+safe(state.user?.email||'')+'</p><button type="button" class="btn secondary" data-settings-action="logout">Sair da conta</button>'+(state.accountSwitch?.active?'<button type="button" class="btn secondary" data-settings-action="return-admin">Voltar à conta admin</button>':'')+'</div></section></div>';
+ if(section==='ferramentas'){
+  const action=(id,label)=>'<button type="button" class="settings-action" data-settings-action="'+id+'">'+label+' <span aria-hidden="true">›</span></button>';
+  const pageLink=(id,label)=>'<button type="button" class="settings-action" data-settings-page="'+id+'">'+label+' <span aria-hidden="true">›</span></button>';
+  let tools=action('push','Notificações')+action('push-test','Enviar notificação de teste')+action('about','Sobre o BancoImob');
+  if(brokerAccessLevel()==='maximo')tools+=action('reviews','Aprovar avaliações')+action('tag','Etiquetar fotos dos imóveis')+action('tags','Revisar etiquetas')+(isAdmin()?action('classification','Aplicar classificação das fotos'):'')+pageLink('importar','Importar anúncio');
+  return settingsHeading('Ferramentas','Ações disponíveis para sua conta.')+'<div class="settings-page"><section class="settings-group"><h2>Ferramentas disponíveis</h2><div class="settings-rows">'+tools+'</div></section></div>';
+ }
+ return '';
+}
+function wireSettings(){
+ const content=document.querySelector('#content');if(!content||state.page!=='perfil')return;
+ content.querySelectorAll('[data-settings-section]').forEach(b=>b.onclick=()=>{settingsSection=b.dataset.settingsSection;if(settingsSection==='perfil')openBrokerProfile();else page();window.scrollTo(0,0)});
+ content.querySelectorAll('[data-settings-page]').forEach(b=>b.onclick=()=>goToPage(b.dataset.settingsPage,b));
+ content.querySelectorAll('[name="settings-theme"]').forEach(b=>b.onchange=()=>{savePersonalPreference('theme',b.value);applyTheme(b.value==='system'?(systemTheme.matches?'dark':'light'):b.value)});
+ content.querySelectorAll('[name="settings-position"]').forEach(b=>b.onchange=()=>{savePersonalPreference('position',b.value);applyPersonalPreferences();requestAnimationFrame(()=>positionNavIndicator(false))});
+ content.querySelectorAll('[data-settings-action]').forEach(b=>b.onclick=async()=>{
+  const action=b.dataset.settingsAction;
+  if(action==='logout')return doLogout();
+  if(action==='return-admin')return returnToAdmin();
+  if(action==='reviews')return openPendingReviews();
+  if(action==='tag')return tagAllUntaggedPhotos();
+  if(action==='tags')return openTagReview();
+  if(action==='classification')return applyPhotoClassification();
+  if(action==='about')return openAboutModal();
+  if(action==='push'||action==='push-test'){
+   b.disabled=true;
+   try{
+    if(action==='push'){if(await pushState()==='on'){await disablePush(db);say('Notificações desativadas neste aparelho.')}else{await enablePush(db);say('Notificações ativadas neste aparelho.')}}
+    else{const result=await testPush(db);say(result.sent?'Teste enviado para '+result.sent+' aparelho(s).':result.error||'Teste não enviado.',!result.sent)}
+   }catch(error){say(error.message||'Não foi possível concluir a ação.',true)}finally{b.disabled=false}
+  }
  });
- profileMenu.querySelectorAll('[data-open-panel]').forEach(b=>{
-  b.addEventListener('pointerenter',e=>{
-   if(e.pointerType!=='mouse'||!desktopHover())return;
-   if(flyoutPinned&&flyoutName&&flyoutName!==b.dataset.openPanel)return;
-   if(flyoutName&&flyoutName!==b.dataset.openPanel&&lastPointer&&inSafeArea(lastPointer))return;
-   safeApex=null;openFlyout(b.dataset.openPanel,false);
-  });
-  b.onclick=()=>{
-   if(desktopHover()){openFlyout(b.dataset.openPanel,true)}
-   else showPanel(b.dataset.openPanel);
-  };
- });
- profileMenu.querySelectorAll('[data-menu-panel]').forEach(pn=>{
-  if(pn.dataset.menuPanel==='root')return;
-  pn.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){clearTimeout(flyoutTimer);safeApex=null}});
- });
- profileMenu.addEventListener('pointerleave',e=>{
-  if(e.pointerType!=='mouse'||!desktopHover()||flyoutPinned)return;
-  /* O submenu fica fora da caixa geométrica do menu. A pausa curta
-   * permite atravessar o corredor/diagonal sem desmontar o painel. */
-  flyoutTimer=setTimeout(()=>{
-   if(flyoutPinned)return;
-   const panel=flyoutPanel(flyoutName);
-   if(profileMenu.matches(':hover')||(panel&&!panel.hidden&&panel.matches(':hover')))return;
-   closeFlyout();
-  },480);
- });
- profileMenu.querySelectorAll('[data-menu-back]').forEach(b=>b.onclick=()=>{closeFlyout();showPanel('root')});
- const _setMenu=setMenu;const reviewsBtn=document.querySelector('#profile-reviews');if(reviewsBtn)reviewsBtn.onclick=()=>{setMenu(false);openPendingReviews()};const tagPhotosBtn=document.querySelector('#profile-tag-photos');if(tagPhotosBtn)tagPhotosBtn.onclick=()=>{setMenu(false);tagAllUntaggedPhotos()};const reviewTagsBtn=document.querySelector('#profile-review-tags');if(reviewTagsBtn)reviewTagsBtn.onclick=()=>{setMenu(false);openTagReview()};const applyClassBtn=document.querySelector('#profile-apply-class');if(applyClassBtn)applyClassBtn.onclick=()=>{setMenu(false);applyPhotoClassification()};const settingsBtn=document.querySelector('#profile-settings');if(settingsBtn)settingsBtn.onclick=async()=>{setMenu(false);await openBrokerProfile()};const aboutBtn=document.querySelector('#profile-about');if(aboutBtn)aboutBtn.onclick=()=>{setMenu(false);openAboutModal()};const blBtn=document.querySelector('#profile-bancolead');if(blBtn)blBtn.onclick=async()=>{setMenu(false);const win=window.open('','_blank');try{const session=await db.auth.getSession();const r=await fetch('/api/contract-handoff?action=sso',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session.data.session?.access_token||'')},body:JSON.stringify({target:'bancolead'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.url)throw new Error('passe');if(win)win.location.href=d.url;else location.href=d.url}catch{const u='https://bancolead-bronca.vercel.app/';if(win)win.location.href=u;else location.href=u}};const themeBtn=document.querySelector('#profile-theme');if(themeBtn)themeBtn.onclick=()=>{toggleTheme(themeBtn)};const pushBtn=document.querySelector('#profile-push');if(pushBtn){const paintPush=async()=>{const st=await pushState().catch(()=>'off');pushBtn.textContent=st==='on'?'🔔 Notificações: ativadas':st==='blocked'?'🔕 Notificações: bloqueadas no navegador':st==='ios-install'?'🔔 Notificações: instale o app primeiro':st==='unsupported'?'🔕 Notificações: sem suporte aqui':'🔔 Notificações: desativadas';pushBtn.setAttribute('aria-pressed',st==='on'?'true':'false')};paintPush();pushBtn.onclick=async()=>{pushBtn.disabled=true;try{const st=await pushState();if(st==='on'){await disablePush(db);say('Notificações desativadas neste aparelho.')}else{await enablePush(db);say('Notificações ativadas neste aparelho. ✓')}}catch(error){say(error.message||'Não foi possível mudar as notificações.',true)}pushBtn.disabled=false;paintPush()};}const pushTestBtn=document.querySelector('#profile-push-test');if(pushTestBtn)pushTestBtn.onclick=async()=>{pushTestBtn.disabled=true;try{const d=await testPush(db);say(d.sent?'Teste enviado pra '+d.sent+' aparelho(s). Se não chegar em 1 min, confira a permissão do app no Android.':(d.error||'Teste não enviado.'),!d.sent)}catch(error){say(error.message||'Não foi possível enviar o teste.',true)}pushTestBtn.disabled=false};const returnBtn=document.querySelector('#profile-return-admin');if(returnBtn)returnBtn.onclick=()=>{setMenu(false);returnToAdmin()};}applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+}
+function goToPage(id,origin){
+ const change=()=>{if(id==='perfil')settingsSection='inicio';state.page=id;if(id==='acessos')analyticsState.refreshOnEnter=true;if(id==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}shell()};
+ if(origin)navigateWithMotion(origin,change);else change();
+}
+function shell(){
+ captureNavIndicator();uxCloseCardMenus();applyPersonalPreferences();
+ app.innerHTML='<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>'+bottomNavHtml()+'</nav></div>';
+ document.querySelectorAll('.bottom-nav [data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();goToPage(b.dataset.page,b)});
+ applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
@@ -3563,7 +3535,7 @@ function page(){uxCloseCardMenus();const c=document.querySelector('#content');if
  if(brokerAccessLevel()!=='maximo'&&['revisar','importar'].includes(state.page))state.page='imoveis';const hadSkeletonBefore=!!c.querySelector('[data-skel]');const keepScroll=state._lastPage===state.page,scrollY=keepScroll?window.scrollY:(scrollMemory[state.page]||0);const draft=state.filterDraft;
 if(state.page==='precos'||state.page==='disponibilidade')state.page='precos-datas';
 if(state.page==='manual')c.innerHTML=manualPage();
- if(state.page==='perfil')c.innerHTML=brokerProfilePage();
+ if(state.page==='perfil')c.innerHTML=settingsSectionPage();
 if(state.page==='precos-datas')c.innerHTML=pricesAndDatesPage();
 else if(state.page==='sensivel'&&isAdmin())c.innerHTML=sensitivePage();
 else if(state.page==='acessos'){c.innerHTML=analyticsPage();if(analyticsState.refreshOnEnter){analyticsState.refreshOnEnter=false;loadAnalytics(true);}else if(!analyticsState.loaded&&!analyticsState.loading&&!analyticsState.error)loadAnalytics();}
@@ -4223,6 +4195,7 @@ function setupAlphabetRails(){
  });
 }
 function wire(){
+wireSettings();
 const brokerForm=document.querySelector('#broker-profile-form');
 const brokerPhotoInput=document.querySelector('#broker-profile-photo');
 if(brokerPhotoInput)brokerPhotoInput.onchange=()=>{
