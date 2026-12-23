@@ -1508,7 +1508,7 @@ async function handler(req, res) {
       const oldRows = await oldProfileResponse.json().catch(() => []);
       const old = Array.isArray(oldRows) && oldRows[0] ? oldRows[0] : {};
       const accessLevel = body.accessLevel === undefined ? (cleanAccessLevel(old.access_level) || 'maximo') : cleanAccessLevel(body.accessLevel);
-      const canViewOwnerData = body.canViewOwnerData === undefined ? old.can_view_owner_data !== false : body.canViewOwnerData === true;
+      const canViewOwnerData = accessLevel === 'maximo';
       const allowedHomeIds = body.allowedHomeIds === undefined ? null : cleanAllowedHomeIds(body.allowedHomeIds);
       if (!accessLevel) return res.status(400).json({ error: 'Selecione um nível de acesso válido.' });
       if (allowedHomeIds) {
@@ -1592,13 +1592,13 @@ async function handler(req, res) {
     const email = clean(body.email, 254).toLowerCase();
     const password = String(body.password || '');
     const accessLevel = cleanAccessLevel(body.accessLevel || 'minimo');
-    const canViewOwnerData = body.canViewOwnerData === true;
+    const canViewOwnerData = accessLevel === 'maximo';
     const allowedHomeIds = cleanAllowedHomeIds(body.allowedHomeIds);
     if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Informe nome e e-mail válidos.' });
     if (email === ADMIN_EMAIL) return res.status(400).json({ error: 'Este e-mail já é reservado ao administrador.' });
     if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'A senha inicial deve ter entre 10 e 128 caracteres.' });
     if (!accessLevel) return res.status(400).json({ error: 'Selecione um nível de acesso válido.' });
-    if (!allowedHomeIds.length) return res.status(400).json({ error: 'Autorize pelo menos um anúncio para este acesso.' });
+    if (accessLevel === 'minimo' && !allowedHomeIds.length) return res.status(400).json({ error: 'Autorize pelo menos um anúncio para o nível mínimo.' });
     try { await validateAllowedHomes(allowedHomeIds); }
     catch (error) { return res.status(400).json({ error: error.message }); }
 
