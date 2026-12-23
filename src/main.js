@@ -1352,10 +1352,10 @@ function uxSwipeTabs(mainEl){
    setTimeout(()=>{if(c.isConnected){c.style.transition=''}},340)}
   if(!drag)return;drag=false;
   if(Math.abs(dx)<72)return;
-  const visibleTabOrder=['imoveis','precos-datas'].includes(state.page)?['imoveis','precos-datas']:TAB_ORDER;
+  const visibleTabOrder=['minimo','intermediario'].includes(brokerAccessLevel())?['imoveis','precos-datas']:TAB_ORDER;
    const idx=visibleTabOrder.indexOf(state.page),next=idx+(dx<0?1:-1);
-  if(next<0||next>=TAB_ORDER.length)return;
-  state.page=TAB_ORDER[next];if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}
+  if(next<0||next>=visibleTabOrder.length)return;
+  state.page=visibleTabOrder[next];if(state.page==='precos-datas'){cal.homeId=null;cal.selStart=null;cal.selEnd=null}
   navCompact=false;shell();
  };
  mainEl.addEventListener('pointerup',end,{passive:true});
