@@ -16,19 +16,19 @@ export function settingsIcon(name){
 }
 const row=(icon,title,description,attr)=>'<button type="button" class="settings-row" '+attr+'><span class="settings-icon">'+settingsIcon(icon)+'</span><span class="settings-row-text"><strong>'+title+'</strong><small>'+description+'</small></span><span class="settings-chevron" aria-hidden="true">›</span></button>';
 const section=(title,rows)=>rows?'<section class="settings-group"><h2>'+title+'</h2><div class="settings-rows">'+rows+'</div></section>':'';
-export const navPositions=[['auto','Padrão do aplicativo'],['bottom','Inferior central'],['bottom-left','Inferior esquerda'],['bottom-right','Inferior direita'],['top','Superior central'],['top-left','Superior esquerda'],['top-right','Superior direita']];
+export const navPositions=[['auto','Padrão do aplicativo'],['bottom','Inferior central'],['bottom-left','Inferior esquerda'],['bottom-right','Inferior direita'],['top','Superior central'],['top-left','Superior esquerda'],['top-right','Superior direita'],['left','Lateral esquerda · vertical'],['left-top','Lateral esquerda · superior'],['left-bottom','Lateral esquerda · inferior'],['right','Lateral direita · vertical'],['right-top','Lateral direita · superior'],['right-bottom','Lateral direita · inferior']];
 export function settingsHub({ownerAllowed,analyticsAllowed,toolsAllowed,admin}){
- const general=row('profile','Meu perfil','Foto e informações profissionais','data-settings-section="perfil"')+
- row('palette','Tema e aparência','Tema claro, escuro ou do sistema','data-settings-section="aparencia"')+
- row('access','Acessibilidade','Tamanho da interface','data-settings-section="acessibilidade"');
- const account=row('account','Conta e segurança','Conta conectada e saída','data-settings-section="conta"');
- const navigation=row('nav','Navegação e interface','Posição da barra flutuante','data-settings-section="navegacao"');
+ const profileAndAccount=row('profile','Meu perfil','Foto e informações profissionais','data-settings-section="perfil"')+
+ row('account','Conta e segurança','Conta conectada, trocar de conta e sair','data-settings-section="conta"');
+ const interfaceOptions=row('palette','Tema e aparência','Tema claro, escuro ou do sistema','data-settings-section="aparencia"')+
+ row('access','Acessibilidade','Zoom e tamanho da interface','data-settings-section="acessibilidade"')+
+ row('nav','Navegação e interface','Posição e orientação do menu flutuante','data-settings-section="navegacao"');
  const help=row('book','Manual','Orientações de uso do BancoImob','data-settings-page="manual"')+
  row('tools','Ferramentas','Ações disponíveis para sua conta','data-settings-section="ferramentas"');
  const adminRows=(ownerAllowed?row('building','Proprietários','Gerenciar dados dos proprietários','data-settings-page="proprietarios"'):'')+
  (analyticsAllowed?row('chart','Acessos aos anúncios','Consultar visitas e relatórios','data-settings-page="acessos"'):'')+
  (admin?row('profile','Contas e permissões','Gerenciar equipe e níveis existentes','data-settings-page="equipe"'):'');
- return '<div class="heading"><div><small class="kicker">BANCOIMOB</small><h1>Perfil e configurações</h1></div></div><div class="settings-page">'+section('Geral',general)+section('Conta e segurança',account)+section('Navegação e interface',navigation)+section('Ajuda e ferramentas pessoais',help)+section('Gestão administrativa',adminRows)+'</div>';
+ return '<div class="heading"><div><small class="kicker">BANCOIMOB</small><h1>Perfil e configurações</h1></div></div><div class="settings-page">'+section('Perfil e conta',profileAndAccount)+section('Navegação e interface',interfaceOptions)+section('Ajuda e ferramentas pessoais',help)+section('Gestão administrativa',adminRows)+'</div>';
 }
 export function settingsHeading(title,description){
  return '<div class="settings-backline"><button type="button" data-settings-section="inicio">‹ Voltar às configurações</button></div><div class="heading"><div><small class="kicker">CONFIGURAÇÕES</small><h1>'+title+'</h1><p>'+description+'</p></div></div>';
