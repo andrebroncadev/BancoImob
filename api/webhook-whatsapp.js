@@ -1048,10 +1048,15 @@ async function wahaToEvolution(body) {
   // WAHA/WhatsApp pode entregar o chat principal como @lid e o telefone
   // real em remoteJidAlt. Priorize sempre o PN antes de consultar /lids.
   const candidates = [
+    // NOWEB expõe o telefone real em senderPn; remoteJid pode continuar @lid.
+    rawKey.senderPn,
+    payload._data?.Info?.SenderAlt, // GOWS
     rawKey.remoteJidAlt,
+    rawKey.participantAlt,
+    payload.senderPn,
+    payload.fromAlt,
     rawKey.remoteJid,
     payload.from,
-    payload.fromAlt,
     payload.chatId
   ].filter(value => typeof value === 'string' && value.trim());
   const phoneJid = candidates.find(value =>
