@@ -2763,17 +2763,14 @@ html[data-theme="dark"] .fab-new{box-shadow:0 6px 20px #0009;outline:1px solid #
 
 
 /* Temas independentes: dark (azul original), black (preto) e light (claro). */
-html[data-theme="light"]{color-scheme:light;--theme-bg:#fff;--theme-surface:#eee;--theme-surface-2:#e3e3e3;--theme-surface-3:#d5d5d5;--theme-text:#171717;--theme-muted:#555;--theme-line:#c9c9c9;--theme-gold:#a98232;--theme-ink:#a98232}
-html[data-theme="light"] body{background:#fff!important;color:#171717!important}
-html[data-theme="light"] .profile-menu{background:#fff!important;color:#171717!important;border:1px solid #d5d5d5!important}
-html[data-theme="light"] .profile-menu button{color:#171717!important}
-html[data-theme="light"] .profile-menu button:hover{background:#eee!important}
-html[data-theme="light"] .home-card>.cover{background:#eee!important;border-color:#c9c9c9!important}
-html[data-theme="light"] .btn-menu{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:40px!important;min-width:40px!important;height:38px!important;min-height:38px!important;padding:0!important;border:1px solid #c9b27d!important;border-radius:10px!important;background:#eee!important;color:#8c6b2d!important;line-height:1!important;letter-spacing:0!important}
-
 /* Preto: fundo preto, superfícies castanhas e champanhe, acento dourado. */
-html[data-theme="black"]{color-scheme:dark;--theme-bg:#080706;--theme-surface:#29231d;--theme-surface-2:#352d25;--theme-surface-3:#e8dcc8;--theme-text:#f2e8d8;--theme-muted:#c9bda9;--theme-line:#665746;--theme-gold:#c7a96b;--theme-package:#c7a96b;--theme-select:#e8dcc8;--theme-select-text:#211a13;--theme-range:#514331;--theme-navy:#e8dcc8;--theme-ink:#c7a96b;--theme-red:#d66a70;--theme-green:#70b88c;--surface:#29231d;--surface2:#352d25;--surface-2:#352d25;--line:#665746;--text:#f2e8d8;--muted:#c9bda9;--navy:#e8dcc8}
+html[data-theme="black"]{color-scheme:dark;--theme-bg:#080706;--theme-surface:#29231d;--theme-surface-2:#352d25;--theme-surface-3:#e8dcc8;--theme-text:#f2e8d8;--theme-muted:#c9bda9;--theme-line:#665746;--theme-gold:#c7a96b;--theme-package:#c7a96b;--theme-select:#e8dcc8;--theme-select-text:#211a13;--theme-range:#514331;--theme-navy:#e8dcc8;--theme-ink:#c7a96b;--theme-red:#d66a70;--theme-green:#70b88c;--bg:#080706;--red:#c7a96b;--surface:#29231d;--surface2:#352d25;--surface-2:#352d25;--line:#665746;--text:#f2e8d8;--muted:#c9bda9;--navy:#e8dcc8}
 html[data-theme="black"] body{background:#080706!important;color:#f2e8d8!important}
+html[data-theme="black"] #unifiedSettingsPage{background:#080706!important;color:#f2e8d8!important}
+html[data-theme="black"] #unifiedSettingsPage .usp-back,html[data-theme="black"] #unifiedSettingsPage .usp-item{background:#29231d!important;border-color:#665746!important;color:#f2e8d8!important}
+html[data-theme="black"] #unifiedSettingsPage .usp-item :is(strong,small),html[data-theme="black"] #unifiedSettingsPage .usp-intro,html[data-theme="black"] #unifiedSettingsPage .usp-status{color:#f2e8d8!important}
+html[data-theme="black"] #unifiedSettingsPage .usp-item small{color:#c9bda9!important}
+html[data-theme="black"] #unifiedSettingsPage .usp-action,html[data-theme="black"] #unifiedSettingsPage .usp-theme-item select{background:#352d25!important;border-color:#806c50!important;color:#f2e8d8!important}
 html[data-theme="black"] :is(.sidebar,header,.bottom-nav,.profile-menu){background:#080706!important;border-color:#3b3127!important;color:#f2e8d8!important}
 html[data-theme="black"] :is(.setup-card,.metrics article,.panel,.home-card,.modal,.photo-manager,.settings-rows,.settings-choices,.team-user,.owner-card,.review-card,.analytics-person,.analytics-group-card,.menu,.menu-portal,.dropdown-menu,.ctx-menu,.cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,.broker-profile-panel,.price-manager-modal,.price-record-list,.profile-card,.profile-settings-panel,.team-permission-row){background:#29231d!important;border-color:#665746!important;color:#f2e8d8!important}
 html[data-theme="black"] :is(.home-card,.panel,.modal,.setup-card,.metrics article,.photo-manager,.team-user,.owner-card,.review-card,.analytics-person,.analytics-group-card,.cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,.broker-profile-panel,.price-manager-modal,.price-record-list,.profile-card,.profile-settings-panel,.team-permission-row) :is(h1,h2,h3,b,strong,p,small,label,span,td,th,.field-help){color:#f2e8d8!important}
