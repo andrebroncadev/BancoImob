@@ -3793,6 +3793,59 @@ function openTeamEditModal(user){
   finally{uxUploadDone(form);if(button.isConnected){uxSetBusy(button,false)}}
  };
 }
+
+function openTeamPermissionsModal(user){
+ if(!isAdmin()||!user||user.role==='Administrador')return;
+ const profile=user.profile||{},level=profile.access_level||'maximo';
+ let currentLevel=level;
+ let allowed=[...(profile.allowed_home_ids||[])].map(String);
+ const homes=(state.homes||[]).filter(h=>h&&h.id&&h.ativo!==false);
+ const overlay=document.createElement('div');overlay.className='backdrop';overlay.id='team-permissions-modal';
+ const checked=value=>value?' checked':'';
+ const switchRow=(key,title,description,value,disabled=false)=>'<label class="team-permission-row"><span><b>'+title+'</b><small>'+description+'</small></span><input class="team-permission-switch" type="checkbox" data-permission="'+key+'"'+checked(value)+(disabled?' disabled':'')+'></label>';
+ const homeChoices=()=>homes.length?homes.map(h=>'<label class="team-home-choice"><input type="checkbox" name="permission_home_ids" value="'+safe(h.id)+'"'+checked(allowed.includes(String(h.id)))+'><span>'+safe(h.apelido_privado||h.titulo||'Imóvel')+'</span></label>').join(''):'<p class="field-help">Nenhum anúncio ativo disponível.</p>';
+ overlay.innerHTML='<section class="modal team-permissions-modal" role="dialog" aria-modal="true" aria-labelledby="team-permissions-title"><div class="modal-head"><div><small class="kicker">CONTAS E PERMISSÕES</small><h2 id="team-permissions-title">Permissões do corretor</h2><p>'+safe(profile.display_name||user.name||user.email)+' · '+safe(user.email)+'</p></div><button type="button" class="icon-btn" data-permissions-close aria-label="Fechar">×</button></div><p class="field-help">Os controles seguem os três níveis de acesso já aplicados no BancoImob. Recursos agrupados pelo sistema são ativados em conjunto para manter as regras de segurança consistentes.</p><div class="team-permission-list" id="team-permission-list"></div><details class="team-permission-homes" id="team-permission-homes"><summary>Anúncios autorizados no nível mínimo</summary><button type="button" class="team-home-select-all" data-select-all-home-access>Selecionar todos os anúncios</button><div class="team-home-choices">'+homeChoices()+'</div></details><div class="team-permissions-actions"><button type="button" class="btn secondary" data-edit-full-profile>Editar perfil completo</button><button type="button" class="btn primary" data-save-permissions>Salvar permissões</button></div><p class="field-help" id="team-permissions-feedback">Calendário geral permanece disponível em todos os níveis.</p></section>';
+ document.body.append(overlay);
+ const list=overlay.querySelector('#team-permission-list'),homesBox=overlay.querySelector('#team-permission-homes');
+ const levelFromUI=()=>currentLevel;
+ const render=()=>{
+  const minimum=currentLevel==='minimo',maximum=currentLevel==='maximo';
+  list.innerHTML=
+   switchRow('calendar','Calendário geral','Consultar disponibilidade de todos os imóveis.',true,true)+
+   switchRow('allHomes','Todos os anúncios','Acesso ao catálogo completo, sem seleção individual.',!minimum)+
+   switchRow('prices','Preços e datas','Consultar e administrar valores e períodos.',maximum)+
+   switchRow('internal','Dados internos e proprietários','Ver informações internas e dados dos proprietários.',maximum)+
+   switchRow('operations','Contratos e ferramentas operacionais','Acessar recursos operacionais do BancoImob.',maximum)+
+   switchRow('whatsapp','WhatsApp no perfil','Exibir e utilizar o WhatsApp profissional no perfil.',!minimum);
+  homesBox.hidden=!minimum;homesBox.open=minimum;
+ };
+ const syncFromControls=key=>{
+  const toggles=Object.fromEntries([...list.querySelectorAll('[data-permission]')].map(x=>[x.dataset.permission,x]));
+  if(['prices','internal','operations'].includes(key)){
+   currentLevel=toggles[key].checked?'maximo':'intermediario';
+  }else if(key==='allHomes'||key==='whatsapp'){
+   currentLevel=(toggles.allHomes.checked||toggles.whatsapp.checked)?'intermediario':'minimo';
+  }
+  render();
+ };
+ const close=()=>uxClose(overlay);
+ overlay.querySelector('[data-permissions-close]').onclick=close;
+ overlay.onclick=e=>{if(e.target===overlay)close()};
+ list.addEventListener('change',e=>{const input=e.target.closest('[data-permission]');if(input&&!input.disabled)syncFromControls(input.dataset.permission)});
+ overlay.querySelector('[data-edit-full-profile]').onclick=()=>{close();openTeamEditModal(user)};
+ overlay.querySelector('[data-save-permissions]').onclick=async e=>{
+  const button=e.currentTarget,feedback=overlay.querySelector('#team-permissions-feedback');
+  allowed=[...overlay.querySelectorAll('input[name="permission_home_ids"]:checked')].map(x=>x.value);
+  if(currentLevel==='minimo'&&!allowed.length){feedback.textContent='Selecione pelo menos um anúncio para o nível mínimo.';return}
+  uxSetBusy(button,true,'Salvando…');feedback.textContent='Atualizando permissões…';
+  try{
+   await teamApi('PATCH',{action:'update',userId:user.id,accessLevel:levelFromUI(),allowedHomeIds:currentLevel==='minimo'?allowed:[]});
+   say('Permissões atualizadas.');close();loadTeam();
+  }catch(error){feedback.textContent=error.message;say(error.message,true)}
+  finally{if(button.isConnected)uxSetBusy(button,false)}
+ };
+ render();
+}
 function loadTeam(){
  const host=document.querySelector('#team-list');if(!host)return;
  teamApi('GET').then(j=>{
@@ -3814,7 +3867,7 @@ function loadTeam(){
   host.innerHTML='<input id="team-search" type="search" placeholder="Buscar por nome, e-mail ou WhatsApp…" aria-label="Buscar equipe"><p id="team-count" class="field-help"></p><div id="team-results"></div>';
   host.querySelector('#team-search').addEventListener('input',render);
   host.onclick=async e=>{
-   const edit=e.target.closest('[data-team-edit]');if(edit){const user=users.find(u=>u.id===edit.dataset.teamEdit);if(user)openTeamEditModal(user);return}
+   const edit=e.target.closest('[data-team-edit]');if(edit){const user=users.find(u=>u.id===edit.dataset.teamEdit);if(user)openTeamPermissionsModal(user);return}
    const enter=e.target.closest('[data-team-enter]');if(enter){const user=users.find(u=>u.id===enter.dataset.teamEnter);if(user)enterTeamAccount(user,enter);return}
    const del=e.target.closest('[data-team-delete]');if(del){const user=users.find(u=>u.id===del.dataset.teamDelete);if(user)deleteTeamAccount(user,del);return}
    const toggle=e.target.closest('[data-team-toggle]');if(toggle){const user=users.find(u=>u.id===toggle.dataset.teamToggle);if(!user)return;const active=user.active===false;if(!active&&!confirm('Desativar esta conta? O acesso será interrompido, mas os imóveis e o histórico serão preservados.'))return;toggle.disabled=true;try{await teamApi('PATCH',{action:'update',userId:user.id,active});say(active?'Acesso reativado.':'Acesso desativado.');loadTeam()}catch(error){say(error.message,true);toggle.disabled=false}}
