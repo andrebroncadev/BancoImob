@@ -65,6 +65,21 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const cleanText = value => String(value ?? '').trim().slice(0, 4000);
 const onlyDigits = value => String(value ?? '').replace(/\D/g, '');
 
+
+async function getRuntimeWahaUrl() {
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!base || !secret) return '';
+  try {
+    const response = await fetch(base + '/rest/v1/whatsapp_runtime_config?id=eq.primary&select=waha_api_url&limit=1', {
+      headers: { apikey: secret, Authorization: 'Bearer ' + secret }
+    });
+    const rows = response.ok ? await response.json() : [];
+    const value = Array.isArray(rows) && rows[0] ? String(rows[0].waha_api_url || '') : '';
+    return /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com$/i.test(value) ? value.replace(/\/+$/, '') : '';
+  } catch { return ''; }
+}
+
 function configEnv() {
   const supabaseUrl = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
   const supabaseSecret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
@@ -432,7 +447,7 @@ async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido.' });
 
   let cfg;
-  try { cfg = configEnv(); } catch (error) {
+  try { cfg = configEnv(); cfg.wahaUrl = await getRuntimeWahaUrl() || cfg.wahaUrl; } catch (error) {
     console.error('[BancoImob whatsapp]', error?.message || error);
     return res.status(200).json({ ok: false, error: error.message });
   }
@@ -813,6 +828,27 @@ async function handler(req, res) {
       if (!ownPhones) ownPhones = await ownLeadPhones(cfg, user.id);
       return ownPhones.has(canonicalPhone(telefone));
     };
+
+
+    if (req.method === 'GET' && action === 'waha-url') {
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode consultar a conexão WAHA.' });
+      const rows = await dbRequest(cfg, 'whatsapp_runtime_config?id=eq.primary&select=waha_api_url,updated_at&limit=1');
+      const row = Array.isArray(rows) ? rows[0] : null;
+      return respond(res, 200, { url: row?.waha_api_url || '' });
+    }
+
+    if (req.method === 'POST' && action === 'set-waha-url') {
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode alterar a conexão WAHA.' });
+      const url = String(req.body?.url || '').trim().replace(/\/+$/, '');
+      if (!/^https:\/\/[a-z0-9.-]+\.trycloudflare\.com$/i.test(url)) {
+        return respond(res, 400, { error: 'Informe uma URL HTTPS válida do túnel trycloudflare.com.' });
+      }
+      const saved = await dbRequest(cfg, 'whatsapp_runtime_config', 'POST', {
+        id: 'primary', waha_api_url: url, updated_at: new Date().toISOString(), updated_by: user.id
+      }, 'resolution=merge-duplicates,return=representation');
+      const row = Array.isArray(saved) ? saved[0] : saved;
+      return respond(res, 200, { success: true, url: row?.waha_api_url || url });
+    }
 
     if (req.method === 'GET' && action === 'workspace') {
       // Workspace da equipe, para o BancoLead liberar a membership de quem
