@@ -573,14 +573,15 @@ function showFirstUseExperience(force=false){
   {selectors:['.fab-new[data-new-home]','button[data-new-home]'],kicker:'CADASTRAR',title:'Adicionar um imóvel',body:'Use este botão para cadastrar um novo imóvel e incluir as informações e fotos do anúncio.'},
   {selectors:['#search'],kicker:'LOCALIZAR',title:'Buscar imóveis',body:'Digite nome, apelido ou bairro para encontrar rapidamente um imóvel do catálogo.'},
   {selectors:['.rental-filter-panel > summary'],kicker:'REFINAR',title:'Filtrar a pesquisa',body:'Abra os filtros para combinar datas, capacidade, quartos, localização e orçamento.'},
-  {selectors:['[data-home-card]'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque no card, na foto ou no título para abrir o anúncio e consultar os detalhes do imóvel.'},
-  {selectors:['.bottom-nav [data-page="acessos"]'],kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Aqui você acompanha os acessos aos seus anúncios e a atividade dos visitantes.'}
+  {selectors:['[data-home-card] [data-open-public]','[data-home-card]'],kicker:'ACESSAR',title:'Abrir um imóvel',body:'Toque na foto ou no título destacado para abrir o anúncio e consultar os detalhes do imóvel.'},
+  {selectors:['.bottom-nav button[data-page="acessos"]','button[data-page="acessos"]'],kicker:'ACOMPANHAR',title:'Ver quem acessou',body:'Toque em Acessos para acompanhar quem visitou seus anúncios e consultar a atividade dos visitantes.'}
  ];
  const pickTarget=selectors=>{
   for(const selector of selectors){
    for(const el of document.querySelectorAll(selector)){
     const r=el.getBoundingClientRect(),cs=getComputedStyle(el);
-    if(r.width>0&&r.height>0&&cs.display!=='none'&&cs.visibility!=='hidden'&&!el.closest('[hidden]'))return el;
+    const visible=r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth;
+    if(visible&&cs.display!=='none'&&cs.visibility!=='hidden'&&cs.opacity!=='0'&&!el.closest('[hidden]'))return el;
    }
   }
   return null;
