@@ -672,7 +672,7 @@ async function loadBancoLeadContext(cfg, phoneDigits) {
       : (profile && profile.orcamento_max != null ? Number(profile.orcamento_max) : null);
 
     return {
-      cliente: { nome: String(lead.name || '').slice(0, 120) },
+      cliente: { nome: isPlaceholderLeadName(lead.name, lead.phone) ? null : String(lead.name || '').slice(0, 120) },
       demanda_ja_registrada: profile ? {
         checkin: profile.data_checkin || null,
         checkout: profile.data_checkout || null,
@@ -683,9 +683,20 @@ async function loadBancoLeadContext(cfg, phoneDigits) {
         suites_min: profile.suites_min ?? null,
         localizacoes: Array.isArray(profile.localizacoes) ? profile.localizacoes.slice(0, 12) : [],
         distancia_praia_max_m: profile.distancia_praia_max_m ?? null,
-        orcamento: budgetValue == null ? null : { tipo: budgetType, valor: budgetValue },
+        orcamento: budgetValue == null && profile.orcamento_min == null ? null : {
+          tipo: budgetType,
+          minimo: profile.orcamento_min ?? null,
+          valor: budgetValue
+        },
         comodidades: amenities,
-        observacoes_do_cliente: typeof profile.observacoes === 'string' ? profile.observacoes.slice(0, 800) : null
+        observacoes_do_cliente: typeof profile.observacoes === 'string' ? profile.observacoes.slice(0, 800) : null,
+        atualizado_em: profile.updated_at || null,
+        ultimas_mensagens_registradas: Array.isArray(rules.whatsapp_ultimas_mensagens)
+          ? rules.whatsapp_ultimas_mensagens.slice(-3).map(item => ({
+              role: item && item.role === 'atendente' ? 'atendente' : 'cliente',
+              message: item && typeof item.message === 'string' ? item.message.slice(0, 500) : ''
+            })).filter(item => item.message)
+          : []
       } : null
     };
   } catch (error) {
