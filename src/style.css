@@ -2590,3 +2590,24 @@ html[data-theme="black"] .fux-hint{background:#151515}html[data-theme="black"] .
 html[data-theme="black"] .theme-toggle{background:#101010;color:#fff;border-color:#333}
 
 .sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+
+/* Tema preto: ações principais em champanhe, sem botões brancos estourados. */
+html[data-theme="black"] .btn.primary,
+html[data-theme="black"] .toolbar .view-switch button.active,
+html[data-theme="black"] .view-switch button.active,
+html[data-theme="black"] button[data-new-home],
+html[data-theme="black"] .search-go{background:#cdbb98!important;color:#17130d!important;border-color:#cdbb98!important}
+html[data-theme="black"] .btn.primary :is(svg,span),
+html[data-theme="black"] .view-switch button.active{color:#17130d!important}
+.fux-backdrop{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.74);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.fux-spotlight{position:fixed;inset:0;pointer-events:none;--fux-x:50vw;--fux-y:50vh;--fux-rx:80px;--fux-ry:50px;background:rgba(0,0,0,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%);-webkit-mask-image:radial-gradient(ellipse var(--fux-rx) var(--fux-ry) at var(--fux-x) var(--fux-y),transparent 96%,#000 102%)}
+.fux-target-active{outline:2px solid #d8c49d!important;outline-offset:5px!important;border-radius:10px}
+.fux-guide{position:fixed;z-index:10003;width:min(340px,calc(100vw - 32px));padding:17px 18px 15px;background:#151515;color:#f3ead8;border:1px solid #75664c;border-radius:14px;box-shadow:0 14px 48px rgba(0,0,0,.48)}
+.fux-kicker{font-size:10px;letter-spacing:.13em;font-weight:800;color:#d8c49d}
+.fux-count{float:right;font-size:11px;color:#b7aa91}
+.fux-guide h2{font-size:18px;margin:10px 0 7px;color:#fff4df}
+.fux-guide p{font-size:13px;line-height:1.5;margin:0;color:#d1c7b6}
+.fux-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
+.fux-actions button{min-height:40px;padding:0 14px;border-radius:9px;font-weight:700;cursor:pointer}
+.fux-skip{background:transparent;border:1px solid #514a3d;color:#d1c7b6}
+.fux-next{background:#cdbb98;border:1px solid #cdbb98;color:#17130d}
