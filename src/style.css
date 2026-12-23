@@ -2901,3 +2901,143 @@ html:not([data-theme="dark"]):not([data-theme="black"]) .broker-profile-panel .b
  background:#e1e1e1;border-color:#bdbdbd;
 }
 .team-permission-homes.team-home-access[hidden]{display:none!important}
+
+
+/* Correção visual aplicada aos componentes efetivamente renderizados pelo app. */
+:root{
+ --ui-lightgray:#ededed;
+ --ui-lightgray-border:#c9c9c9;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) :is(
+ .cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,
+ .broker-profile-panel,.broker-doc-preview,.crop-preview,.import-gallery-preview,
+ .draft-preview-title,.price-manager-modal,.price-record-list
+){
+ background:var(--ui-lightgray)!important;
+ border-color:var(--ui-lightgray-border)!important;
+ color:#282828!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) :is(
+ .cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,
+ .broker-profile-panel,.broker-doc-preview,.price-manager-modal
+) :is(h2,h3,b,label,p,small,.field-help){
+ color:#303030;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) :is(
+ .cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,
+ .broker-profile-panel,.price-manager-modal
+) :is(input,select,textarea){
+ background:#fff!important;border-color:#c7c7c7!important;color:#252525!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) :is(
+ .menu,.profile-menu,.cal-home-picker,.cal-price-choice,.price-manager-modal
+){
+ box-shadow:0 14px 36px #0003;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .menu{
+ background:#ededed!important;border-color:#c9c9c9!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .menu button{
+ color:#292929!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .menu button:hover,
+html:not([data-theme="dark"]):not([data-theme="black"]) .profile-menu button:hover{
+ background:#dcdcdc!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .btn-menu{
+ display:inline-flex!important;align-items:center!important;justify-content:center!important;
+ min-width:40px;min-height:36px;padding:6px 9px!important;
+ background:#ededed!important;border:1px solid #c9c9c9!important;
+ color:#777!important;line-height:1!important;letter-spacing:2px;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .home-card>.cover,
+html:not([data-theme="dark"]):not([data-theme="black"]) .cards-list .home-card>.cover{
+ background:#ededed!important;border:1px solid #c9c9c9!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) :is(.draft-preview-title,.import-gallery-preview){
+ background:#ededed!important;border-color:#c9c9c9!important;color:#303030!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .cal-home-list button{
+ background:#e3e3e3!important;border-color:#c9c9c9!important;color:#292929!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .cal-alpha-rail{
+ background:#e6e6e6!important;border:1px solid #c9c9c9!important;color:#303030!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .cal-alpha-letters button.is-current{
+ background:#555b63!important;color:#fff!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .cal-alpha-letters button.is-active{
+ background:#b49350!important;color:#171717!important;
+}
+html:not([data-theme="dark"]):not([data-theme="black"]) .cal-alpha-preview{
+ background:#555b63!important;color:#fff!important;
+}
+/* O "+" precisa ficar fisicamente acima e afastado do botão Filtros. */
+.fab{z-index:80!important}
+.fab-filters{z-index:81!important;bottom:calc(82px + env(safe-area-inset-bottom,0px))!important}
+.fab-new{z-index:82!important;bottom:calc(148px + env(safe-area-inset-bottom,0px))!important}
+@media(max-width:700px){
+ .fab-filters{right:16px!important;bottom:calc(82px + env(safe-area-inset-bottom,0px))!important}
+ .fab-new{right:16px!important;bottom:calc(148px + env(safe-area-inset-bottom,0px))!important;width:56px!important;height:56px!important}
+}
+/* Dark mode: grafite + dourado RE/MAX/BancoImob como destaque. */
+html[data-theme="dark"]{
+ color-scheme:dark;
+ --theme-bg:#171717;--theme-surface:#222222;--theme-surface-2:#2e2e2e;--theme-surface-3:#3a3a3a;
+ --theme-text:#f5f2eb;--theme-muted:#d0cbc0;--theme-line:#68645c;
+ --theme-gold:#d7b66a;--theme-package:#d7b66a;--theme-select:#594a2b;--theme-select-text:#fff7e2;
+ --theme-range:#493d26;--theme-navy:#e8d4a3;--theme-ink:#b49350;
+ --theme-red:#e17a7a;--theme-green:#75b88b;
+ --surface:#222222;--surface2:#2e2e2e;--surface-2:#2e2e2e;--line:#68645c;--text:#f5f2eb;--muted:#d0cbc0;--navy:#e8d4a3;
+}
+html[data-theme="dark"] body{background:#171717!important;color:#f5f2eb!important}
+html[data-theme="dark"] :is(.sidebar,header,.setup-card,.metrics article,.panel,.home-card,.modal,.photo-manager,.settings-rows,.settings-choices,.bottom-nav,.profile-menu,.team-user,.owner-card,.review-card,.analytics-person,.analytics-group-card,.menu,.menu-portal,.dropdown-menu,.cal-panel,.cal-editor,.cal-select-panel,.cal-home-picker,.cal-price-choice,.broker-profile-panel,.price-manager-modal){
+ background:#222!important;border-color:#68645c!important;color:#f5f2eb!important;
+}
+html[data-theme="dark"] :is(.card,.card-body,.card-foot,.cal-home-list button,.team-home-choice,.team-home-select-all,.settings-row,.settings-choice,.settings-action,.btn.secondary,.tabs){
+ background:#303030!important;color:#f5f2eb!important;border-color:#777064!important;
+}
+html[data-theme="dark"] :is(.btn.primary,.fab-new,.fab-filters.is-open,.btn-menu[aria-expanded="true"]){
+ background:#b49350!important;color:#17130b!important;border-color:#d7b66a!important;
+}
+html[data-theme="dark"] :is(.fab-filters,.btn.secondary,.btn-menu){
+ border-color:#8c784d!important;
+}
+html[data-theme="dark"] :is(.nav.active,.welcome,.team-level-badge){
+ background:#3b3222!important;color:#f1d99f!important;border-color:#b49350!important;
+}
+html[data-theme="dark"] :is(.kicker,.package-tag,.text-btn,.breadcrumb button,.bottom-nav .nav.active,.cal-home-picker-btn,.team-settings-btn){
+ color:#d7b66a!important;
+}
+html[data-theme="dark"] :is(input,select,textarea,.form input,.form select,.form textarea,.toolbar input,.toolbar select){
+ background:#292929!important;color:#f5f2eb!important;border-color:#777064!important;
+}
+html[data-theme="dark"] :is(.menu button,.profile-menu button){color:#f5f2eb!important}
+html[data-theme="dark"] :is(.menu button:hover,.profile-menu button:hover){background:#3b3222!important;color:#f1d99f!important}
+html[data-theme="dark"] :is(.home-card>.cover,.cards-list .home-card>.cover,.draft-preview-title,.import-gallery-preview,.broker-doc-preview,.crop-preview){
+ background:#2e2e2e!important;border-color:#8c784d!important;color:#f1d99f!important;
+}
+html[data-theme="dark"] .btn-menu{
+ display:inline-flex!important;align-items:center!important;justify-content:center!important;
+ min-width:40px;min-height:36px;color:#d7b66a!important;background:#2e2e2e!important;
+ border:1px solid #8c784d!important;line-height:1!important;
+}
+html[data-theme="dark"] .cal-day.is-start,
+html[data-theme="dark"] .cal-day.is-end,
+html[data-theme="dark"] .cal-day.is-in-range{
+ background:#594a2b!important;border-color:#d7b66a!important;color:#fff7e2!important;
+}
+html[data-theme="dark"] .team-permission-row{background:#303030!important;border-color:#777064!important}
+html[data-theme="dark"] .team-permission-row b{color:#f5f2eb!important}
+html[data-theme="dark"] .team-permission-row small{color:#d0cbc0!important}
+html[data-theme="dark"] .team-permission-switch:checked{background:#b49350!important;border-color:#d7b66a!important}
+html[data-theme="dark"] .team-permission-switch:checked:before{background:#17130b!important}
+html[data-theme="black"]{
+ --theme-gold:#d7b66a;--theme-navy:#e8d4a3;--theme-ink:#b49350;--theme-muted:#d0cbc0;
+ --theme-line:#68645c;--theme-select:#594a2b;--theme-select-text:#fff7e2;
+}
+html[data-theme="black"] :is(.fab-new,.fab-filters.is-open,.btn.primary){
+ background:#b49350!important;color:#17130b!important;border-color:#d7b66a!important;
+}
+html[data-theme="black"] :is(.kicker,.package-tag,.text-btn,.breadcrumb button,.bottom-nav .nav.active,.team-settings-btn){color:#d7b66a!important}
+html[data-theme="black"] .team-permission-switch:checked{background:#b49350!important;border-color:#d7b66a!important}
