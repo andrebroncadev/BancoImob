@@ -1029,14 +1029,15 @@ async function handler(req, res) {
         let text = message.replace(/\{nome\}/gi, firstName);
         // Personalização por conversa/contexto/qualificação: com contexto,
         // o Gemini escreve a mensagem daquele lead (instrução do Andre:
-        // reativação hoje, véspera de Natal). Falhou, vai o modelo.
+        // reativação; sem menção a datas festivas salvo ordem expressa do André). Falhou, vai o modelo.
         const contexto = String(r?.contexto || '').trim().slice(0, 1200);
         if (contexto && process.env.GEMINI_API_KEY) {
           try {
             const raw = await askGemini({ geminiKey: process.env.GEMINI_API_KEY },
               'Você é o André, corretor de locação de temporada em Juquehy, escrevendo no WhatsApp como você mesmo (nunca diga que é IA). ' +
-              'Escreva UMA mensagem curta de reativação para este lead que parou de responder. Hoje é véspera de Natal (24/12): pode desejar boas festas de leve, sem forçar. ' +
+              'Escreva UMA mensagem curta de reativação para este lead que parou de responder. Não mencione Natal, festas nem datas comemorativas: é um dia normal de atendimento. ' +
               'Use o contexto dele (período, pessoas, orçamento, localização) de forma natural, sem inventar imóvel nem preço, e termine com uma pergunta fácil de responder. ' +
+              'IMPORTANTE (regra do André): nunca pergunte "se ainda busca aquela casa" nem trate a locação como algo distante ou encerrado — isso afasta o cliente do atendimento e da expectativa de vir. Fale como quem já está cuidando dele: "o imóvel que te enviei", "como anda sua busca", assumindo que a viagem está de pé e que vocês estão no meio do caminho juntos. ' +
               'Tom humano e direto, no máximo 3 frases curtas, sem emoji em excesso (no máximo um). ' +
               'Responda só JSON: {"mensagem":"..."}.\n\nLead: ' + String(r?.nome || firstName) + '\nContexto: ' + contexto + '\nMensagem-base de referência: ' + text);
             const parsed = extractJson(raw);
