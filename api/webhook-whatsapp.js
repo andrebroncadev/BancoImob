@@ -1022,6 +1022,43 @@ async function handler(req, res) {
       return respond(res, 200, await derivedBotGlobal(cfg));
     }
 
+    if (req.method === 'POST' && action === 'pending-7d') {
+      // Pendentes dos últimos 7 dias no WAHA: última mensagem do lead sem
+      // resposta nossa, ou nossa sem retorno há mais de 24h. Só admin.
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode consultar pendentes.' });
+      const phones = (Array.isArray(req.body?.phones) ? req.body.phones : []).slice(0, 60)
+        .map(x => validBrPhone(x)).filter(Boolean);
+      const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+      if (!wahaUrl) return respond(res, 503, { error: 'Endereço do túnel WAHA não configurado.' });
+      const wahaKey = process.env.WAHA_API_KEY || '';
+      const session = process.env.WAHA_SESSION || 'default';
+      const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+      const pending = [];
+      for (let i = 0; i < phones.length; i += 6) {
+        await Promise.all(phones.slice(i, i + 6).map(async phone => {
+          try {
+            const r = await fetch(wahaUrl + '/api/' + encodeURIComponent(session) + '/chats/' + encodeURIComponent(phone + '@c.us') + '/messages?limit=20&downloadMedia=false',
+              { headers: wahaKey ? { 'X-Api-Key': wahaKey } : {}, signal: AbortSignal.timeout(15000) });
+            if (!r.ok) return;
+            const rows = await r.json().catch(() => null);
+            if (!Array.isArray(rows)) return;
+            const msgs = rows.filter(m => typeof m?.body === 'string' && m.body.trim())
+              .map(m => ({ fromMe: m.fromMe === true, body: m.body.trim().slice(0, 300), ts: (m.timestamp || 0) * 1000 }))
+              .filter(m => m.ts >= cutoff).sort((a, b) => a.ts - b.ts);
+            if (!msgs.length) return;
+            const last = msgs[msgs.length - 1];
+            const waitingUs = !last.fromMe;
+            const noReply = last.fromMe && Date.now() - last.ts > 24 * 3600 * 1000;
+            if (!waitingUs && !noReply) return;
+            pending.push({ telefone: phone, motivo: waitingUs ? 'aguardando nossa resposta' : 'sem retorno há mais de 24h',
+              ultima_em: new Date(last.ts).toISOString(),
+              resumo: msgs.slice(-6).map(m => (m.fromMe ? 'Nós: ' : 'Lead: ') + m.body).join(' | ').slice(0, 900) });
+          } catch { /* lead sem conversa acessível fica fora */ }
+        }));
+      }
+      return respond(res, 200, { success: true, pending });
+    }
+
     if (req.method === 'POST' && action === 'broadcast') {
       // Mensagem para vários leads (reativação/boas festas), só admin.
       // { message, recipients: [{ telefone, nome }] } — {nome} vira o
@@ -1052,7 +1089,7 @@ async function handler(req, res) {
               'Use o contexto dele (período, pessoas, orçamento, localização) de forma natural, sem inventar imóvel nem preço, e termine com uma pergunta fácil de responder. ' +
               'IMPORTANTE (regra do André): nunca pergunte "se ainda busca aquela casa" nem trate a locação como algo distante ou encerrado — isso afasta o cliente do atendimento e da expectativa de vir. Fale como quem já está cuidando dele: "o imóvel que te enviei", "como anda sua busca", assumindo que a viagem está de pé e que vocês estão no meio do caminho juntos. ' +
               'Tom humano e direto, no máximo 3 frases curtas, sem emoji em excesso (no máximo um). Português correto, sem erro de digitação nem acento inventado. ' +
-              'Responda só JSON: {"mensagem":"..."}.\n\nLead: ' + String(r?.nome || firstName) + '\nContexto: ' + contexto + '\nMensagem-base de referência: ' + text);
+              'Responda só JSON: {"mensagem":"..."}.\n\nLead: ' + String(r?.nome || firstName) + '\nContexto: ' + contexto + '\nInstrução do André para esta mensagem: ' + text);
             const parsed = extractJson(raw);
             if (parsed?.mensagem && String(parsed.mensagem).trim()) text = String(parsed.mensagem).trim().slice(0, 900);
           } catch { /* mantém o modelo */ }
