@@ -625,8 +625,8 @@ function showFirstUseExperience(force=false){
   spotlight.style.display='';
   panel.style.transform='';
   focusLayer.replaceChildren();
-  const w=Math.max(1,window.innerWidth),h=Math.max(1,window.innerHeight);
-  const rects=targets.map(el=>({el,r:el.getBoundingClientRect(),cs:getComputedStyle(el)})).filter(x=>x.r.width>0&&x.r.height>0);
+  const zoomW=parseFloat(document.body.style.zoom)||1,w=Math.max(1,window.innerWidth/zoomW),h=Math.max(1,window.innerHeight/zoomW);
+  const zoom=parseFloat(document.body.style.zoom)||1;const rects=targets.map(el=>{const b=el.getBoundingClientRect();return{el,r:{left:b.left/zoom,top:b.top/zoom,right:b.right/zoom,bottom:b.bottom/zoom,width:b.width/zoom,height:b.height/zoom},cs:getComputedStyle(el)}}).filter(x=>x.r.width>0&&x.r.height>0);
   if(!rects.length){spotlight.style.display='none';return}
   const holes=rects.map(({el,r,cs})=>{
    const pad=5,x=Math.max(0,r.left-pad),y=Math.max(0,r.top-pad);
@@ -660,10 +660,10 @@ function showFirstUseExperience(force=false){
   const mask='url("data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)+'")';
   spotlight.style.webkitMaskImage=mask;spotlight.style.maskImage=mask;
   const r=rects[0].r;
-  const width=Math.min(340,innerWidth-32),left=Math.max(16,Math.min(innerWidth-width-16,r.left+r.width/2-width/2));
+  const width=Math.min(340,w-32),left=Math.max(16,Math.min(w-width-16,r.left+r.width/2-width/2));
   const panelHeight=panel.getBoundingClientRect().height||190,gap=14;
   const below=r.bottom+gap,above=r.top-panelHeight-gap;
-  const top=below+panelHeight<=innerHeight-12?below:above>=12?above:Math.max(12,Math.min(innerHeight-panelHeight-12,below));
+  const top=below+panelHeight<=h-12?below:above>=12?above:Math.max(12,Math.min(h-panelHeight-12,below));
   panel.style.left=left+'px';panel.style.top=top+'px';
  };
  placeCurrent=place;
@@ -671,7 +671,8 @@ function showFirstUseExperience(force=false){
   if(index>=steps.length){finish();return}
   const step=steps[index];
   targets=findTargets(step);
-  if(targets.length===1)targets[0].scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
+  if(!targets.length){index++;render();return}
+  if(targets.length===1&&getComputedStyle(targets[0]).position!=='fixed')targets[0].scrollIntoView({behavior:'auto',block:'center',inline:'nearest'});
   panel.innerHTML='<small class="fux-kicker">'+step.kicker+'</small><span class="fux-count">'+(index+1)+' de '+steps.length+'</span><h2 id="fux-title">'+step.title+'</h2><p>'+step.body+'</p><div class="fux-actions"><button type="button" class="fux-skip" data-fux-skip>Pular</button><button type="button" class="fux-next" data-fux-next>'+(index===steps.length-1?'Concluir':'Próximo →')+'</button></div>';
   overlay.replaceChildren(spotlight,focusLayer,panel);
   let attempts=0;
@@ -1444,7 +1445,7 @@ function applyPersonalPreferences(){
   personalPreferences.theme ||= ['light','dark','black','system'].includes(fallbackTheme)?fallbackTheme:'light';
  }
  const position=navPositions.some(([v])=>v===personalPreferences.position)?personalPreferences.position:'auto';
- document.documentElement.dataset.navPosition=position;
+ document.documentElement.dataset.navPosition=position==='auto'?'bottom':position;
  const theme=personalPreferences.theme||'light';
  applyTheme(theme==='system'?(systemTheme.matches?'dark':'light'):theme);
 }
