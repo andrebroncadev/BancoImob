@@ -957,6 +957,39 @@ async function handler(req, res) {
       return respond(res, 200, await derivedBotGlobal(cfg));
     }
 
+    if (req.method === 'POST' && action === 'broadcast') {
+      // Mensagem para vários leads (reativação/boas festas), só admin.
+      // { message, recipients: [{ telefone, nome }] } — {nome} vira o
+      // primeiro nome de cada um. Envia um a um pelo WAHA, com respiro.
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode enviar mensagem para todos.' });
+      const message = String(req.body?.message || '').trim().slice(0, 2000);
+      const recipients = Array.isArray(req.body?.recipients) ? req.body.recipients.slice(0, 60) : [];
+      if (!message || !recipients.length) return respond(res, 400, { error: 'Informe a mensagem e ao menos um destinatário.' });
+      const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+      if (!wahaUrl) return respond(res, 503, { error: 'Endereço do túnel WAHA não configurado.' });
+      const wahaKey = process.env.WAHA_API_KEY || '';
+      const session = process.env.WAHA_SESSION || 'default';
+      const results = [];
+      for (const r of recipients) {
+        const phone = validBrPhone(r?.telefone || '');
+        const firstName = String(r?.nome || '').trim().split(/\s+/)[0] || '';
+        if (!phone) { results.push({ nome: String(r?.nome || ''), ok: false, error: 'telefone inválido' }); continue; }
+        const text = message.replace(/\{nome\}/gi, firstName);
+        try {
+          const resp = await fetch(wahaUrl + '/api/sendText', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(wahaKey ? { 'X-Api-Key': wahaKey } : {}) },
+            body: JSON.stringify({ session, chatId: phone + '@c.us', text }),
+            signal: AbortSignal.timeout(20000)
+          });
+          if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
+          results.push({ nome: String(r?.nome || ''), ok: true });
+        } catch (e) { results.push({ nome: String(r?.nome || ''), ok: false, error: String(e?.message || e).slice(0, 120) }); }
+        await sleep(1200);
+      }
+      return respond(res, 200, { success: true, sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, results });
+    }
+
     if (req.method === 'POST' && (action === 'set-all' || action === 'set-global')) {
       // Chavinha geral (I/O): ação em MASSA nos individuais, não trava.
       // ON liga todos os elegíveis (não finalizados, telefone válido);
