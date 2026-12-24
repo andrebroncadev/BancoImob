@@ -56,7 +56,7 @@ document.addEventListener('change',e=>{
 },true);
 /* TEMA: sem botão flutuante (ele ficava por cima da barra inferior). O
  * controle vive no menu de perfil, aberto pelo avatar na navegação. */
-function applyTheme(theme){const root=document.documentElement;const selected=['light','dark','black'].includes(theme)?theme:'light';root.dataset.theme=selected;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=selected==='black'?'#000000':selected==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=selected==='light'?'☾ Tema azul-escuro':selected==='dark'?'◐ Tema preto':'☀ Tema claro'});}
+function applyTheme(theme){const root=document.documentElement;const selected=['light','dark','black'].includes(theme)?theme:'light';root.dataset.theme=selected;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=selected==='black'?'#000000':selected==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=selected==='light'?'☾ Tema azul-escuro':selected==='dark'?'◐ Ultra Dark':'☀ Tema claro'});}
 /* Troca de tema como buraquinho negro/luz: a escuridão (ou a claridade)
  * nasce do botão lua/sol e toma a tela em círculo. View Transitions
  * quando disponível; sem ela, um círculo da cor do tema novo expande e

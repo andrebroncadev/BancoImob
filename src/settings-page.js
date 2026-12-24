@@ -34,7 +34,7 @@ export function settingsHeading(title,description){
  return '<div class="settings-backline"><button type="button" data-settings-section="inicio">‹ Voltar às configurações</button></div><div class="heading"><div><small class="kicker">CONFIGURAÇÕES</small><h1>'+title+'</h1><p>'+description+'</p></div></div>';
 }
 export function appearanceControls(choice){
- return section('Tema', [['light','Claro'],['dark','Azul-escuro'],['black','Preto'],['system','Do sistema']].map(([value,label])=>'<label class="settings-choice"><input type="radio" name="settings-theme" value="'+value+'" '+(choice===value?'checked':'')+'> '+label+'</label>').join(''));
+ return section('Tema', [['light','Claro'],['dark','Azul-escuro'],['black','Ultra Dark'],['system','Do sistema']].map(([value,label])=>'<label class="settings-choice"><input type="radio" name="settings-theme" value="'+value+'" '+(choice===value?'checked':'')+'> '+label+'</label>').join(''));
 }
 export function navigationControls(choice){
  return section('Posição do menu', '<div class="settings-nav-grid">'+navPositions.map(([value,label])=>'<label class="settings-choice settings-nav-choice"><input type="radio" name="settings-position" value="'+value+'" '+(choice===value?'checked':'')+'><span class="settings-nav-preview" data-position="'+value+'" aria-hidden="true"><i></i></span><span class="settings-nav-label">'+label+'</span></label>').join('')+'</div>');
