@@ -708,6 +708,10 @@ async function handler(req, res) {
       reply = reply.replace(new RegExp(escapedTitle, 'gi'), 'essa opção');
     }
 
+    // Trava dura: emoji afetivo nunca sai, mesmo se o modelo insistir.
+    reply = reply.replace(/[\u2764\uFE0F\u{1F495}-\u{1F49F}\u{1F618}\u{1F60D}\u{1F970}\u{1F917}\u{1F48B}]/gu, '').replace(/\s{2,}/g, ' ').trim();
+    if (!reply) reply = 'Perfeito! Qualquer coisa que precisar por aqui, é só me chamar.';
+
     stage = 'saving reply';
     await saveMessage(cfg, telefone, 'model', reply);
     const leadUpdate = { telefone, updated_at: new Date().toISOString() };
