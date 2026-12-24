@@ -161,20 +161,28 @@ html[data-nav-position="bottom"] .layout>.main{padding-bottom:calc(104px + env(s
  html[data-nav-position="bottom"] .fab-filters{bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
 }
 
-/* Andre 24/12 — modo preto sem o amarronzado (#352d25/#665746):
- * fundos, painéis e molduras em preto igual ao fundo; botões e
- * cartões em marfim/champanhe com texto escuro. Celular e notebook. */
-html[data-theme="black"]{--theme-surface:#080706;--theme-surface-2:#0d0c0a;--theme-line:#2a2a2a;--surface:#080706;--surface2:#0d0c0a;--surface-2:#0d0c0a;--line:#2a2a2a}
-html[data-theme="black"] :is(.settings-rows,.settings-choices,.settings-group,.cal-select-panel,.cal-home-picker,.cal-home-list,.cal-home-list-indexed,.panel,.modal,.home-card,.profile-menu,.bottom-nav,.menu,.menu-portal,.ctx-menu,.dropdown-menu,.broker-profile-panel,.profile-settings-panel,.cal-panel,.cal-editor,.setup-card,.metrics article,.team-user,.owner-card,.review-card,.analytics-person,.analytics-group-card,#unifiedSettingsPage,#unifiedSettingsPage .usp-item){
- background:#080706!important;border-color:#2a2a2a!important}
-html[data-theme="black"] :is(.settings-row,.settings-action,.settings-choice,.cal-home-list button,.btn.secondary,.card-foot button,.table-wrap button,.tabs,.fab-filters,.btn-menu,.team-home-choice,.team-home-select-all,.team-settings-btn,.reservation-row,.price-record,#unifiedSettingsPage .usp-action,#unifiedSettingsPage .usp-theme-item select){
- background:#e8dcc8!important;color:#211a13!important;border-color:#c7a96b!important}
-html[data-theme="black"] :is(.settings-row,.settings-action,.settings-choice,.cal-home-list button) :is(strong,small,span,b,label){color:#211a13!important}
+/* Andre 24/12 — modo preto decente: fundo preto, superfícies
+ * neutras escuras, texto marfim, champanhe só como acento.
+ * Sem o amarronzado #352d25/#665746 e sem cartão claro estourando. */
+html[data-theme="black"]{--theme-bg:#080808;--theme-surface:#141414;--theme-surface-2:#1c1c1c;--theme-surface-3:#262626;--theme-text:#f2ead9;--theme-muted:#b8b0a0;--theme-line:#333333;--theme-gold:#c7a96b;--theme-navy:#e8dcc8;--theme-ink:#c7a96b;--theme-select:#e8dcc8;--theme-select-text:#1a160f;--theme-range:#3a352b;--bg:#080808;--surface:#141414;--surface2:#1c1c1c;--surface-2:#1c1c1c;--line:#333333;--text:#f2ead9;--muted:#b8b0a0;--navy:#e8dcc8}
+html[data-theme="black"] body{background:#080808!important;color:#f2ead9!important}
+html[data-theme="black"] :is(.settings-rows,.settings-choices,.settings-group,.cal-select-panel,.cal-home-picker,.cal-home-list,.panel,.modal,.profile-menu,.menu,.menu-portal,.ctx-menu,.dropdown-menu,.broker-profile-panel,.profile-settings-panel,.cal-panel,.cal-editor,.setup-card,.metrics article,.team-user,.owner-card,.review-card,.analytics-person,.analytics-group-card,#unifiedSettingsPage){
+ background:#141414!important;border-color:#333333!important;color:#f2ead9!important}
+html[data-theme="black"] :is(.home-card,.bottom-nav,#unifiedSettingsPage .usp-item){
+ background:#141414!important;border-color:#333333!important;color:#f2ead9!important;box-shadow:none!important}
 html[data-theme="black"] .home-card>.card-body,html[data-theme="black"] .cards-list .home-card>.card-body{
- background:#e8dcc8!important;color:#211a13!important}
-html[data-theme="black"] .home-card>.card-body :is(h3,p,b,strong,small,span,dd,dt){color:#211a13!important}
-html[data-theme="black"] .home-card{border-color:#2a2a2a!important;box-shadow:none!important}
-html[data-theme="black"] :is(.nav.active,.welcome,.team-level-badge,.profile-menu button:hover,.menu button:hover,.menu-portal button:hover,.ctx-menu button:hover){background:#e8dcc8!important;color:#211a13!important}
-html[data-theme="black"] .bottom-nav .nav.active{color:#211a13!important}
-html[data-theme="black"] :is(input,select,textarea){background:#0d0c0a!important;border-color:#2a2a2a!important;color:#f2e8d8!important}
+ background:#141414!important;color:#f2ead9!important}
+html[data-theme="black"] .home-card>.card-body :is(h3,p,b,strong,small,span,dd,dt){color:#f2ead9!important}
+html[data-theme="black"] :is(.settings-row,.settings-action,.settings-choice,.cal-home-list button,.btn.secondary,.card-foot button,.table-wrap button,.tabs,.fab-filters,.btn-menu,.team-home-choice,.team-home-select-all,.team-settings-btn,.reservation-row,.price-record,#unifiedSettingsPage .usp-action,#unifiedSettingsPage .usp-theme-item select){
+ background:#1c1c1c!important;color:#f2ead9!important;border:1px solid #3d3d3d!important}
+html[data-theme="black"] :is(.settings-row,.settings-action,.settings-choice,.cal-home-list button) :is(strong,small,span,b,label){color:#f2ead9!important}
+html[data-theme="black"] :is(.settings-row:hover,.settings-action:hover,.settings-choice:hover,.cal-home-list button:hover,.profile-menu button:hover,.menu button:hover,.menu-portal button:hover,.ctx-menu button:hover){
+ background:#262626!important;color:#f2ead9!important}
+html[data-theme="black"] :is(.btn.primary,.fab-new,.fab-filters.is-open){
+ background:#e8dcc8!important;color:#1a160f!important;border:1px solid #c7a96b!important}
+html[data-theme="black"] :is(.nav.active,.welcome,.team-level-badge){background:#262626!important;color:#e8dcc8!important;border-color:#c7a96b!important}
+html[data-theme="black"] .bottom-nav .nav.active{color:#e8dcc8!important}
+html[data-theme="black"] .bottom-nav .nav{color:#b8b0a0!important}
+html[data-theme="black"] :is(input,select,textarea){background:#0d0d0d!important;border-color:#3d3d3d!important;color:#f2ead9!important}
 html[data-theme="black"] .settings-choice input{accent-color:#c7a96b}
+html[data-theme="black"] :is(.kicker,.text-btn,.breadcrumb button,.cal-home-picker-btn){color:#c7a96b!important}
