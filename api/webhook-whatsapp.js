@@ -24,6 +24,58 @@ export const config = { maxDuration: 60 };
  * Rota: POST /api/webhook-whatsapp
  * Código original preservado abaixo, isolado nesta seção.
  * ========================================================================== */
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function getRuntimeWahaUrl() {
+  const base = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '';
+  if (!base || !secret) return '';
+  try {
+    const response = await fetch(base + '/rest/v1/whatsapp_runtime_config?id=eq.primary&select=waha_api_url&limit=1', {
+      headers: { apikey: secret, Authorization: 'Bearer ' + secret }
+    });
+    const rows = response.ok ? await response.json() : [];
+    const value = Array.isArray(rows) && rows[0] ? String(rows[0].waha_api_url || '') : '';
+    return /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com$/i.test(value) ? value.replace(/\/+$/, '') : '';
+  } catch { return ''; }
+}
+async function askGemini(cfg, prompt) {
+  const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+  const requestModel = async modelName => {
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.geminiKey },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { maxOutputTokens: 900, responseMimeType: 'application/json' }
+      }),
+      signal: AbortSignal.timeout(22000)
+    });
+    const result = await response.json().catch(() => ({}));
+    return { response, result, model: modelName };
+  };
+  let attempt;
+  try {
+    attempt = await requestModel(model);
+  } catch (error) {
+    const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
+    if (!timedOut || !fallbackModel || fallbackModel === model) throw error;
+    attempt = await requestModel(fallbackModel);
+  }
+  if (!attempt.response.ok && [404, 429, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
+    attempt = await requestModel(fallbackModel);
+  }
+  if (!attempt.response.ok) {
+    const providerMessage = attempt.result?.error?.message || attempt.result?.error?.status || ('HTTP ' + attempt.response.status);
+    throw new Error('Gemini HTTP ' + attempt.response.status + ': ' + providerMessage);
+  }
+  return (attempt.result.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('\n').trim();
+}
+function extractJson(raw) {
+  const text = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try { return JSON.parse(text); } catch { return null; }
+}
+
 const handleEvolutionWebhook = (() => {
 /* Webhook do agente de WhatsApp do BancoImob via Evolution API v2.
  *
