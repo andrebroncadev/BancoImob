@@ -1117,7 +1117,7 @@ async function wahaToEvolution(body) {
   // Fallback: consultar o mapeamento LID -> PN mantido pelo WAHA.
   if (!phoneJid && from.endsWith('@lid')) {
     try {
-      const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\\/+$/, '');
+      const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
       const session = process.env.WAHA_SESSION || String(body.session || 'default');
       if (wahaUrl) {
         const r = await fetch(wahaUrl + '/api/' + encodeURIComponent(session) + '/lids/' + encodeURIComponent(from), {
