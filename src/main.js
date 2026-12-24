@@ -56,7 +56,7 @@ document.addEventListener('change',e=>{
 },true);
 /* TEMA: sem botão flutuante (ele ficava por cima da barra inferior). O
  * controle vive no menu de perfil, aberto pelo avatar na navegação. */
-function applyTheme(theme){const root=document.documentElement;const selected=['light','dark','black'].includes(theme)?theme:'light';root.dataset.theme=selected;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=selected==='black'?'#000000':selected==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=selected==='light'?'☾ Tema azul-escuro':selected==='dark'?'◐ Ultra Dark':'☀ Tema claro'});}
+function applyTheme(theme){const root=document.documentElement;const selected=['light','dark','black','navy-light'].includes(theme)?theme:'light';root.dataset.theme=selected==='navy-light'?'dark':selected;root.dataset.palette=selected==='navy-light'?'light-blue':'default';root.dataset.themeChoice=selected;const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=selected==='black'?'#080808':selected==='navy-light'?'#131b26':selected==='dark'?'#222326':'#ffffff';document.querySelectorAll('#profile-theme,#about-theme').forEach(label=>{label.textContent=selected==='light'?'☾ Tema azul-escuro':selected==='dark'?'◐ Ultra Dark':'☀ Tema claro'});}
 /* Troca de tema como buraquinho negro/luz: a escuridão (ou a claridade)
  * nasce do botão lua/sol e toma a tela em círculo. View Transitions
  * quando disponível; sem ela, um círculo da cor do tema novo expande e
@@ -73,7 +73,7 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='m'||e.key==='M')document.querySelector('#profileBtn')?.click();
 });
 function toggleTheme(originEl){
- const current=document.documentElement.dataset.theme||'light';const next=current==='dark'?'black':current==='black'?'light':'dark';
+ const current=document.documentElement.dataset.themeChoice||document.documentElement.dataset.theme||'light';const next=current==='light'?'navy-light':current==='navy-light'?'dark':current==='dark'?'black':'light';
  const commit=()=>{applyTheme(next);if(preferenceOwner)savePersonalPreference('theme',next);else try{localStorage.setItem(themeKey,next)}catch(e){}};
  const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
  const rect=originEl&&originEl.getBoundingClientRect?originEl.getBoundingClientRect():null;
@@ -94,7 +94,7 @@ function toggleTheme(originEl){
   return;
  }
  const veil=document.createElement('div');veil.className='theme-veil';
- veil.style.background=next==='black'?'#000000':next==='dark'?'#222326':'#f7f5ef';
+ veil.style.background=next==='black'?'#080808':next==='navy-light'?'#131b26':next==='dark'?'#222326':'#f7f5ef';
  document.body.append(veil);
  themeRevealAnim=veil.animate(
   {clipPath:['circle(0px at '+x+'px '+y+'px)','circle('+radius+'px at '+x+'px '+y+'px)']},
@@ -1442,7 +1442,7 @@ function applyPersonalPreferences(){
   let fallbackScale='1',fallbackTheme='light';
   try{fallbackScale=localStorage.getItem(uiScaleKey)||'1';fallbackTheme=localStorage.getItem(themeKey)||'light'}catch{}
   applyUiScale(personalPreferences.scale||fallbackScale);
-  personalPreferences.theme ||= ['light','dark','black','system'].includes(fallbackTheme)?fallbackTheme:'light';
+  personalPreferences.theme ||= ['light','dark','black','navy-light','system'].includes(fallbackTheme)?fallbackTheme:'light';
  }
  const position=navPositions.some(([v])=>v===personalPreferences.position)?personalPreferences.position:'auto';
  document.documentElement.dataset.navPosition=position==='auto'?'bottom':position;
@@ -1503,7 +1503,7 @@ function shell(){
  captureNavIndicator();uxCloseCardMenus();applyPersonalPreferences();
  app.innerHTML='<div class="layout"><main class="main"><section class="content" id="content"></section></main><nav class="bottom-nav" aria-label="Navegação principal"><div class="workspace-brand"><i aria-hidden="true">≈</i><span><b>BancoImob</b><small>Gestão de temporada</small></span></div>'+bottomNavHtml()+'</nav></div>';
  document.querySelectorAll('.bottom-nav [data-page]').forEach(b=>b.onclick=e=>{e.preventDefault();goToPage(b.dataset.page,b)});
- applyTheme(document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
+ applyTheme(document.documentElement.dataset.themeChoice||document.documentElement.dataset.theme||'light');try{page()}catch(error){renderPageError(error);}positionNavIndicator();applyNavCompact();applyNavBall();const navEl=document.querySelector('.bottom-nav');if(navEl){navEl.addEventListener('pointerdown',()=>{if(!navBall)armNavBall()},{passive:true});navEl.addEventListener('pointerenter',e=>{if(e.pointerType!=='mouse')return;if(navBall)wakeNavIsland();else clearTimeout(navBallTimer)});navEl.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!navBall)armNavBall()});const ballBtn=navEl.querySelector('#navBall');if(ballBtn)ballBtn.onclick=e=>{e.stopPropagation();try{navigator.vibrate&&navigator.vibrate(8)}catch{}wakeNavIsland()};if(!navBall)armNavBall()}uxSwipeTabs(document.querySelector('.main'));loadAnalyticsBadge();}
 /*
  * FILTROS DE HOSPEDAGEM: regras comerciais do catálogo.
  * O orçamento usa uma diária válida para todo o intervalo ou a diária base
