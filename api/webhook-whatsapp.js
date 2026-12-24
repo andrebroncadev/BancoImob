@@ -974,7 +974,23 @@ async function handler(req, res) {
         const phone = validBrPhone(r?.telefone || '');
         const firstName = String(r?.nome || '').trim().split(/\s+/)[0] || '';
         if (!phone) { results.push({ nome: String(r?.nome || ''), ok: false, error: 'telefone inválido' }); continue; }
-        const text = message.replace(/\{nome\}/gi, firstName);
+        let text = message.replace(/\{nome\}/gi, firstName);
+        // Personalização por conversa/contexto/qualificação: com contexto,
+        // o Gemini escreve a mensagem daquele lead (instrução do Andre:
+        // reativação hoje, véspera de Natal). Falhou, vai o modelo.
+        const contexto = String(r?.contexto || '').trim().slice(0, 1200);
+        if (contexto && process.env.GEMINI_API_KEY) {
+          try {
+            const raw = await askGemini({ geminiKey: process.env.GEMINI_API_KEY },
+              'Você é o André, corretor de locação de temporada em Juquehy, escrevendo no WhatsApp como você mesmo (nunca diga que é IA). ' +
+              'Escreva UMA mensagem curta de reativação para este lead que parou de responder. Hoje é véspera de Natal (24/12): pode desejar boas festas de leve, sem forçar. ' +
+              'Use o contexto dele (período, pessoas, orçamento, localização) de forma natural, sem inventar imóvel nem preço, e termine com uma pergunta fácil de responder. ' +
+              'Tom humano e direto, no máximo 3 frases curtas, sem emoji em excesso (no máximo um). ' +
+              'Responda só JSON: {"mensagem":"..."}.\n\nLead: ' + String(r?.nome || firstName) + '\nContexto: ' + contexto + '\nMensagem-base de referência: ' + text);
+            const parsed = extractJson(raw);
+            if (parsed?.mensagem && String(parsed.mensagem).trim()) text = String(parsed.mensagem).trim().slice(0, 900);
+          } catch { /* mantém o modelo */ }
+        }
         try {
           const resp = await fetch(wahaUrl + '/api/sendText', {
             method: 'POST',
