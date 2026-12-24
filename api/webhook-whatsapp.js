@@ -422,6 +422,29 @@ async function leadOwnerIdByPhone(cfg, telefone) {
  * lead_search_profiles.regras.aviso_qualificado; a tela do BancoLead mostra
  * o selo. Só grava quando o aviso muda, para não reescrever a cada mensagem.
  * Falha aqui nunca derruba a resposta ao cliente. */
+async function savePromiseNotice(cfg, telefone, texto) {
+  try {
+    const lead = await leadByPhone(cfg, telefone);
+    if (!lead?.id) return;
+    const profiles = await dbRequest(cfg, 'lead_search_profiles?select=id,regras&lead_id=eq.' + lead.id + '&order=updated_at.desc&limit=1');
+    const profile = Array.isArray(profiles) ? profiles[0] : null;
+    if (!profile?.id) return;
+    const regras = profile.regras && typeof profile.regras === 'object' ? profile.regras : {};
+    const promessas = Array.isArray(regras.promessas) ? regras.promessas : [];
+    if (promessas.some(x => x && !x.feita && x.texto === texto)) return;
+    promessas.push({ texto, em: new Date().toISOString(), feita: false });
+    await dbRequest(cfg, 'lead_search_profiles?id=eq.' + profile.id, 'PATCH', {
+      regras: { ...regras, promessas: promessas.slice(-20) },
+      updated_at: new Date().toISOString()
+    });
+    await notifyBancoLead({
+      type: 'promessa', leadId: lead.id, leadName: lead.name || null,
+      ownerId: lead.created_by || null,
+      body: 'Promessa pendente para ' + (lead.name || 'lead') + ': ' + texto
+    });
+  } catch { /* promessa é aviso; nunca derruba o atendimento */ }
+}
+
 async function saveQualificationNotice(cfg, telefone, aviso) {
   try {
     const lead = await leadByPhone(cfg, telefone);
@@ -635,7 +658,7 @@ async function handler(req, res) {
       'ORTOGRAFIA: escreva português correto, com acentuação certa e sem erro de digitação (nada de "aváse" por "avise", palavra trocada ou acento inventado). Antes de fechar a resposta, releia o texto como quem confere a mensagem antes de enviar.',
       OVERLAP_NOTE,
       ...(training ? [training] : []),
-      'Responda SOMENTE com JSON neste formato exato: {"reply": "balão 1 || balão 2", "nome": "nome do lead ou null", "datas_desejadas": "datas ou null", "qtd_pessoas": número ou null, "orcamento_estimado": número ou null, "qualificado": false, "imovel_indicado": "título exato do imóvel do catálogo ou null", "aviso": "aviso curto para o corretor ou null", "pausar_bot": false}. "qualificado" é true SÓ quando houver datas, nº de pessoas e orçamento compatível com um imóvel disponível do catálogo; aí "imovel_indicado" é esse imóvel e "aviso" resume em uma frase (ex.: "Qualificado para Casa X: 10 a 15/01, 8 pessoas, orçamento R$ 12 mil."). Em "pausar_bot" ponha true só se o lead pedir para falar com uma pessoa, se ficar irritado ou se a conversa travar.',
+      'Responda SOMENTE com JSON neste formato exato: {"reply": "balão 1 || balão 2", "nome": "nome do lead ou null", "datas_desejadas": "datas ou null", "qtd_pessoas": número ou null, "orcamento_estimado": número ou null, "qualificado": false, "imovel_indicado": "título exato do imóvel do catálogo ou null", "aviso": "aviso curto para o corretor ou null", "pausar_bot": false, "promessa": "o que você prometeu fazer depois ou null"}. "qualificado" é true SÓ quando houver datas, nº de pessoas e orçamento compatível com um imóvel disponível do catálogo; aí "imovel_indicado" é esse imóvel e "aviso" resume em uma frase (ex.: "Qualificado para Casa X: 10 a 15/01, 8 pessoas, orçamento R$ 12 mil."). Em "pausar_bot" ponha true só se o lead pedir para falar com uma pessoa, se ficar irritado ou se a conversa travar.',
       'Contexto já registrado no BancoLead para este telefone (memória interna; use para não repetir perguntas, nunca exponha dados internos):',
       JSON.stringify(bancoLeadContext),
       'Histórico recente (role user/model; mensagens mais recentes prevalecem):',
@@ -678,6 +701,10 @@ async function handler(req, res) {
         qtd_pessoas: leadUpdate.qtd_pessoas || null,
         orcamento: leadUpdate.orcamento_estimado || null
       });
+    }
+
+    if (parsed && typeof parsed.promessa === 'string' && parsed.promessa.trim()) {
+      await savePromiseNotice(cfg, telefone, parsed.promessa.trim().slice(0, 300));
     }
 
     stage = 'sending reply';
