@@ -570,6 +570,14 @@ async function handler(req, res) {
       await saveMessage(cfg, telefone, 'user', text).catch(() => {});
       return res.status(200).json({ ok: true, ignored: 'bot-pausado' });
     }
+    // Dedupe: mesmo texto do mesmo lead em 2 min é entrega repetida do
+    // webhook, não mensagem nova — não responde de novo.
+    const recent = await dbRequest(cfg, 'whatsapp_mensagens?select=conteudo,created_at&telefone=eq.' + telefone + '&role=eq.user&order=created_at.desc&limit=1').catch(() => null);
+    const lastUser = Array.isArray(recent) && recent[0] ? recent[0] : null;
+    if (lastUser && cleanText(lastUser.conteudo) === text &&
+        Date.now() - new Date(lastUser.created_at).getTime() < 120000) {
+      return res.status(200).json({ ok: true, ignored: 'duplicate-message' });
+    }
     await saveMessage(cfg, telefone, 'user', text);
 
     /* Contexto: últimas 12 mensagens + imóveis ativos com preços e reservas. */
@@ -672,8 +680,12 @@ async function handler(req, res) {
 
     stage = 'sending reply';
     const balloons = reply.split('||').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 2000));
+    // Delay natural (regra do André): ninguém responde no mesmo segundo.
+    // Espera proporcional ao tamanho, com variação, antes do 1º balão.
+    const typingMs = Math.min(18000, 6000 + reply.length * 22) + Math.floor(Math.random() * 4000);
+    await sleep(typingMs);
     for (let i = 0; i < balloons.length; i++) {
-      if (i > 0) await sleep(1500);
+      if (i > 0) await sleep(2500 + Math.floor(Math.random() * 2500));
       await sendText(cfg, telefone, balloons[i], data.key?.wahaChatId);
     }
     return res.status(200).json({ ok: true, balloons: balloons.length, paused: leadUpdate.bot_pausado === true });
@@ -1257,6 +1269,11 @@ export default async function handler(req, res) {
   const isWahaEvent = event === 'message' || event === 'message.any';
   if (route === 'waha' || isWahaEvent) {
     if (event && !isWahaEvent) return res.status(200).json({ ok: true, ignored: 'event' });
+    // "message.any" repete a recebida que já vem em "message" (duplicava a
+    // resposta); ele só importa para mensagem própria, que pausa o bot.
+    if (event === 'message.any' && body.payload?.fromMe !== true) {
+      return res.status(200).json({ ok: true, ignored: 'message-any-duplicate' });
+    }
     req.body = await wahaToEvolution(body);
   }
   return handleEvolutionWebhook(req, res);
