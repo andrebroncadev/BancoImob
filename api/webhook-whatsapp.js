@@ -76,6 +76,34 @@ function extractJson(raw) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+
+async function savePromiseNoticeShared(cfg, telefone, texto) {
+  try {
+    const digits = String(telefone || '').replace(/\D/g, '');
+    const canon = digits.length <= 11 ? '55' + digits : digits;
+    const headers = { apikey: cfg.supabaseSecret, Authorization: 'Bearer ' + cfg.supabaseSecret, 'Content-Type': 'application/json' };
+    const leadsRes = await fetch(cfg.supabaseUrl + '/rest/v1/bancolead_leads?select=id,name,phone,created_by&order=created_at.desc&limit=1000', { headers });
+    const leads = await leadsRes.json().catch(() => []);
+    const lead = (Array.isArray(leads) ? leads : []).find(row => {
+      const d = String(row?.phone || '').replace(/\D/g, '');
+      return (d.length <= 11 ? '55' + d : d) === canon;
+    });
+    if (!lead?.id) return;
+    const profRes = await fetch(cfg.supabaseUrl + '/rest/v1/lead_search_profiles?select=id,regras&lead_id=eq.' + lead.id + '&order=updated_at.desc&limit=1', { headers });
+    const profiles = await profRes.json().catch(() => []);
+    const profile = Array.isArray(profiles) ? profiles[0] : null;
+    if (!profile?.id) return;
+    const regras = profile.regras && typeof profile.regras === 'object' ? profile.regras : {};
+    const promessas = Array.isArray(regras.promessas) ? regras.promessas : [];
+    if (promessas.some(x => x && !x.feita && x.texto === texto)) return;
+    promessas.push({ texto, em: new Date().toISOString(), feita: false });
+    await fetch(cfg.supabaseUrl + '/rest/v1/lead_search_profiles?id=eq.' + profile.id, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ regras: { ...regras, promessas: promessas.slice(-20) }, updated_at: new Date().toISOString() })
+    });
+  } catch { /* varredura é aviso; nunca derruba */ }
+}
+
 const handleEvolutionWebhook = (() => {
 /* Webhook do agente de WhatsApp do BancoImob via Evolution API v2.
  *
@@ -1085,6 +1113,41 @@ async function handler(req, res) {
         }));
       }
       return respond(res, 200, { success: true, pending });
+    }
+
+    if (req.method === 'POST' && action === 'scan-promises') {
+      // Varre o WAHA (7 dias) atrás de promessas já feitas nas conversas e
+      // sobe para as Pendências do BancoLead. Só admin.
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode varrer promessas.' });
+      const phones = (Array.isArray(req.body?.phones) ? req.body.phones : []).slice(0, 60)
+        .map(x => validBrPhone(x)).filter(Boolean);
+      const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+      if (!wahaUrl) return respond(res, 503, { error: 'Endereço do túnel WAHA não configurado.' });
+      const wahaKey = process.env.WAHA_API_KEY || '';
+      const session = process.env.WAHA_SESSION || 'default';
+      const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+      const promiseRe = /(vou (confirmar|verificar|checar|buscar|separar|enviar|mandar|retornar|falar)|te (envio|mando|retorno|confirmo|aviso)|assim que (tiver|conseguir|confirmar)|fico no aguardo|já te (passo|mando|envio)|deixa eu (confirmar|verificar|checar))/i;
+      let found = 0;
+      const cfg = { supabaseUrl: String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/+$/, ''),
+        supabaseSecret: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '' };
+      for (let i = 0; i < phones.length; i += 6) {
+        await Promise.all(phones.slice(i, i + 6).map(async phone => {
+          try {
+            const r = await fetch(wahaUrl + '/api/' + encodeURIComponent(session) + '/chats/' + encodeURIComponent(phone + '@c.us') + '/messages?limit=30&downloadMedia=false',
+              { headers: wahaKey ? { 'X-Api-Key': wahaKey } : {}, signal: AbortSignal.timeout(15000) });
+            if (!r.ok) return;
+            const rows = await r.json().catch(() => null);
+            if (!Array.isArray(rows)) return;
+            const msgs = rows.filter(m => m?.fromMe === true && typeof m?.body === 'string' && (m.timestamp || 0) * 1000 >= cutoff)
+              .map(m => m.body.trim()).filter(b => promiseRe.test(b));
+            for (const body of msgs.slice(-3)) {
+              await savePromiseNoticeShared(cfg, phone, body.slice(0, 280));
+              found++;
+            }
+          } catch { /* conversa inacessível fica fora */ }
+        }));
+      }
+      return respond(res, 200, { success: true, found });
     }
 
     if (req.method === 'POST' && action === 'broadcast') {
