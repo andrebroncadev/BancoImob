@@ -863,21 +863,26 @@ function renderNamePlaceholder(message, firstName) {
     .trim();
 }
 
-/* ID de uma conversa do WAHA pode vir como string ("5511...@c.us") ou
- * objeto ({ _serialized, user, server }), conforme o engine. */
-function wahaChatId(chat) {
-  const id = chat?.id;
-  if (typeof id === 'string') return id.trim();
-  if (id && typeof id === 'object') {
-    if (typeof id._serialized === 'string') return id._serialized.trim();
-    if (id.user && id.server) return String(id.user) + '@' + String(id.server);
+/* ID de uma conversa/contato do WAHA pode vir como string
+ * ("5511...@c.us") ou objeto ({ _serialized, user, server }), e no
+ * overview o campo pode ser chatId em vez de id, conforme o engine. */
+function wahaIdValue(value) {
+  if (typeof value === 'string') return value.trim();
+  if (value && typeof value === 'object') {
+    if (typeof value._serialized === 'string') return value._serialized.trim();
+    if (value.user && value.server) return String(value.user) + '@' + String(value.server);
   }
   return '';
+}
+
+function wahaChatId(chat) {
+  return wahaIdValue(chat?.id) || wahaIdValue(chat?.chatId) || wahaIdValue(chat?.contactId);
 }
 
 function wahaChatName(chat, phone) {
   const candidates = [
     chat?.name, chat?.pushName, chat?.verifiedName, chat?.formattedName,
+    chat?.shortName, chat?.notifyName,
     chat?.contact?.name, chat?.contact?.pushName, chat?.contact?.verifiedName,
   ];
   for (const candidate of candidates) {
@@ -888,82 +893,205 @@ function wahaChatName(chat, phone) {
   return '';
 }
 
-/* Lista as conversas individuais do WhatsApp no WAHA (pessoal,
- * proprietários e leads), fora grupos, status/broadcast, newsletters
- * e o próprio número. Só devolve nome + telefone; chave e URL do
- * túnel nunca saem daqui. */
-async function listWahaIndividualChats(wahaUrl, wahaKey, session) {
-  const headers = wahaKey ? { 'X-Api-Key': wahaKey } : {};
-  // Próprio número, se a sessão expuser: fora da lista.
-  let ownPhone = '';
-  try {
-    const r = await fetch(wahaUrl + '/api/sessions/' + encodeURIComponent(session),
-      { headers, signal: AbortSignal.timeout(10000) });
-    if (r.ok) {
-      const data = await r.json().catch(() => null);
-      const meId = typeof data?.me?.id === 'string' ? data.me.id
-        : typeof data?.me === 'string' ? data.me : '';
-      ownPhone = validBrPhone(meId.split('@')[0]);
-    }
-  } catch { /* sem o próprio número, segue só com os filtros de ID */ }
+function wahaHeaders(wahaKey) {
+  return wahaKey ? { 'X-Api-Key': wahaKey } : {};
+}
 
-  const byPhone = new Map();
-  const seenChatIds = new Set();
-  let skippedGroups = 0;
-  let skippedNoPhone = 0;
-  const pageLimit = 200;
-  for (let page = 0; page < 15; page++) {
-    let resp;
-    try {
-      resp = await fetch(
-        wahaUrl + '/api/' + encodeURIComponent(session) + '/chats?limit=' + pageLimit + '&offset=' + (page * pageLimit),
-        { headers, signal: AbortSignal.timeout(20000) });
-    } catch {
-      throw new Error('Não consegui falar com o WAHA para listar as conversas. Confira se o servidor e o túnel estão ligados.');
-    }
-    if (!resp.ok) {
-      throw new Error('O WAHA respondeu HTTP ' + resp.status + ' ao listar as conversas. Confira se o servidor e o túnel estão ligados.');
-    }
+async function wahaGetJson(wahaUrl, path, headers, timeoutMs = 15000) {
+  try {
+    const resp = await fetch(wahaUrl + path, { headers, signal: AbortSignal.timeout(timeoutMs) });
     const data = await resp.json().catch(() => null);
-    const chats = Array.isArray(data) ? data
-      : Array.isArray(data?.chats) ? data.chats
-      : Array.isArray(data?.data) ? data.data
-      : Array.isArray(data?.items) ? data.items : null;
-    if (!chats) throw new Error('O WAHA devolveu a lista de conversas num formato inesperado.');
+    return { ok: resp.ok, status: resp.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  }
+}
+
+/* Lista do WAHA pode vir como array puro ou embrulhada
+ * ({ chats }, { contacts }, { sessions }, { data }, { items }). */
+function wahaListFrom(data) {
+  if (Array.isArray(data)) return data;
+  for (const key of ['chats', 'contacts', 'sessions', 'data', 'items']) {
+    if (Array.isArray(data?.[key])) return data[key];
+  }
+  return null;
+}
+
+function wahaSessionOwnPhone(entry) {
+  const meId = wahaIdValue(entry?.me?.id) || (typeof entry?.me === 'string' ? entry.me : '')
+    || wahaIdValue(entry?.me) || String(entry?.phoneNumber || '');
+  return validBrPhone(meId.split('@')[0]);
+}
+
+/* Sessões do WAHA: [{ nome, status, ownPhone }]. Nunca devolve
+ * telefone de contato — ownPhone é só para excluir o próprio número
+ * da lista e não sai nas respostas. */
+async function fetchWahaSessions(wahaUrl, headers) {
+  const { ok, status, data } = await wahaGetJson(wahaUrl, '/api/sessions', headers, 10000);
+  const rows = ok ? wahaListFrom(data) : null;
+  const sessions = (rows || []).map(entry => ({
+    nome: String(entry?.name || entry?.session || (typeof entry?.id === 'string' ? entry.id : '') || '').trim(),
+    status: String(entry?.status || entry?.state || '').trim().toUpperCase(),
+    ownPhone: wahaSessionOwnPhone(entry),
+  })).filter(entry => entry.nome);
+  return { sessions, httpStatus: status };
+}
+
+/* Resolve qual sessão usar: a configurada (env) quando ela está
+ * WORKING — comportamento de sempre, sem trocar nada. Se a
+ * configurada consta parada/ausente e existe outra WORKING (ex.:
+ * sessão criada com outro nome no notebook), usa a WORKING. Sem
+ * informação confiável das sessões, mantém a configurada. */
+async function resolveWahaSession(wahaUrl, wahaKey, configuredSession) {
+  const configured = String(configuredSession || 'default');
+  const headers = wahaHeaders(wahaKey);
+  const { sessions } = await fetchWahaSessions(wahaUrl, headers);
+  const workingSessions = sessions.filter(s => s.status === 'WORKING').map(s => s.nome);
+  const configuredEntry = sessions.find(s => s.nome === configured);
+  if (configuredEntry?.status === 'WORKING') {
+    return { session: configured, status: 'WORKING', ownPhone: configuredEntry.ownPhone, configured, sessions, workingSessions, switched: false };
+  }
+  if (workingSessions.length && sessions.length) {
+    const chosen = sessions.find(s => s.nome === workingSessions[0]);
+    return { session: chosen.nome, status: 'WORKING', ownPhone: chosen.ownPhone, configured, sessions, workingSessions, switched: chosen.nome !== configured };
+  }
+  // Sem lista de sessões utilizável: tenta o detalhe da configurada
+  // só para status/próprio número, mantendo a sessão da env.
+  let status = configuredEntry?.status || '';
+  let ownPhone = configuredEntry?.ownPhone || '';
+  if (!status || !ownPhone) {
+    const detail = await wahaGetJson(wahaUrl, '/api/sessions/' + encodeURIComponent(configured), headers, 10000);
+    if (detail.ok && detail.data && typeof detail.data === 'object') {
+      status = status || String(detail.data.status || detail.data.state || '').trim().toUpperCase();
+      ownPhone = ownPhone || wahaSessionOwnPhone(detail.data);
+    }
+  }
+  return { session: configured, status, ownPhone, configured, sessions, workingSessions, switched: false };
+}
+
+/* Lê uma fonte do WAHA (chats, chats/overview ou contacts/all) com
+ * paginação defensiva e filtra só conversas individuais com telefone
+ * BR válido: fora grupos, status/broadcast, newsletters, bloqueados
+ * e o próprio número, com dedupe por telefone. Os contadores são só
+ * números (diagnóstico seguro, sem nome/telefone). */
+async function collectWahaIndividuals(wahaUrl, headers, session, source, ownPhone) {
+  const counters = {
+    fonte: source, sessao: session, totalBruto: 0, gruposStatus: 0,
+    semTelefone: 0, bloqueados: 0, proprio: 0, validos: 0, httpStatus: 200,
+  };
+  const byPhone = new Map();
+  const seenIds = new Set();
+  const pageLimit = 200;
+  for (let page = 0; page < 25; page++) {
+    const offset = page * pageLimit;
+    const path = source === 'contacts/all'
+      ? '/api/contacts/all?session=' + encodeURIComponent(session) + '&limit=' + pageLimit + '&offset=' + offset
+      : '/api/' + encodeURIComponent(session) + '/' + source + '?limit=' + pageLimit + '&offset=' + offset;
+    const { ok, status, data } = await wahaGetJson(wahaUrl, path, headers, 20000);
+    if (!ok) { counters.httpStatus = status; break; }
+    const items = wahaListFrom(data);
+    if (!items) { counters.httpStatus = status; counters.formatoInesperado = true; break; }
     let newIds = 0;
-    for (const chat of chats) {
-      const chatId = wahaChatId(chat);
-      if (!chatId || seenChatIds.has(chatId)) continue;
-      seenChatIds.add(chatId);
+    for (const item of items) {
+      const chatId = wahaChatId(item);
+      if (!chatId) { counters.totalBruto++; counters.semTelefone++; continue; }
+      if (seenIds.has(chatId)) continue;
+      seenIds.add(chatId);
       newIds++;
+      counters.totalBruto++;
       if (chatId === 'status@broadcast' || chatId.endsWith('@broadcast')
-        || chatId.endsWith('@g.us') || chatId.endsWith('@newsletter')) {
-        skippedGroups++;
+        || chatId.endsWith('@g.us') || chatId.endsWith('@newsletter')
+        || item?.isGroup === true) {
+        counters.gruposStatus++;
         continue;
       }
+      if (item?.isBlocked === true || item?.blocked === true) { counters.bloqueados++; continue; }
       let phoneRaw = '';
-      if (chatId.endsWith('@c.us')) {
+      if (chatId.endsWith('@c.us') || chatId.endsWith('@s.whatsapp.net')) {
         phoneRaw = chatId.split('@')[0];
       } else if (chatId.endsWith('@lid')) {
         // @lid só entra se o WAHA expuser o telefone real ao lado.
-        const pn = [chat?.pn, chat?.phoneNumber, chat?.contact?.pn, chat?.contact?.phoneNumber]
+        const pn = [item?.pn, item?.phoneNumber, item?.contact?.pn, item?.contact?.phoneNumber]
           .find(v => typeof v === 'string' && v.trim());
         phoneRaw = pn ? pn.split('@')[0] : '';
       }
       const phone = validBrPhone(phoneRaw);
-      if (!phone || phone === ownPhone || chat?.isMe === true) { skippedNoPhone++; continue; }
-      const nome = wahaChatName(chat, phone);
+      if (!phone) { counters.semTelefone++; continue; }
+      if (phone === ownPhone || item?.isMe === true) { counters.proprio++; continue; }
+      const nome = wahaChatName(item, phone);
       const existing = byPhone.get(phone);
       if (!existing || (!existing.nome && nome)) byPhone.set(phone, { nome, telefone: phone });
     }
     // Última página, ou WAHA ignorando limit/offset e repetindo tudo.
-    if (chats.length < pageLimit || newIds === 0) break;
+    if (items.length < pageLimit || newIds === 0) break;
   }
   const chats = [...byPhone.values()].sort((a, b) =>
     (a.nome ? 0 : 1) - (b.nome ? 0 : 1)
     || a.nome.localeCompare(b.nome, 'pt-BR')
     || a.telefone.localeCompare(b.telefone));
-  return { chats, skippedGroups, skippedNoPhone };
+  counters.validos = chats.length;
+  return { chats, counters };
+}
+
+/* Lista as conversas individuais do WhatsApp no WAHA (pessoal,
+ * proprietários e leads) para a tela "Todo meu WhatsApp". Tenta, na
+ * ordem, /chats, /chats/overview e /contacts/all na sessão resolvida
+ * (e numa outra sessão WORKING, se a primeira não trouxer ninguém);
+ * usa a primeira fonte com conversas válidas, sem misturar fontes.
+ * Só devolve nome + telefone e diagnóstico com contadores — chave,
+ * URL do túnel e a lista nunca são gravados nem logados. */
+async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
+  const headers = wahaHeaders(wahaKey);
+  const resolved = await resolveWahaSession(wahaUrl, wahaKey, configuredSession);
+  const candidates = [resolved.session, ...resolved.workingSessions.filter(name => name !== resolved.session)];
+  const tentativas = [];
+  for (const session of candidates) {
+    const entry = resolved.sessions.find(s => s.nome === session);
+    const status = session === resolved.session ? resolved.status : (entry?.status || '');
+    let ownPhone = session === resolved.session ? resolved.ownPhone : (entry?.ownPhone || '');
+    if (!ownPhone) {
+      const detail = await wahaGetJson(wahaUrl, '/api/sessions/' + encodeURIComponent(session), headers, 10000);
+      if (detail.ok) ownPhone = wahaSessionOwnPhone(detail.data);
+    }
+    for (const source of ['chats', 'chats/overview', 'contacts/all']) {
+      const { chats, counters } = await collectWahaIndividuals(wahaUrl, headers, session, source, ownPhone);
+      tentativas.push(counters);
+      if (chats.length) {
+        return {
+          chats,
+          skippedGroups: counters.gruposStatus,
+          skippedNoPhone: counters.semTelefone,
+          diagnostics: {
+            fonte: source, totalBruto: counters.totalBruto,
+            gruposStatus: counters.gruposStatus, semTelefone: counters.semTelefone,
+            bloqueados: counters.bloqueados, proprio: counters.proprio,
+            validos: chats.length, sessao: session, statusSessao: status,
+            sessaoConfigurada: resolved.configured, sessaoTrocada: session !== resolved.configured,
+            tentativas,
+          },
+        };
+      }
+    }
+  }
+  // Nenhuma fonte trouxe conversa válida: diagnóstico da tentativa
+  // que mais leu (a mais informativa), com todas as tentativas.
+  const best = tentativas.reduce((a, b) => (b.totalBruto > (a?.totalBruto || 0) ? b : a), null) || tentativas[0];
+  const bestEntry = resolved.sessions.find(s => s.nome === best?.sessao);
+  return {
+    chats: [],
+    skippedGroups: best?.gruposStatus || 0,
+    skippedNoPhone: best?.semTelefone || 0,
+    diagnostics: {
+      fonte: 'nenhuma', totalBruto: best?.totalBruto || 0,
+      gruposStatus: best?.gruposStatus || 0, semTelefone: best?.semTelefone || 0,
+      bloqueados: best?.bloqueados || 0, proprio: best?.proprio || 0,
+      validos: 0, sessao: best?.sessao || resolved.session,
+      statusSessao: best?.sessao === resolved.session ? resolved.status : (bestEntry?.status || ''),
+      sessaoConfigurada: resolved.configured,
+      sessaoTrocada: (best?.sessao || resolved.session) !== resolved.configured,
+      tentativas,
+    },
+  };
 }
 
 /* Telefones (canônicos) dos leads do BancoLead que são deste corretor. */
@@ -1280,9 +1408,11 @@ async function handler(req, res) {
       const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
       if (!wahaUrl) return respond(res, 503, { error: 'Endereço do túnel WAHA não configurado.' });
       try {
-        const { chats, skippedGroups, skippedNoPhone } = await listWahaIndividualChats(
+        const { chats, skippedGroups, skippedNoPhone, diagnostics } = await listWahaIndividualChats(
           wahaUrl, process.env.WAHA_API_KEY || '', process.env.WAHA_SESSION || 'default');
-        return respond(res, 200, { success: true, chats, total: chats.length, skippedGroups, skippedNoPhone });
+        // diagnostics: só contadores/fonte/sessão, sem nome/telefone,
+        // para a tela mostrar por que a lista veio vazia se vier.
+        return respond(res, 200, { success: true, chats, total: chats.length, skippedGroups, skippedNoPhone, diagnostics });
       } catch (e) {
         return respond(res, 502, { error: String(e?.message || 'Não consegui listar as conversas do WhatsApp.') });
       }
@@ -1299,7 +1429,10 @@ async function handler(req, res) {
       const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
       if (!wahaUrl) return respond(res, 503, { error: 'Endereço do túnel WAHA não configurado.' });
       const wahaKey = process.env.WAHA_API_KEY || '';
-      const session = process.env.WAHA_SESSION || 'default';
+      // Mesma resolução da listagem: sessão da env se ela está
+      // WORKING; se consta parada/ausente e outra está WORKING,
+      // envia por ela (senão o disparo falharia igual à lista).
+      const { session } = await resolveWahaSession(wahaUrl, wahaKey, process.env.WAHA_SESSION || 'default');
       const results = [];
       for (const r of recipients) {
         const phone = validBrPhone(r?.telefone || '');
