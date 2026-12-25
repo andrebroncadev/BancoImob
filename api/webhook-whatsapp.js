@@ -15,6 +15,7 @@
  * próprio escopo. Para mexer num endpoint, edite só a seção dele.
  * ========================================================================== */
 
+import { timingSafeEqual } from 'node:crypto';
 import { notifyBancoLead } from './_push.js';
 
 export const config = { maxDuration: 60 };
@@ -1987,6 +1988,35 @@ async function derivedBotGlobal(cfg, eligibility) {
   };
 }
 
+/* Envio comemorativo em segundo plano pelo PC do Andre: o servidor
+ * local dele (pc-server, ao lado do WAHA, atrás do mesmo túnel)
+ * guarda a fila no disco do PC e envia um a um. Aqui só passam:
+ * criar o trabalho (admin, repassa e não grava destinatário),
+ * consultar progresso (só contadores), escrever a mensagem de UMA
+ * pessoa para o PC (occasion-text, autenticado pela mesma chave do
+ * WAHA) e o aviso de término para o push (occasion-job-done). */
+function pcSecretOk(req) {
+  const expected = String(process.env.WAHA_API_KEY || '');
+  const given = String(req.headers['x-pc-secret'] || '');
+  return Boolean(expected) && given.length === expected.length &&
+    timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+}
+async function pcServerBase() {
+  return await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+}
+async function pcFetch(path, { method = 'GET', body = null, timeoutMs = 15000 } = {}) {
+  const base = await pcServerBase();
+  if (!base) throw new Error('Endereço do túnel não configurado.');
+  const resp = await fetch(base + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Api-Key': process.env.WAHA_API_KEY || '' },
+    body: body == null ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const data = await resp.json().catch(() => null);
+  return { status: resp.status, data };
+}
+
 async function handler(req, res) {
   const origin = req.headers.origin || '';
   if (ALLOWED_ORIGINS.has(origin)) {
@@ -2005,6 +2035,54 @@ async function handler(req, res) {
   let stage = 'validating request';
   try {
     const action = String(req.query?.action || req.body?.action || '');
+
+    // Chamadas do servidor do PC (sem sessão de usuário): autenticadas
+    // pela mesma chave do WAHA, que só existe no PC e nas envs daqui.
+    if (req.method === 'POST' && (action === 'occasion-text' || action === 'occasion-job-done')) {
+      if (!pcSecretOk(req)) return respond(res, 401, { error: 'Não autorizado.' });
+      if (action === 'occasion-job-done') {
+        const num = v => (Number.isFinite(Number(v)) ? Math.max(0, Math.trunc(Number(v))) : 0);
+        await notifyBancoLead({
+          type: 'mensagem',
+          title: 'Envio comemorativo terminou',
+          body: num(req.body?.enviados) + ' enviada(s), ' + num(req.body?.pulados) +
+            ' pulada(s), ' + num(req.body?.falhas) + ' falha(s) de ' + num(req.body?.total) + '.',
+          url: '/',
+        }).catch(() => {});
+        return respond(res, 200, { success: true });
+      }
+      // occasion-text: mensagem de UMA pessoa para o PC enviar.
+      const occasion = resolveBroadcastOccasion({ personalizarOcasiao: true, ocasiao: req.body?.ocasiao });
+      if (!occasion) return respond(res, 400, { error: 'Ocasião inválida.' });
+      const nome = String(req.body?.nome || '').slice(0, 120);
+      const message = String(req.body?.message || '').trim().slice(0, 2000);
+      if (!message) return respond(res, 400, { error: 'Informe a mensagem base.' });
+      // Mesmas defesas do envio pela tela: excluído/empresa não recebe.
+      if (isExcludedBroadcastName(nome) || isBusinessBroadcastName(nome)) {
+        return respond(res, 200, { success: true, skip: true });
+      }
+      const parsed = parseWahaIndividualChatId(req.body?.chatId || '');
+      const phone = plausiblePhone(req.body?.telefone || '') || parsed?.telefone || '';
+      const chatId = parsed?.chatId || (phone ? phone + '@c.us' : '');
+      const fallback = occasionFallbackText(message, nome, occasion);
+      if (!chatId) return respond(res, 200, { success: true, text: fallback });
+      const wahaUrl = await pcServerBase();
+      const wahaKey = process.env.WAHA_API_KEY || '';
+      const { session } = await resolveWahaSession(wahaUrl, wahaKey, process.env.WAHA_SESSION || 'default', { timeoutMs: 3500, skipDetail: true });
+      let historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId, 8000).catch(() => '');
+      if (!historyText && phone && chatId !== phone + '@c.us') {
+        historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, phone + '@c.us', 8000).catch(() => '');
+      }
+      const text = await personalizeOccasionText({
+        geminiKey: process.env.GEMINI_API_KEY || '',
+        nome, baseText: message, historyText, occasion,
+        askFn: prompt => askGemini({ geminiKey: process.env.GEMINI_API_KEY || '' }, prompt,
+          { timeoutMs: 20000, allowFallbackModel: false }),
+      });
+      if (text === OCCASION_SKIP) return respond(res, 200, { success: true, skip: true });
+      return respond(res, 200, { success: true, text });
+    }
+
     stage = 'validating BancoImob session';
     const user = await verifyUser(cfg, req.headers.authorization);
     if (!user?.id) return respond(res, 401, { error: 'Sua sessão expirou. Entre novamente no BancoImob.' });
@@ -2232,6 +2310,49 @@ async function handler(req, res) {
         return respond(res, 200, { success: true, chats, total: chats.length, skippedGroups, skippedNoPhone, diagnostics });
       } catch (e) {
         return respond(res, 502, { error: String(e?.message || 'Não consegui listar as conversas do WhatsApp.') });
+      }
+    }
+
+    if (req.method === 'POST' && action === 'broadcast-job') {
+      // Segundo plano pelo PC: repassa lista+ocasião+texto ao servidor
+      // local do Andre e devolve o id. Destinatários NÃO são gravados
+      // aqui (nem banco, nem log) — a fila vive no disco do PC dele.
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode enviar mensagem para todos.' });
+      const occasion = resolveBroadcastOccasion(req.body);
+      if (!occasion) return respond(res, 400, { error: 'Ocasião inválida para a mensagem personalizada.' });
+      const message = String(req.body?.message || '').trim().slice(0, 2000);
+      const recipients = (Array.isArray(req.body?.recipients) ? req.body.recipients.slice(0, 1000) : [])
+        .map(r => ({
+          nome: String(r?.nome || '').slice(0, 120),
+          telefone: String(r?.telefone || '').replace(/\D/g, '').slice(0, 20),
+          chatId: String(r?.chatId || '').slice(0, 80),
+        }))
+        .filter(r => parseWahaIndividualChatId(r.chatId) && !isExcludedBroadcastName(r.nome) && !isBusinessBroadcastName(r.nome));
+      if (!message || !recipients.length) return respond(res, 400, { error: 'Informe a mensagem e ao menos um destinatário válido.' });
+      try {
+        const { status, data } = await pcFetch('/pc-jobs', {
+          method: 'POST', timeoutMs: 20000,
+          body: { message, ocasiao: occasion.id, recipients },
+        });
+        if (status !== 202 || !data?.id) {
+          return respond(res, 502, { error: 'O servidor do seu PC não aceitou o envio. Confira se ele está rodando e se o túnel aponta para ele.' });
+        }
+        return respond(res, 200, { success: true, job: data });
+      } catch {
+        return respond(res, 502, { error: 'Não consegui falar com o servidor do seu PC. Confira se ele está rodando, se o túnel está de pé e apontando para ele, e tente de novo.' });
+      }
+    }
+
+    if (req.method === 'GET' && action === 'broadcast-job-progress') {
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode consultar o envio.' });
+      const jobId = String(req.query?.jobId || '');
+      if (!/^[0-9a-f-]{36}$/i.test(jobId)) return respond(res, 400, { error: 'Trabalho inválido.' });
+      try {
+        const { status, data } = await pcFetch('/pc-jobs/' + jobId, { timeoutMs: 10000 });
+        if (status !== 200 || !data) return respond(res, 502, { error: 'Não consegui consultar o progresso no seu PC agora.' });
+        return respond(res, 200, { success: true, job: data });
+      } catch {
+        return respond(res, 502, { error: 'Não consegui falar com o servidor do seu PC para consultar o progresso.' });
       }
     }
 
