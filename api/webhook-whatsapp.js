@@ -849,6 +849,123 @@ function validBrPhone(value) {
   return /^55[1-9][0-9](9[0-9]{8}|[2-5][0-9]{7})$/.test(phone) ? phone : '';
 }
 
+/* {nome} no broadcast: com nome, vira o primeiro nome; sem nome, some
+ * junto com a vírgula/espaço ao redor para não sair "Olá, !". */
+function renderNamePlaceholder(message, firstName) {
+  const name = String(firstName || '').trim();
+  if (name) return message.replace(/\{nome\}/gi, name);
+  return message
+    .replace(/\s*,\s*\{nome\}/gi, '')
+    .replace(/\{nome\}\s*,\s*/gi, '')
+    .replace(/\s*\{nome\}/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([!?.…])/g, '$1')
+    .trim();
+}
+
+/* ID de uma conversa do WAHA pode vir como string ("5511...@c.us") ou
+ * objeto ({ _serialized, user, server }), conforme o engine. */
+function wahaChatId(chat) {
+  const id = chat?.id;
+  if (typeof id === 'string') return id.trim();
+  if (id && typeof id === 'object') {
+    if (typeof id._serialized === 'string') return id._serialized.trim();
+    if (id.user && id.server) return String(id.user) + '@' + String(id.server);
+  }
+  return '';
+}
+
+function wahaChatName(chat, phone) {
+  const candidates = [
+    chat?.name, chat?.pushName, chat?.verifiedName, chat?.formattedName,
+    chat?.contact?.name, chat?.contact?.pushName, chat?.contact?.verifiedName,
+  ];
+  for (const candidate of candidates) {
+    const name = String(candidate || '').trim();
+    // Nome que é só o telefone/ID não é nome: devolve vazio.
+    if (name && name.replace(/\D/g, '') !== phone && !name.includes('@')) return name.slice(0, 120);
+  }
+  return '';
+}
+
+/* Lista as conversas individuais do WhatsApp no WAHA (pessoal,
+ * proprietários e leads), fora grupos, status/broadcast, newsletters
+ * e o próprio número. Só devolve nome + telefone; chave e URL do
+ * túnel nunca saem daqui. */
+async function listWahaIndividualChats(wahaUrl, wahaKey, session) {
+  const headers = wahaKey ? { 'X-Api-Key': wahaKey } : {};
+  // Próprio número, se a sessão expuser: fora da lista.
+  let ownPhone = '';
+  try {
+    const r = await fetch(wahaUrl + '/api/sessions/' + encodeURIComponent(session),
+      { headers, signal: AbortSignal.timeout(10000) });
+    if (r.ok) {
+      const data = await r.json().catch(() => null);
+      const meId = typeof data?.me?.id === 'string' ? data.me.id
+        : typeof data?.me === 'string' ? data.me : '';
+      ownPhone = validBrPhone(meId.split('@')[0]);
+    }
+  } catch { /* sem o próprio número, segue só com os filtros de ID */ }
+
+  const byPhone = new Map();
+  const seenChatIds = new Set();
+  let skippedGroups = 0;
+  let skippedNoPhone = 0;
+  const pageLimit = 200;
+  for (let page = 0; page < 15; page++) {
+    let resp;
+    try {
+      resp = await fetch(
+        wahaUrl + '/api/' + encodeURIComponent(session) + '/chats?limit=' + pageLimit + '&offset=' + (page * pageLimit),
+        { headers, signal: AbortSignal.timeout(20000) });
+    } catch {
+      throw new Error('Não consegui falar com o WAHA para listar as conversas. Confira se o servidor e o túnel estão ligados.');
+    }
+    if (!resp.ok) {
+      throw new Error('O WAHA respondeu HTTP ' + resp.status + ' ao listar as conversas. Confira se o servidor e o túnel estão ligados.');
+    }
+    const data = await resp.json().catch(() => null);
+    const chats = Array.isArray(data) ? data
+      : Array.isArray(data?.chats) ? data.chats
+      : Array.isArray(data?.data) ? data.data
+      : Array.isArray(data?.items) ? data.items : null;
+    if (!chats) throw new Error('O WAHA devolveu a lista de conversas num formato inesperado.');
+    let newIds = 0;
+    for (const chat of chats) {
+      const chatId = wahaChatId(chat);
+      if (!chatId || seenChatIds.has(chatId)) continue;
+      seenChatIds.add(chatId);
+      newIds++;
+      if (chatId === 'status@broadcast' || chatId.endsWith('@broadcast')
+        || chatId.endsWith('@g.us') || chatId.endsWith('@newsletter')) {
+        skippedGroups++;
+        continue;
+      }
+      let phoneRaw = '';
+      if (chatId.endsWith('@c.us')) {
+        phoneRaw = chatId.split('@')[0];
+      } else if (chatId.endsWith('@lid')) {
+        // @lid só entra se o WAHA expuser o telefone real ao lado.
+        const pn = [chat?.pn, chat?.phoneNumber, chat?.contact?.pn, chat?.contact?.phoneNumber]
+          .find(v => typeof v === 'string' && v.trim());
+        phoneRaw = pn ? pn.split('@')[0] : '';
+      }
+      const phone = validBrPhone(phoneRaw);
+      if (!phone || phone === ownPhone || chat?.isMe === true) { skippedNoPhone++; continue; }
+      const nome = wahaChatName(chat, phone);
+      const existing = byPhone.get(phone);
+      if (!existing || (!existing.nome && nome)) byPhone.set(phone, { nome, telefone: phone });
+    }
+    // Última página, ou WAHA ignorando limit/offset e repetindo tudo.
+    if (chats.length < pageLimit || newIds === 0) break;
+  }
+  const chats = [...byPhone.values()].sort((a, b) =>
+    (a.nome ? 0 : 1) - (b.nome ? 0 : 1)
+    || a.nome.localeCompare(b.nome, 'pt-BR')
+    || a.telefone.localeCompare(b.telefone));
+  return { chats, skippedGroups, skippedNoPhone };
+}
+
 /* Telefones (canônicos) dos leads do BancoLead que são deste corretor. */
 async function ownLeadPhones(cfg, userId) {
   try {
@@ -1155,6 +1272,22 @@ async function handler(req, res) {
       return respond(res, 200, { success: true, found });
     }
 
+    if (req.method === 'GET' && action === 'whatsapp-chats') {
+      // Todas as conversas individuais do WhatsApp (pessoal,
+      // proprietários e leads), só admin, para a tela de mensagem
+      // geral do BancoLead montar a lista "Todo meu WhatsApp".
+      if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode listar as conversas do WhatsApp.' });
+      const wahaUrl = await getRuntimeWahaUrl() || String(process.env.WAHA_API_URL || '').replace(/\/+$/, '');
+      if (!wahaUrl) return respond(res, 503, { error: 'Endereço do túnel WAHA não configurado.' });
+      try {
+        const { chats, skippedGroups, skippedNoPhone } = await listWahaIndividualChats(
+          wahaUrl, process.env.WAHA_API_KEY || '', process.env.WAHA_SESSION || 'default');
+        return respond(res, 200, { success: true, chats, total: chats.length, skippedGroups, skippedNoPhone });
+      } catch (e) {
+        return respond(res, 502, { error: String(e?.message || 'Não consegui listar as conversas do WhatsApp.') });
+      }
+    }
+
     if (req.method === 'POST' && action === 'broadcast') {
       // Mensagem para vários leads (reativação/boas festas), só admin.
       // { message, recipients: [{ telefone, nome }] } — {nome} vira o
@@ -1171,8 +1304,8 @@ async function handler(req, res) {
       for (const r of recipients) {
         const phone = validBrPhone(r?.telefone || '');
         const firstName = String(r?.nome || '').trim().split(/\s+/)[0] || '';
-        if (!phone) { results.push({ nome: String(r?.nome || ''), ok: false, error: 'telefone inválido' }); continue; }
-        let text = message.replace(/\{nome\}/gi, firstName);
+        if (!phone) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), ok: false, error: 'telefone inválido' }); continue; }
+        let text = renderNamePlaceholder(message, firstName);
         // Personalização por conversa/contexto/qualificação: com contexto,
         // o Gemini escreve a mensagem daquele lead (instrução do Andre:
         // reativação; sem menção a datas festivas salvo ordem expressa do André). Falhou, vai o modelo.
@@ -1198,8 +1331,8 @@ async function handler(req, res) {
             signal: AbortSignal.timeout(20000)
           });
           if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
-          results.push({ nome: String(r?.nome || ''), ok: true });
-        } catch (e) { results.push({ nome: String(r?.nome || ''), ok: false, error: String(e?.message || e).slice(0, 120) }); }
+          results.push({ nome: String(r?.nome || ''), telefone: phone, ok: true });
+        } catch (e) { results.push({ nome: String(r?.nome || ''), telefone: phone, ok: false, error: String(e?.message || e).slice(0, 120) }); }
         await sleep(1200);
       }
       return respond(res, 200, { success: true, sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, results });
