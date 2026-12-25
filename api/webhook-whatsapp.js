@@ -1302,7 +1302,7 @@ function usableWahaName(value, phone) {
  * contatos nunca trocar um nome bom por um pior: salvo > pushName >
  * nome da conversa. Campos em todas as grafias que os engines usam
  * (pushname minúsculo é o do /contacts/all) e objetos aninhados. */
-function wahaNameInfo(item, phone) {
+function wahaNameCandidates(item, phone) {
   const contact = item?.contact && typeof item.contact === 'object' ? item.contact : null;
   const last = item?.lastMessage && typeof item.lastMessage === 'object' ? item.lastMessage : null;
   // Nome da última mensagem só vale se foi a pessoa que mandou
@@ -1325,11 +1325,18 @@ function wahaNameInfo(item, phone) {
     [1, item?.notifyName], [1, contact?.notifyName],
     [1, lastName],
   ];
+  const out = [];
+  const seen = new Set();
   for (const [qualidade, candidate] of tiers) {
     const nome = usableWahaName(candidate, phone);
-    if (nome) return { nome, qualidade };
+    const key = nome.toLowerCase();
+    if (nome && !seen.has(key)) { seen.add(key); out.push({ nome, qualidade }); }
   }
-  return { nome: '', qualidade: 0 };
+  return out;
+}
+
+function wahaNameInfo(item, phone) {
+  return wahaNameCandidates(item, phone)[0] || { nome: '', qualidade: 0 };
 }
 
 function wahaChatName(chat, phone) {
@@ -1390,6 +1397,89 @@ const BUSINESS_NAME_PHRASES = [
 function isBusinessBroadcastName(nome) {
   const padded = ' ' + normalizeBroadcastName(nome) + ' ';
   return BUSINESS_NAME_PHRASES.some(phrase => padded.includes(' ' + phrase + ' '));
+}
+
+/* Quem o Andre ditou que FALTOU no envio comemorativo (25/12/2026):
+ * lista fechada de inclusão. Quem casar em qualquer fonte (conversa,
+ * contato, mapeamento, pushName) entra mesmo se cairia em "sem nome"
+ * ou "empresa" — mas exclusão ditada continua ganhando da inclusão.
+ * Nome completo casa por tokens (contíguos ou todos presentes, ex.:
+ * "Lucas Cury (casa)" ); nome genérico sozinho (Guilherme, Ana...)
+ * só casa exato, para não puxar homônimo em massa — se não houver
+ * exato e houver UM único candidato com aquele primeiro nome, ele
+ * entra na resolução final; havendo vários, nenhum é forçado (os que
+ * já estavam na lista normalmente continuam, para ele desligar). */
+const INCLUDED_BROADCAST_NAMES = [
+  'Guilherme', 'Guilherme Batistela', 'Lucas Cury', 'Marcelo Acácio',
+  'Matheus Venancio', 'Tainá', 'Samara Sales', 'Daniele Moraes',
+  'Pedro Luca', 'Eriky Jordão', 'Cintia Duarte', 'Daniel Barbosa',
+  'Henrique', 'Matheus Conceição', 'Silvio Ferrari', 'Elton',
+  'Bellyinha', 'Nina Orlandini', 'Gabriel Cassiano', 'P. Mariano',
+  'Mauro Junior', 'Carla', 'Ana',
+].map(display => {
+  const normalized = normalizeBroadcastName(display);
+  return { display, normalized, tokens: normalized.split(' '), generic: !normalized.includes(' ') };
+});
+const INCLUDED_BROADCAST_TOTAL = INCLUDED_BROADCAST_NAMES.length;
+
+function matchIncludedBroadcastName(nome) {
+  const normalized = normalizeBroadcastName(nome);
+  if (!normalized) return null;
+  const tokens = normalized.split(' ');
+  // Completo primeiro: "Guilherme Batistela" não vira só "Guilherme".
+  for (const entry of INCLUDED_BROADCAST_NAMES) {
+    if (entry.generic) continue;
+    const padded = ' ' + normalized + ' ';
+    if (padded.includes(' ' + entry.normalized + ' ')
+      || entry.tokens.every(t => tokens.includes(t))) return entry;
+  }
+  for (const entry of INCLUDED_BROADCAST_NAMES) {
+    if (entry.generic && normalized === entry.normalized) return entry;
+  }
+  return null;
+}
+
+/* Candidato a nome genérico com sobrenome/apelido ("Carla Souza"
+ * para "Carla"): só vira inclusão se for o único com aquele
+ * primeiro nome e não houver o nome exato (resolução final). */
+function genericIncludedCandidate(nome) {
+  const normalized = normalizeBroadcastName(nome);
+  if (!normalized || !normalized.includes(' ')) return null;
+  if (matchIncludedBroadcastName(nome)) return null;
+  const first = normalized.split(' ')[0];
+  return INCLUDED_BROADCAST_NAMES.find(e => e.generic && e.normalized === first) || null;
+}
+
+function includedEntryForNames(nomes) {
+  for (const nome of nomes || []) {
+    const entry = matchIncludedBroadcastName(nome);
+    if (entry && !entry.generic) return entry;
+  }
+  for (const nome of nomes || []) {
+    const entry = matchIncludedBroadcastName(nome);
+    if (entry) return entry;
+  }
+  return null;
+}
+
+function genericCandidateForNames(nomes) {
+  for (const nome of nomes || []) {
+    const entry = genericIncludedCandidate(nome);
+    if (entry) return entry;
+  }
+  return null;
+}
+
+/* Defesa de empresa no envio: incluído da lista entra mesmo com
+ * nome/sinal de empresa. A flag incluidoLista (vinda da lista
+ * conferida na tela) só vale se o nome ainda casar com a lista
+ * (completo, exato ou genérico único já resolvido na listagem). */
+function isBusinessBroadcastRecipient(recipient) {
+  const nome = recipient?.nome || '';
+  if (!isBusinessBroadcastName(nome)) return false;
+  if (matchIncludedBroadcastName(nome)) return false;
+  if (recipient?.incluidoLista === true && genericIncludedCandidate(nome)) return false;
+  return true;
 }
 
 /* Empresa pelos sinais do WAHA no item de conversa/contato, em
@@ -1587,6 +1677,7 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
     semTelefone: 0, bloqueados: 0, proprio: 0, validos: 0, httpStatus: 200,
     cus: 0, lid: 0, semTelefoneConhecido: 0, idInvalido: 0, duplicados: 0,
     sistemaFora: 0, comNome: 0, semNome: 0, excluidosNome: 0, empresasFora: 0,
+    incluidosLista: 0, incluidosListaTotal: INCLUDED_BROADCAST_TOTAL,
   };
   const ownPhoneKey = own?.phone ? phoneDedupeKey(own.phone) : '';
   const ownChatId = own?.chatId || '';
@@ -1627,24 +1718,32 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
         counters.proprio++;
         continue;
       }
-      const nameInfo = wahaNameInfo(item, telefone);
+      const nameCandidates = wahaNameCandidates(item, telefone);
+      const nameInfo = nameCandidates[0] || { nome: '', qualidade: 0 };
+      const candidateNames = nameCandidates.map(c => c.nome);
       if (isWahaSystemContact(nameInfo.nome, item?.isMyContact)) {
         counters.sistemaFora++;
         continue;
       }
-      // Exclusões ditadas pelo Andre: nomes específicos e empresas
-      // não entram na lista do envio comemorativo.
-      if (isExcludedBroadcastName(nameInfo.nome)) {
+      // Exclusões ditadas pelo Andre ganham da inclusão nova.
+      if (candidateNames.some(n => isExcludedBroadcastName(n))) {
         counters.excluidosNome++;
         continue;
       }
-      const empresa = wahaBusinessSignal(item) || isBusinessBroadcastName(nameInfo.nome);
-      if (empresa) {
+      const includedEntry = includedEntryForNames(candidateNames);
+      const genericEntry = includedEntry ? null : genericCandidateForNames(candidateNames);
+      const empresa = wahaBusinessSignal(item)
+        || candidateNames.some(n => isBusinessBroadcastName(n));
+      // Empresa sai, salvo incluído da lista; genérico com sobrenome
+      // fica tentativamente e a resolução final decide se é único.
+      if (empresa && !includedEntry && !genericEntry) {
         counters.empresasFora++;
         continue;
       }
       const candidate = {
-        nome: nameInfo.nome,
+        nome: includedEntry && !nameInfo.nome ? includedEntry.display : nameInfo.nome,
+        _incluidoLista: includedEntry ? includedEntry.normalized : '',
+        _genericoEmpresaTentativo: empresa && genericEntry ? genericEntry.normalized : '',
         // Qualidade interna do nome, só para o cruzamento com
         // contatos não piorar o nome; removida antes de responder.
         _nomeQualidade: nameInfo.qualidade,
@@ -1659,14 +1758,20 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
           if (!candidate.nome || (existing._nomeQualidade || 0) > (candidate._nomeQualidade || 0)) {
             candidate.nome = existing.nome || candidate.nome;
             candidate._nomeQualidade = Math.max(candidate._nomeQualidade || 0, existing._nomeQualidade || 0);
+            candidate._incluidoLista = candidate._incluidoLista || existing._incluidoLista || '';
+            candidate._genericoEmpresaTentativo = candidate._genericoEmpresaTentativo || existing._genericoEmpresaTentativo || '';
           }
           byChatId.delete(existing.chatId);
           if (existing.telefone) byPhoneKey.delete(phoneDedupeKey(existing.telefone));
           byChatId.set(candidate.chatId, candidate);
           if (phoneKey) byPhoneKey.set(phoneKey, candidate);
-        } else if (candidate.nome && (candidate._nomeQualidade || 0) > (existing._nomeQualidade || 0)) {
-          existing.nome = candidate.nome;
-          existing._nomeQualidade = candidate._nomeQualidade;
+        } else {
+          if (candidate.nome && (candidate._nomeQualidade || 0) > (existing._nomeQualidade || 0)) {
+            existing.nome = candidate.nome;
+            existing._nomeQualidade = candidate._nomeQualidade;
+          }
+          existing._incluidoLista = existing._incluidoLista || candidate._incluidoLista || '';
+          existing._genericoEmpresaTentativo = existing._genericoEmpresaTentativo || candidate._genericoEmpresaTentativo || '';
         }
         continue;
       }
@@ -1767,6 +1872,7 @@ function wahaLidPnPair(item) {
  * contadores no diagnóstico, sem nome/telefone/chatId. */
 function enrichWahaChats(chats, sources, own) {
   const lidToPhone = new Map();
+  const includedContacts = [];
   const contactByChatId = new Map();
   const contactByPhoneKey = new Map();
   for (const source of sources || []) {
@@ -1776,16 +1882,38 @@ function enrichWahaChats(chats, sources, own) {
       if (lid && telefone && !lidToPhone.has(lid)) lidToPhone.set(lid, telefone);
       const parsedId = parseWahaIndividualChatId(wahaChatId(item));
       const phone = telefone || parsedId?.telefone || wahaLidPhone(item) || plausiblePhone(item?.number || '');
-      const info = wahaNameInfo(item, phone);
+      const nameCandidates = wahaNameCandidates(item, phone);
+      const info = nameCandidates[0] || { nome: '', qualidade: 0 };
       // Item só de mapeamento (sem nome) já entrou no lidToPhone;
       // indexá-lo como contato esconderia o contato de verdade.
       if (!info.nome) continue;
+      const candidateNames = nameCandidates.map(c => c.nome);
       const contact = {
-        nome: info.nome, qualidade: info.qualidade, telefone: phone,
+        nome: info.nome, nomes: candidateNames, qualidade: info.qualidade, telefone: phone,
         isMyContact: item?.isMyContact === true,
         bloqueado: item?.isBlocked === true || item?.blocked === true,
-        empresa: wahaBusinessSignal(item) || isBusinessBroadcastName(info.nome),
+        empresa: wahaBusinessSignal(item) || candidateNames.some(n => isBusinessBroadcastName(n)),
+        excluido: candidateNames.some(n => isExcludedBroadcastName(n)),
       };
+      // Contato da lista de inclusão sem conversa coletada (ou com
+      // conversa @lid que não cruzou por id/telefone) entra como
+      // destinatário próprio, desde que tenha destino individual.
+      const includedEntry = contact.excluido ? null : includedEntryForNames(candidateNames);
+      const genericEntry = includedEntry || contact.excluido ? null : genericCandidateForNames(candidateNames);
+      const contactChatId = parsedId?.chatId || lid || (phone ? phone + '@c.us' : '');
+      if ((includedEntry || genericEntry) && contactChatId && !contact.bloqueado
+        && !isWahaSystemContact(info.nome, contact.isMyContact)) {
+        includedContacts.push({
+          nome: includedEntry && !info.nome ? includedEntry.display : info.nome,
+          _nomeQualidade: info.qualidade,
+          telefone: phone,
+          chatId: contactChatId,
+          _incluidoLista: includedEntry ? includedEntry.normalized : '',
+          _genericoEmpresaTentativo: contact.empresa && genericEntry ? genericEntry.normalized : '',
+          _empresa: contact.empresa,
+          _isMyContact: contact.isMyContact,
+        });
+      }
       const keepBetter = (map, key) => {
         if (!key) return;
         const prev = map.get(key);
@@ -1801,7 +1929,7 @@ function enrichWahaChats(chats, sources, own) {
   const counters = {
     nomePreenchido: 0, nomeAtualizado: 0, telefonePreenchido: 0,
     duplicadosCruzamento: 0, sistemaFora: 0, proprioCruzamento: 0,
-    excluidosNome: 0, empresasFora: 0,
+    excluidosNome: 0, empresasFora: 0, incluidosContato: 0,
   };
   const ownPhoneKey = own?.phone ? phoneDedupeKey(own.phone) : '';
   const enriched = [];
@@ -1833,14 +1961,25 @@ function enrichWahaChats(chats, sources, own) {
       counters.sistemaFora++;
       continue;
     }
-    // Nome/empresa que só apareceram no cruzamento também saem.
-    if (isExcludedBroadcastName(item.nome)) {
+    const allNames = [item.nome, contact?.nome, ...(contact?.nomes || [])].filter(Boolean);
+    // Exclusão que só apareceu no cruzamento ganha da inclusão.
+    if (allNames.some(n => isExcludedBroadcastName(n))) {
       counters.excluidosNome++;
       continue;
     }
-    if (item._empresa || isBusinessBroadcastName(item.nome)) {
+    const includedEntry = includedEntryForNames(allNames);
+    if (includedEntry) {
+      item._incluidoLista = includedEntry.normalized;
+      if (!item.nome) item.nome = includedEntry.display;
+    }
+    const genericEntry = includedEntry ? null : genericCandidateForNames(allNames);
+    const empresa = item._empresa || allNames.some(n => isBusinessBroadcastName(n));
+    if (empresa && !includedEntry && !genericEntry) {
       counters.empresasFora++;
       continue;
+    }
+    if (empresa && genericEntry && !item._incluidoLista) {
+      item._genericoEmpresaTentativo = genericEntry.normalized;
     }
     if ((own?.chatId && item.chatId === own.chatId)
       || (item.telefone && ownPhoneKey && phoneDedupeKey(item.telefone) === ownPhoneKey)) {
@@ -1848,6 +1987,27 @@ function enrichWahaChats(chats, sources, own) {
       continue;
     }
     enriched.push(item);
+  }
+
+  // Incluídos que só existem como contato entram aqui; quem já está
+  // representado (mesmo chatId/telefone, ou nome completo já na
+  // lista) não duplica. Genérico exato pode ter mais de um na tela
+  // para o Andre desligar quem não for.
+  const representedIds = new Set(enriched.map(c => c.chatId));
+  const representedPhones = new Set(enriched.filter(c => c.telefone).map(c => phoneDedupeKey(c.telefone)));
+  const representedFull = new Set(enriched.map(c => c._incluidoLista).filter(k => k && k.includes(' ')));
+  for (const contact of includedContacts) {
+    if (representedIds.has(contact.chatId)) continue;
+    if (contact.telefone && representedPhones.has(phoneDedupeKey(contact.telefone))) continue;
+    if (contact._incluidoLista && contact._incluidoLista.includes(' ')
+      && representedFull.has(contact._incluidoLista)) continue;
+    if ((own?.chatId && contact.chatId === own.chatId)
+      || (contact.telefone && ownPhoneKey && phoneDedupeKey(contact.telefone) === ownPhoneKey)) continue;
+    enriched.push(contact);
+    representedIds.add(contact.chatId);
+    if (contact.telefone) representedPhones.add(phoneDedupeKey(contact.telefone));
+    if (contact._incluidoLista && contact._incluidoLista.includes(' ')) representedFull.add(contact._incluidoLista);
+    counters.incluidosContato++;
   }
 
   // Dedupe pós-cruzamento por telefone (com/sem nono dígito) e por
@@ -1866,15 +2026,79 @@ function enrichWahaChats(chats, sources, own) {
       winner._nomeQualidade = Math.max(winner._nomeQualidade || 0, loser._nomeQualidade || 0);
     }
     winner.telefone = winner.telefone || loser.telefone;
+    winner._incluidoLista = winner._incluidoLista || loser._incluidoLista || '';
+    winner._genericoEmpresaTentativo = winner._genericoEmpresaTentativo || loser._genericoEmpresaTentativo || '';
     byKey.set(key, winner);
   }
   const result = [...byKey.values()].sort((a, b) =>
     (a.nome ? 0 : 1) - (b.nome ? 0 : 1)
     || a.nome.localeCompare(b.nome, 'pt-BR')
     || a.chatId.localeCompare(b.chatId));
-  // Campos internos não saem na resposta.
-  for (const item of result) { delete item._nomeQualidade; delete item._isMyContact; delete item._empresa; }
+  // Campos internos são limpos na resolução final da listagem.
   return { chats: result, counters };
+}
+
+/* Resolução final da lista de inclusão: marca quem casou, decide
+ * genérico com sobrenome (só entra forçado se for o único com
+ * aquele primeiro nome e não houver o exato; empresa tentativamente
+ * mantida com vários candidatos sai de novo) e conta quantos dos
+ * ditados foram encontrados. Limpa campos internos e deixa só a
+ * flag incluidoLista para a tela/envio. */
+function resolveIncludedBroadcastChats(chats) {
+  for (const chat of chats) {
+    const entry = matchIncludedBroadcastName(chat.nome);
+    if (entry) chat._incluidoLista = entry.normalized;
+    if (chat._incluidoLista) {
+      const full = INCLUDED_BROADCAST_NAMES.find(e => e.normalized === chat._incluidoLista);
+      // Nome curto na fonte ("Lucas") ganha o ditado completo.
+      if (full && !full.generic && full.tokens.every(t =>
+        normalizeBroadcastName(chat.nome).split(' ').includes(t) || t === full.tokens[0])
+        && normalizeBroadcastName(chat.nome).split(' ').length < full.tokens.length) {
+        chat.nome = full.display;
+      }
+    }
+  }
+  const exactGeneric = new Set(chats
+    .filter(c => c._incluidoLista && !c._incluidoLista.includes(' '))
+    .map(c => c._incluidoLista));
+  // Candidatos genéricos com sobrenome em toda a lista.
+  const genericCandidates = new Map();
+  for (const chat of chats) {
+    const entry = genericIncludedCandidate(chat.nome);
+    if (!entry) continue;
+    if (!genericCandidates.has(entry.normalized)) genericCandidates.set(entry.normalized, []);
+    genericCandidates.get(entry.normalized).push(chat);
+  }
+  let removidosTentativos = 0;
+  const kept = [];
+  for (const chat of chats) {
+    const tentative = chat._genericoEmpresaTentativo || '';
+    if (tentative && !chat._incluidoLista) {
+      const group = genericCandidates.get(tentative) || [];
+      if (exactGeneric.has(tentative) || group.length !== 1) {
+        removidosTentativos++;
+        continue;
+      }
+      chat._incluidoLista = tentative;
+    } else if (!chat._incluidoLista) {
+      const entry = genericIncludedCandidate(chat.nome);
+      if (entry && !exactGeneric.has(entry.normalized)
+        && (genericCandidates.get(entry.normalized) || []).length === 1) {
+        chat._incluidoLista = entry.normalized;
+      }
+    }
+    kept.push(chat);
+  }
+  const encontrados = new Set(kept.map(c => c._incluidoLista).filter(Boolean)).size;
+  for (const chat of kept) {
+    chat.incluidoLista = !!chat._incluidoLista;
+    delete chat._incluidoLista;
+    delete chat._genericoEmpresaTentativo;
+    delete chat._nomeQualidade;
+    delete chat._isMyContact;
+    delete chat._empresa;
+  }
+  return { chats: kept, encontrados, removidosTentativos };
 }
 
 /* Lista as conversas individuais do WhatsApp no WAHA (pessoal,
@@ -1919,15 +2143,17 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
           excluidosNome: 0, empresasFora: 0,
         };
         let fontesNome = [];
-        if (chats.some(c => !c.nome || !c.telefone)) {
+        // Sempre cruza com contatos/mapeamentos: incluído da lista
+        // ditada pode existir só como contato, sem conversa coletada.
+        {
           const sources = await fetchWahaNameSources(wahaUrl, headers, session)
             .catch(() => []);
           fontesNome = sources.map(({ fonte, httpStatus, itens }) => ({ fonte, httpStatus, itens }));
           ({ chats: enriched, counters: enrichCounters } =
             enrichWahaChats(chats, sources, { phone: ownPhone, chatId: ownChatId }));
-        } else {
-          for (const c of enriched) delete c._nomeQualidade;
         }
+        const resolvedIncluded = resolveIncludedBroadcastChats(enriched);
+        enriched = resolvedIncluded.chats;
         // Pedido do Andre: "sem nome" sai. Depois do cruzamento,
         // conversa sem nome próprio (vazio, só número/telefone ou
         // só emoji/símbolos — usableWahaName já devolve '' nesses
@@ -1951,7 +2177,9 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
             duplicados: counters.duplicados + enrichCounters.duplicadosCruzamento,
             sistemaFora: counters.sistemaFora + enrichCounters.sistemaFora,
             excluidosNome: counters.excluidosNome + enrichCounters.excluidosNome,
-            empresasFora: counters.empresasFora + enrichCounters.empresasFora,
+            empresasFora: counters.empresasFora + enrichCounters.empresasFora + resolvedIncluded.removidosTentativos,
+            incluidosLista: resolvedIncluded.encontrados,
+            incluidosListaTotal: INCLUDED_BROADCAST_TOTAL,
             comNome: named.length, semNome: 0, semNomeFora,
             nomePreenchido: enrichCounters.nomePreenchido,
             nomeAtualizado: enrichCounters.nomeAtualizado,
@@ -1982,6 +2210,7 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
       idInvalido: best?.idInvalido || 0, duplicados: best?.duplicados || 0,
       sistemaFora: best?.sistemaFora || 0,
       excluidosNome: best?.excluidosNome || 0, empresasFora: best?.empresasFora || 0,
+      incluidosLista: 0, incluidosListaTotal: INCLUDED_BROADCAST_TOTAL,
       comNome: 0, semNome: 0, semNomeFora: 0,
       nomePreenchido: 0, nomeAtualizado: 0, telefonePreenchido: 0,
       fontesNome: [],
@@ -2140,7 +2369,7 @@ async function handler(req, res) {
       const message = String(req.body?.message || '').trim().slice(0, 2000);
       if (!message) return respond(res, 400, { error: 'Informe a mensagem base.' });
       // Mesmas defesas do envio pela tela: excluído/empresa não recebe.
-      if (isExcludedBroadcastName(nome) || isBusinessBroadcastName(nome)) {
+      if (isExcludedBroadcastName(nome) || isBusinessBroadcastRecipient({ nome, incluidoLista: req.body?.incluidoLista === true })) {
         return respond(res, 200, { success: true, skip: true });
       }
       const parsed = parseWahaIndividualChatId(req.body?.chatId || '');
@@ -2415,8 +2644,9 @@ async function handler(req, res) {
           nome: String(r?.nome || '').slice(0, 120),
           telefone: String(r?.telefone || '').replace(/\D/g, '').slice(0, 20),
           chatId: String(r?.chatId || '').slice(0, 80),
+          incluidoLista: r?.incluidoLista === true,
         }))
-        .filter(r => parseWahaIndividualChatId(r.chatId) && !isExcludedBroadcastName(r.nome) && !isBusinessBroadcastName(r.nome));
+        .filter(r => parseWahaIndividualChatId(r.chatId) && !isExcludedBroadcastName(r.nome) && !isBusinessBroadcastRecipient(r));
       if (!message || !recipients.length) return respond(res, 400, { error: 'Informe a mensagem e ao menos um destinatário válido.' });
       try {
         const { status, data } = await pcFetch('/pc-jobs', {
@@ -2511,7 +2741,7 @@ async function handler(req, res) {
           personalizeOne: async (r, i, personalizeDeadlineAt) => {
             // Defesa: mesmo com lista antiga aberta na tela, quem o
             // Andre excluiu (nome ditado/empresa) não recebe.
-            if (isExcludedBroadcastName(r?.nome) || isBusinessBroadcastName(r?.nome)) return OCCASION_SKIP;
+            if (isExcludedBroadcastName(r?.nome) || isBusinessBroadcastRecipient(r)) return OCCASION_SKIP;
             const dest = occasionDest[i];
             if (!dest.chatId) return '';
             await acquirePersonalize();
