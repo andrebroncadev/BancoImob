@@ -1007,18 +1007,73 @@ function wahaChatId(chat) {
   return wahaIdValue(chat?.id) || wahaIdValue(chat?.chatId) || wahaIdValue(chat?.contactId);
 }
 
-function wahaChatName(chat, phone) {
-  const candidates = [
-    chat?.name, chat?.pushName, chat?.verifiedName, chat?.formattedName,
-    chat?.shortName, chat?.notifyName,
-    chat?.contact?.name, chat?.contact?.pushName, chat?.contact?.verifiedName,
+/* Nome utilizável: precisa ter letra. Nome que é só número, telefone,
+ * ID, emoji ou pontuação não é nome (a tela mostrava o número como se
+ * fosse nome). */
+function usableWahaName(value, phone) {
+  const name = String(value || '').trim().replace(/\s+/g, ' ');
+  if (!name || name.includes('@')) return '';
+  if (!/\p{L}/u.test(name)) return '';
+  const digits = name.replace(/\D/g, '');
+  if (phone && digits === phone) return '';
+  // "+55 12 99999-9999" e afins: quase só dígitos/separadores.
+  if (digits.length >= 8 && name.replace(/[\d\s()+.-]/g, '').length === 0) return '';
+  return name.slice(0, 120);
+}
+
+/* Nome + qualidade (3 = contato salvo, 2 = pushName/nome da conversa
+ * que já parece salvo, 1 = nome fraco). Serve para o cruzamento com
+ * contatos nunca trocar um nome bom por um pior: salvo > pushName >
+ * nome da conversa. Campos em todas as grafias que os engines usam
+ * (pushname minúsculo é o do /contacts/all) e objetos aninhados. */
+function wahaNameInfo(item, phone) {
+  const contact = item?.contact && typeof item.contact === 'object' ? item.contact : null;
+  const last = item?.lastMessage && typeof item.lastMessage === 'object' ? item.lastMessage : null;
+  // Nome da última mensagem só vale se foi a pessoa que mandou
+  // (fromMe traria o nome do próprio Andre).
+  const lastName = last && last.fromMe !== true
+    ? (last.notifyName || last.pushName || last.pushname || last._data?.notifyName || last._data?.pushName)
+    : '';
+  const tiers = [
+    // Contato salvo na agenda.
+    [3, contact?.name],
+    [3, item?.isMyContact === true ? item?.name : ''],
+    // Nome da conversa / pushName da pessoa.
+    [2, item?.name],
+    [2, item?.verifiedName], [2, contact?.verifiedName],
+    [2, item?.pushname], [2, item?.pushName],
+    [2, contact?.pushname], [2, contact?.pushName],
+    // Nomes fracos.
+    [1, item?.shortName], [1, contact?.shortName],
+    [1, item?.formattedName], [1, contact?.formattedName],
+    [1, item?.notifyName], [1, contact?.notifyName],
+    [1, lastName],
   ];
-  for (const candidate of candidates) {
-    const name = String(candidate || '').trim();
-    // Nome que é só o telefone/ID não é nome: devolve vazio.
-    if (name && name.replace(/\D/g, '') !== phone && !name.includes('@')) return name.slice(0, 120);
+  for (const [qualidade, candidate] of tiers) {
+    const nome = usableWahaName(candidate, phone);
+    if (nome) return { nome, qualidade };
   }
-  return '';
+  return { nome: '', qualidade: 0 };
+}
+
+function wahaChatName(chat, phone) {
+  return wahaNameInfo(chat, phone).nome;
+}
+
+/* Contato de sistema do WhatsApp/Meta (ex.: "Assistente para
+ * empresas"), que não é pessoa nem empresa de verdade e não deve
+ * receber a mensagem. Só nome EXATO (sem acento/caixa) e fora da
+ * agenda dele — empresa real com nome parecido continua na lista. */
+const WAHA_SYSTEM_NAMES = new Set([
+  'assistente para empresas', 'assistente do whatsapp', 'meta ai',
+  'whatsapp', 'whatsapp business', 'conta oficial do whatsapp',
+  'official whatsapp account', 'business assistant',
+]);
+function isWahaSystemContact(nome, isMyContact) {
+  if (isMyContact === true) return false;
+  const normalized = String(nome || '').normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+  return WAHA_SYSTEM_NAMES.has(normalized);
 }
 
 /* Telefone plausível para a lista "Todo meu WhatsApp" — diferente do
@@ -1106,7 +1161,7 @@ async function wahaGetJson(wahaUrl, path, headers, timeoutMs = 15000) {
  * ({ chats }, { contacts }, { sessions }, { data }, { items }). */
 function wahaListFrom(data) {
   if (Array.isArray(data)) return data;
-  for (const key of ['chats', 'contacts', 'sessions', 'data', 'items']) {
+  for (const key of ['chats', 'contacts', 'sessions', 'lids', 'mappings', 'records', 'data', 'items']) {
     if (Array.isArray(data?.[key])) return data[key];
   }
   return null;
@@ -1191,6 +1246,7 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
     fonte: source, sessao: session, totalBruto: 0, gruposStatus: 0,
     semTelefone: 0, bloqueados: 0, proprio: 0, validos: 0, httpStatus: 200,
     cus: 0, lid: 0, semTelefoneConhecido: 0, idInvalido: 0, duplicados: 0,
+    sistemaFora: 0, comNome: 0, semNome: 0,
   };
   const ownPhoneKey = own?.phone ? phoneDedupeKey(own.phone) : '';
   const ownChatId = own?.chatId || '';
@@ -1231,8 +1287,16 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
         counters.proprio++;
         continue;
       }
+      const nameInfo = wahaNameInfo(item, telefone);
+      if (isWahaSystemContact(nameInfo.nome, item?.isMyContact)) {
+        counters.sistemaFora++;
+        continue;
+      }
       const candidate = {
-        nome: wahaChatName(item, telefone),
+        nome: nameInfo.nome,
+        // Qualidade interna do nome, só para o cruzamento com
+        // contatos não piorar o nome; removida antes de responder.
+        _nomeQualidade: nameInfo.qualidade,
         telefone,
         chatId: parsed.chatId,
       };
@@ -1241,13 +1305,17 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
       if (existing) {
         counters.duplicados++;
         if (score(candidate) > score(existing)) {
-          candidate.nome = candidate.nome || existing.nome;
+          if (!candidate.nome || (existing._nomeQualidade || 0) > (candidate._nomeQualidade || 0)) {
+            candidate.nome = existing.nome || candidate.nome;
+            candidate._nomeQualidade = Math.max(candidate._nomeQualidade || 0, existing._nomeQualidade || 0);
+          }
           byChatId.delete(existing.chatId);
           if (existing.telefone) byPhoneKey.delete(phoneDedupeKey(existing.telefone));
           byChatId.set(candidate.chatId, candidate);
           if (phoneKey) byPhoneKey.set(phoneKey, candidate);
-        } else if (!existing.nome && candidate.nome) {
+        } else if (candidate.nome && (candidate._nomeQualidade || 0) > (existing._nomeQualidade || 0)) {
           existing.nome = candidate.nome;
+          existing._nomeQualidade = candidate._nomeQualidade;
         }
         continue;
       }
@@ -1265,10 +1333,185 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
   counters.cus = chats.filter(c => c.chatId.endsWith('@c.us')).length;
   counters.lid = chats.filter(c => c.chatId.endsWith('@lid')).length;
   counters.semTelefoneConhecido = chats.filter(c => !c.telefone).length;
+  counters.comNome = chats.filter(c => c.nome).length;
+  counters.semNome = chats.length - counters.comNome;
   // Compat: semTelefone agora é "entrou sem telefone conhecido",
   // não mais "barrado por telefone" (chatId válido basta).
   counters.semTelefone = counters.semTelefoneConhecido;
   return { chats, counters };
+}
+
+/* Página de uma fonte de nomes do WAHA com teto de tempo total:
+ * fonte que falha, dá 404/500 ou demora só entra no diagnóstico com
+ * o status — nunca derruba a listagem. */
+async function fetchWahaNameSource(wahaUrl, headers, fonte, pathForPage, pageLimit, maxPages, deadline) {
+  const items = [];
+  let httpStatus = 0;
+  const seen = new Set();
+  for (let page = 0; page < maxPages; page++) {
+    const remaining = deadline - Date.now();
+    if (remaining < 500) break;
+    const { ok, status, data } = await wahaGetJson(
+      wahaUrl, pathForPage(page * pageLimit), headers, Math.min(8000, remaining));
+    httpStatus = status;
+    if (!ok) break;
+    const rows = wahaListFrom(data);
+    if (!rows) break;
+    let novos = 0;
+    for (const row of rows) {
+      const key = JSON.stringify(row)?.slice(0, 300) || '';
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(row);
+      novos++;
+    }
+    if (rows.length < pageLimit || novos === 0) break;
+  }
+  return { fonte, httpStatus, itens: items.length, rows: items };
+}
+
+/* Fontes para resolver nome/telefone das conversas @lid, em paralelo
+ * e com teto de ~20s no conjunto:
+ * - /api/{session}/lids: mapeamento @lid -> @c.us conhecido do WAHA;
+ * - /api/contacts/all: agenda (nome salvo + pushname), que ao vivo já
+ *   deu HTTP 500 — por isso limit menor e falha graciosa;
+ * - /api/{session}/contacts/all-lids: grafia antiga do mapeamento;
+ * - /api/{session}/contacts: contatos da sessão em alguns engines.
+ * Tudo transitório: nada é gravado nem logado. */
+async function fetchWahaNameSources(wahaUrl, headers, session) {
+  const s = encodeURIComponent(session);
+  const deadline = Date.now() + 20000;
+  return Promise.all([
+    fetchWahaNameSource(wahaUrl, headers, 'lids',
+      offset => '/api/' + s + '/lids?limit=500&offset=' + offset, 500, 10, deadline),
+    fetchWahaNameSource(wahaUrl, headers, 'contacts/all',
+      offset => '/api/contacts/all?session=' + s + '&limit=100&offset=' + offset + '&sortBy=id&sortOrder=asc', 100, 20, deadline),
+    fetchWahaNameSource(wahaUrl, headers, 'contacts/all-lids',
+      offset => '/api/' + s + '/contacts/all-lids?limit=500&offset=' + offset, 500, 5, deadline),
+    fetchWahaNameSource(wahaUrl, headers, 'contacts',
+      offset => '/api/' + s + '/contacts?limit=200&offset=' + offset, 200, 10, deadline),
+  ]);
+}
+
+/* Par @lid/@c.us de um item de mapeamento ou contato, em qualquer
+ * grafia ({lid, pn}, {id: @lid, pn}, {id: @c.us, lid}...). */
+function wahaLidPnPair(item) {
+  const lidRaw = wahaIdValue(item?.lid) || wahaIdValue(item?.lidId)
+    || (String(wahaChatId(item)).endsWith('@lid') ? wahaChatId(item) : '');
+  const lid = parseWahaIndividualChatId(lidRaw)?.lid ? parseWahaIndividualChatId(lidRaw).chatId : '';
+  const pnRaw = wahaIdValue(item?.pn) || wahaIdValue(item?.pnId)
+    || (String(wahaChatId(item)).endsWith('@c.us') || String(wahaChatId(item)).endsWith('@s.whatsapp.net')
+      ? wahaChatId(item) : '')
+    || wahaLidPhone(item) || plausiblePhone(item?.number || '');
+  const telefone = plausiblePhone(pnRaw);
+  return { lid, telefone };
+}
+
+/* Cruza a lista com mapeamentos @lid->telefone e contatos para
+ * preencher nome/telefone faltantes. Preferência de nome: contato
+ * salvo > pushName > nome da conversa (qualidade, nunca piora).
+ * Depois do cruzamento, a mesma pessoa pode aparecer duas vezes
+ * (@lid agora com telefone + @c.us) ou revelar-se o próprio número
+ * ou contato de sistema: dedupe/exclusão de novo aqui. Devolve só
+ * contadores no diagnóstico, sem nome/telefone/chatId. */
+function enrichWahaChats(chats, sources, own) {
+  const lidToPhone = new Map();
+  const contactByChatId = new Map();
+  const contactByPhoneKey = new Map();
+  for (const source of sources || []) {
+    for (const item of source.rows || []) {
+      if (!item || typeof item !== 'object') continue;
+      const { lid, telefone } = wahaLidPnPair(item);
+      if (lid && telefone && !lidToPhone.has(lid)) lidToPhone.set(lid, telefone);
+      const parsedId = parseWahaIndividualChatId(wahaChatId(item));
+      const phone = telefone || parsedId?.telefone || wahaLidPhone(item) || plausiblePhone(item?.number || '');
+      const info = wahaNameInfo(item, phone);
+      // Item só de mapeamento (sem nome) já entrou no lidToPhone;
+      // indexá-lo como contato esconderia o contato de verdade.
+      if (!info.nome) continue;
+      const contact = {
+        nome: info.nome, qualidade: info.qualidade, telefone: phone,
+        isMyContact: item?.isMyContact === true,
+        bloqueado: item?.isBlocked === true || item?.blocked === true,
+      };
+      const keepBetter = (map, key) => {
+        if (!key) return;
+        const prev = map.get(key);
+        if (!prev || contact.qualidade > prev.qualidade
+          || (contact.isMyContact && !prev.isMyContact)) map.set(key, contact);
+      };
+      keepBetter(contactByChatId, parsedId?.chatId || '');
+      keepBetter(contactByChatId, lid);
+      if (phone) keepBetter(contactByPhoneKey, phoneDedupeKey(phone));
+    }
+  }
+
+  const counters = {
+    nomePreenchido: 0, nomeAtualizado: 0, telefonePreenchido: 0,
+    duplicadosCruzamento: 0, sistemaFora: 0, proprioCruzamento: 0,
+  };
+  const ownPhoneKey = own?.phone ? phoneDedupeKey(own.phone) : '';
+  const enriched = [];
+  for (const chat of chats) {
+    const item = { ...chat };
+    if (!item.telefone && lidToPhone.has(item.chatId)) {
+      item.telefone = lidToPhone.get(item.chatId);
+      counters.telefonePreenchido++;
+    }
+    const byId = contactByChatId.get(item.chatId);
+    const byPhone = item.telefone ? contactByPhoneKey.get(phoneDedupeKey(item.telefone)) : null;
+    const contact = !byId ? byPhone : !byPhone ? byId
+      : (byPhone.qualidade > byId.qualidade ? byPhone : byId);
+    if (contact) {
+      if (!item.telefone && contact.telefone) {
+        item.telefone = contact.telefone;
+        counters.telefonePreenchido++;
+      }
+      if (contact.nome && contact.qualidade > (item._nomeQualidade || 0)) {
+        if (item.nome) counters.nomeAtualizado++;
+        else counters.nomePreenchido++;
+        item.nome = contact.nome;
+        item._nomeQualidade = contact.qualidade;
+      }
+      item._isMyContact = contact.isMyContact;
+    }
+    if (isWahaSystemContact(item.nome, item._isMyContact)) {
+      counters.sistemaFora++;
+      continue;
+    }
+    if ((own?.chatId && item.chatId === own.chatId)
+      || (item.telefone && ownPhoneKey && phoneDedupeKey(item.telefone) === ownPhoneKey)) {
+      counters.proprioCruzamento++;
+      continue;
+    }
+    enriched.push(item);
+  }
+
+  // Dedupe pós-cruzamento por telefone (com/sem nono dígito) e por
+  // chatId, preferindo @c.us, com telefone e com nome melhor.
+  const score = c => (c.chatId.endsWith('@c.us') ? 4 : 0) + (c.telefone ? 2 : 0)
+    + (c.nome ? 1 : 0) + (c._nomeQualidade || 0) / 10;
+  const byKey = new Map();
+  for (const item of enriched) {
+    const key = item.telefone ? 'tel:' + phoneDedupeKey(item.telefone) : 'id:' + item.chatId;
+    const prev = byKey.get(key);
+    if (!prev) { byKey.set(key, item); continue; }
+    counters.duplicadosCruzamento++;
+    const [winner, loser] = score(item) > score(prev) ? [item, prev] : [prev, item];
+    if (!winner.nome || (loser._nomeQualidade || 0) > (winner._nomeQualidade || 0)) {
+      winner.nome = loser.nome || winner.nome;
+      winner._nomeQualidade = Math.max(winner._nomeQualidade || 0, loser._nomeQualidade || 0);
+    }
+    winner.telefone = winner.telefone || loser.telefone;
+    byKey.set(key, winner);
+  }
+  const result = [...byKey.values()].sort((a, b) =>
+    (a.nome ? 0 : 1) - (b.nome ? 0 : 1)
+    || a.nome.localeCompare(b.nome, 'pt-BR')
+    || a.chatId.localeCompare(b.chatId));
+  // Campos internos não saem na resposta.
+  for (const item of result) { delete item._nomeQualidade; delete item._isMyContact; }
+  return { chats: result, counters };
 }
 
 /* Lista as conversas individuais do WhatsApp no WAHA (pessoal,
@@ -1300,18 +1543,48 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
       const { chats, counters } = await collectWahaIndividuals(wahaUrl, headers, session, source, { phone: ownPhone, chatId: ownChatId });
       tentativas.push(counters);
       if (chats.length) {
+        // Resolve nome/telefone das @lid cruzando com mapeamentos e
+        // contatos do WAHA (transitório). Se todo mundo já tem nome
+        // e telefone, nem busca. Fonte de nome que falha não
+        // derruba a lista: entra só no diagnóstico com o status.
+        let enriched = chats;
+        let enrichCounters = {
+          nomePreenchido: 0, nomeAtualizado: 0, telefonePreenchido: 0,
+          duplicadosCruzamento: 0, sistemaFora: 0, proprioCruzamento: 0,
+        };
+        let fontesNome = [];
+        if (chats.some(c => !c.nome || !c.telefone)) {
+          const sources = await fetchWahaNameSources(wahaUrl, headers, session)
+            .catch(() => []);
+          fontesNome = sources.map(({ fonte, httpStatus, itens }) => ({ fonte, httpStatus, itens }));
+          ({ chats: enriched, counters: enrichCounters } =
+            enrichWahaChats(chats, sources, { phone: ownPhone, chatId: ownChatId }));
+        } else {
+          for (const c of enriched) delete c._nomeQualidade;
+        }
+        const semTelefoneConhecido = enriched.filter(c => !c.telefone).length;
+        const comNome = enriched.filter(c => c.nome).length;
         return {
-          chats,
+          chats: enriched,
           skippedGroups: counters.gruposStatus,
-          skippedNoPhone: counters.semTelefone,
+          skippedNoPhone: semTelefoneConhecido,
           diagnostics: {
             fonte: source, totalBruto: counters.totalBruto,
-            gruposStatus: counters.gruposStatus, semTelefone: counters.semTelefone,
-            bloqueados: counters.bloqueados, proprio: counters.proprio,
-            cus: counters.cus, lid: counters.lid,
-            semTelefoneConhecido: counters.semTelefoneConhecido,
-            idInvalido: counters.idInvalido, duplicados: counters.duplicados,
-            validos: chats.length, sessao: session, statusSessao: status,
+            gruposStatus: counters.gruposStatus, semTelefone: semTelefoneConhecido,
+            bloqueados: counters.bloqueados,
+            proprio: counters.proprio + enrichCounters.proprioCruzamento,
+            cus: enriched.filter(c => c.chatId.endsWith('@c.us')).length,
+            lid: enriched.filter(c => c.chatId.endsWith('@lid')).length,
+            semTelefoneConhecido,
+            idInvalido: counters.idInvalido,
+            duplicados: counters.duplicados + enrichCounters.duplicadosCruzamento,
+            sistemaFora: counters.sistemaFora + enrichCounters.sistemaFora,
+            comNome, semNome: enriched.length - comNome,
+            nomePreenchido: enrichCounters.nomePreenchido,
+            nomeAtualizado: enrichCounters.nomeAtualizado,
+            telefonePreenchido: enrichCounters.telefonePreenchido,
+            fontesNome,
+            validos: enriched.length, sessao: session, statusSessao: status,
             sessaoConfigurada: resolved.configured, sessaoTrocada: session !== resolved.configured,
             tentativas,
           },
@@ -1334,6 +1607,9 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
       cus: best?.cus || 0, lid: best?.lid || 0,
       semTelefoneConhecido: best?.semTelefoneConhecido || 0,
       idInvalido: best?.idInvalido || 0, duplicados: best?.duplicados || 0,
+      sistemaFora: best?.sistemaFora || 0, comNome: 0, semNome: 0,
+      nomePreenchido: 0, nomeAtualizado: 0, telefonePreenchido: 0,
+      fontesNome: [],
       validos: 0, sessao: best?.sessao || resolved.session,
       statusSessao: best?.sessao === resolved.session ? resolved.status : (bestEntry?.status || ''),
       sessaoConfigurada: resolved.configured,
