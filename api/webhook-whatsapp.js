@@ -863,7 +863,7 @@ function renderNamePlaceholder(message, firstName) {
     .trim();
 }
 
-/* Emoji fora da mensagem de Natal personalizada, sempre: o bot nunca
+/* Emoji fora da mensagem de ocasião personalizada, sempre: o bot nunca
  * espelha emoji da pessoa e coração/beijo/abraço são proibidos.
  * Trava no código, além da instrução no prompt. */
 function stripEmoji(text) {
@@ -886,12 +886,38 @@ function isAndreFamilyName(nome) {
   return ['maykel', 'erica', 'marcelo'].includes(normalizeFirstName(nome));
 }
 
-function natalFallbackText(message, nome) {
+/* Ocasiões comemorativas aceitas na personalização "Todo meu
+ * WhatsApp": lista FECHADA. A tela manda só o id; nome, saudação e
+ * trava de conferência saem daqui — texto livre nunca vira instrução
+ * para o Gemini. Payload antigo (personalizarNatal sem ocasião)
+ * continua valendo como Natal. */
+const BROADCAST_OCCASIONS = {
+  'natal': { label: 'Natal', greeting: 'um Feliz Natal', token: /natal/i },
+  'ano-novo': { label: 'Ano Novo', greeting: 'um Feliz Ano Novo', token: /ano novo/i },
+  'pascoa': { label: 'Páscoa', greeting: 'uma Feliz Páscoa', token: /p[aá]scoa/i },
+  'dia-das-maes': { label: 'Dia das Mães', greeting: 'um feliz Dia das Mães', token: /dia das m[aã]es/i, sensitive: 'mães' },
+  'dia-dos-namorados': { label: 'Dia dos Namorados', greeting: 'um feliz Dia dos Namorados', token: /dia dos namorados/i, sensitive: 'namorados' },
+  'dia-dos-pais': { label: 'Dia dos Pais', greeting: 'um feliz Dia dos Pais', token: /dia dos pais/i, sensitive: 'pais' },
+};
+
+/* Ocasião do payload, validada: id conhecido, ou Natal no payload
+ * antigo. Ocasião desconhecida devolve undefined (o broadcast
+ * recusa); sem flag nenhuma, null (outros caminhos intactos). */
+function resolveBroadcastOccasion(body) {
+  const id = typeof body?.ocasiao === 'string' ? body.ocasiao.trim() : '';
+  if (id) return BROADCAST_OCCASIONS[id] ? { id, ...BROADCAST_OCCASIONS[id] } : undefined;
+  if (body?.personalizarNatal === true || body?.personalizarOcasiao === true) {
+    return { id: 'natal', ...BROADCAST_OCCASIONS.natal };
+  }
+  return null;
+}
+
+function occasionFallbackText(message, nome, occasion) {
   const firstName = String(nome || '').trim().split(/\s+/)[0] || '';
   // Sem histórico para família, a base de corretor ("obrigado pela
   // confiança") soaria errada: cai numa genérica pessoal.
   if (isAndreFamilyName(nome)) {
-    return 'Olá, ' + firstName + '! Passando pra te desejar um Feliz Natal, com muita saúde e paz. Um abraço, André';
+    return 'Olá, ' + firstName + '! Passando pra te desejar ' + occasion.greeting + ', com muita saúde e paz. Um abraço, André';
   }
   return renderNamePlaceholder(message, firstName);
 }
@@ -909,7 +935,7 @@ function wahaMessageBody(m) {
   return '';
 }
 
-/* Últimas mensagens da conversa para personalizar o Natal. Só em
+/* Últimas mensagens da conversa para personalizar a ocasião. Só em
  * memória, durante o envio: nunca gravar nem logar esse contexto.
  * Falha/formato inesperado = '' e vale o texto base. */
 async function fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId) {
@@ -937,11 +963,15 @@ async function fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId) {
   return kept.join('\n');
 }
 
-function buildNatalPrompt({ nome, baseText, historyText }) {
+function buildOccasionPrompt({ nome, baseText, historyText, occasion }) {
   const firstName = String(nome || '').trim().split(/\s+/)[0] || '';
+  const sensitive = occasion.sensitive
+    ? 'Cuidado redobrado nesta data: saudação leve e genérica para quem não é família ("um feliz ' + occasion.label + ' pra você e sua família"), sem presumir que a pessoa é mãe, pai ou namora alguém, e sem tocar em perda ou ausência — pode constranger quem perdeu mãe/pai ou está solteiro. '
+    : '';
   return 'Você é o André, corretor de locação de temporada em Juquehy, escrevendo no WhatsApp como você mesmo (nunca diga que é IA, nunca mencione que leu a conversa). ' +
-    'Escreva UMA mensagem curta de Feliz Natal para esta pessoa, personalizada pelo contexto claro da conversa abaixo. No máximo 3 frases curtas. ' +
-    'Use SÓ fatos claros da conversa: se algo não estiver claro, não afirme — caia numa mensagem genérica calorosa de Natal com o nome, sem inventar destino, locação, datas, imóvel ou preço. ' +
+    'Escreva UMA mensagem curta desejando ' + occasion.greeting + ' para esta pessoa, personalizada pelo contexto claro da conversa abaixo. No máximo 3 frases curtas. ' +
+    'Saúde só esta ocasião (' + occasion.label + '); não mencione nenhuma outra data comemorativa. ' + sensitive +
+    'Use SÓ fatos claros da conversa: se algo não estiver claro, não afirme — caia numa mensagem genérica calorosa de ' + occasion.label + ' com o nome, sem inventar destino, locação, datas, imóvel ou preço. ' +
     'Guia conforme o caso: se a pessoa foi para o Riviera ou outro destino, deseje que aproveite muito por lá e, de leve, que numa próxima passe uns dias em Juquehy; ' +
     'se locou em Juquehy com outra imobiliária, deseje que aproveite muito Juquehy, sem ressentimento e sem tentar vender; ' +
     'se fechou/locou com o André, agradeça a confiança; se ainda está buscando ou com a viagem de pé, fale como quem já está cuidando dela ("sigo cuidando da sua busca por aqui"), nunca "se ainda busca aquela casa" nem trate a locação como distante ou encerrada; ' +
@@ -957,20 +987,23 @@ function buildNatalPrompt({ nome, baseText, historyText }) {
     '\nConversa recente (da mais antiga para a mais nova):\n' + historyText;
 }
 
-/* Mensagem de Natal personalizada de UMA pessoa. Sem histórico, sem
- * chave ou com qualquer falha do Gemini, devolve o texto base com
- * {nome} substituído. askFn é injetável para teste. */
-async function personalizeNatalText({ geminiKey, nome, baseText, historyText, askFn }) {
-  const fallback = natalFallbackText(baseText, nome);
+/* Mensagem de ocasião personalizada de UMA pessoa. Sem histórico,
+ * sem chave ou com qualquer falha do Gemini, devolve o texto base
+ * com {nome} substituído. askFn é injetável para teste. */
+async function personalizeOccasionText({ geminiKey, nome, baseText, historyText, occasion, askFn }) {
+  const fallback = occasionFallbackText(baseText, nome, occasion);
   if (!historyText || !geminiKey) return fallback;
   try {
     const ask = askFn || (prompt => askGemini({ geminiKey }, prompt));
-    const raw = await ask(buildNatalPrompt({ nome, baseText: fallback, historyText }));
+    const raw = await ask(buildOccasionPrompt({ nome, baseText: fallback, historyText, occasion }));
     const parsed = extractJson(raw);
     const text = stripEmoji(String(parsed?.mensagem || '').trim()).slice(0, 900);
-    // Sem "Natal", com placeholder vazado ou curta demais, não vale:
-    // melhor a base certa do que uma personalização quebrada.
-    if (text.length < 15 || !/natal/i.test(text) || /\{nome\}/i.test(text)) return fallback;
+    // Sem a ocasião certa, citando outra data, com placeholder
+    // vazado ou curta demais, não vale: melhor a base certa do que
+    // uma personalização quebrada.
+    const otherOccasion = Object.entries(BROADCAST_OCCASIONS)
+      .some(([id, o]) => id !== occasion.id && o.token.test(text));
+    if (text.length < 15 || !occasion.token.test(text) || otherOccasion || /\{nome\}/i.test(text)) return fallback;
     return text;
   } catch {
     return fallback;
@@ -1519,6 +1552,8 @@ function enrichWahaChats(chats, sources, own) {
  * ordem, /chats, /chats/overview e /contacts/all na sessão resolvida
  * (e numa outra sessão WORKING, se a primeira não trouxer ninguém);
  * usa a primeira fonte com conversas válidas, sem misturar fontes.
+ * Depois do cruzamento de nomes, quem ficou sem nome próprio sai
+ * da lista (contador semNomeFora no diagnóstico).
  * Só devolve nome + chatId (+ telefone quando conhecido) e
  * diagnóstico com contadores — chave,
  * URL do túnel e a lista nunca são gravados nem logados. */
@@ -1562,10 +1597,15 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
         } else {
           for (const c of enriched) delete c._nomeQualidade;
         }
-        const semTelefoneConhecido = enriched.filter(c => !c.telefone).length;
-        const comNome = enriched.filter(c => c.nome).length;
+        // Pedido do Andre: "sem nome" sai. Depois do cruzamento,
+        // conversa sem nome próprio (vazio, só número/telefone ou
+        // só emoji/símbolos — usableWahaName já devolve '' nesses
+        // casos) não entra na lista de envio nem aparece na tela.
+        const named = enriched.filter(c => c.nome);
+        const semNomeFora = enriched.length - named.length;
+        const semTelefoneConhecido = named.filter(c => !c.telefone).length;
         return {
-          chats: enriched,
+          chats: named,
           skippedGroups: counters.gruposStatus,
           skippedNoPhone: semTelefoneConhecido,
           diagnostics: {
@@ -1573,18 +1613,18 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
             gruposStatus: counters.gruposStatus, semTelefone: semTelefoneConhecido,
             bloqueados: counters.bloqueados,
             proprio: counters.proprio + enrichCounters.proprioCruzamento,
-            cus: enriched.filter(c => c.chatId.endsWith('@c.us')).length,
-            lid: enriched.filter(c => c.chatId.endsWith('@lid')).length,
+            cus: named.filter(c => c.chatId.endsWith('@c.us')).length,
+            lid: named.filter(c => c.chatId.endsWith('@lid')).length,
             semTelefoneConhecido,
             idInvalido: counters.idInvalido,
             duplicados: counters.duplicados + enrichCounters.duplicadosCruzamento,
             sistemaFora: counters.sistemaFora + enrichCounters.sistemaFora,
-            comNome, semNome: enriched.length - comNome,
+            comNome: named.length, semNome: 0, semNomeFora,
             nomePreenchido: enrichCounters.nomePreenchido,
             nomeAtualizado: enrichCounters.nomeAtualizado,
             telefonePreenchido: enrichCounters.telefonePreenchido,
             fontesNome,
-            validos: enriched.length, sessao: session, statusSessao: status,
+            validos: named.length, sessao: session, statusSessao: status,
             sessaoConfigurada: resolved.configured, sessaoTrocada: session !== resolved.configured,
             tentativas,
           },
@@ -1607,7 +1647,7 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
       cus: best?.cus || 0, lid: best?.lid || 0,
       semTelefoneConhecido: best?.semTelefoneConhecido || 0,
       idInvalido: best?.idInvalido || 0, duplicados: best?.duplicados || 0,
-      sistemaFora: best?.sistemaFora || 0, comNome: 0, semNome: 0,
+      sistemaFora: best?.sistemaFora || 0, comNome: 0, semNome: 0, semNomeFora: 0,
       nomePreenchido: 0, nomeAtualizado: 0, telefonePreenchido: 0,
       fontesNome: [],
       validos: 0, sessao: best?.sessao || resolved.session,
@@ -1947,7 +1987,7 @@ async function handler(req, res) {
       // Mensagem para vários leads (reativação/boas festas), só admin.
       // { message, recipients: [{ telefone, nome, chatId? }] } — {nome}
       // vira o primeiro nome de cada um. Envia um a um pelo WAHA, com
-      // respiro. chatId só vale no modo personalizarNatal ("Todo meu
+      // respiro. chatId só vale no modo de ocasião ("Todo meu
       // WhatsApp"): é o destino da verdade (@c.us ou @lid); o caminho
       // de leads continua só por telefone validado, como sempre.
       if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode enviar mensagem para todos.' });
@@ -1961,25 +2001,29 @@ async function handler(req, res) {
       // WORKING; se consta parada/ausente e outra está WORKING,
       // envia por ela (senão o disparo falharia igual à lista).
       const { session } = await resolveWahaSession(wahaUrl, wahaKey, process.env.WAHA_SESSION || 'default');
-      // "Todo meu WhatsApp" personalizado (Natal): só quando a tela
-      // manda a flag explícita. Para cada pessoa, lê as últimas
-      // mensagens da conversa e o Gemini escreve a dela; contexto
-      // só em memória, nada gravado/logado. Sem a flag, os outros
-      // caminhos (leads/reativação e literal) ficam como estavam.
-      const personalizarNatal = req.body?.personalizarNatal === true;
+      // "Todo meu WhatsApp" personalizado por ocasião: só quando a
+      // tela manda a flag explícita e uma ocasião da lista fechada
+      // (payload antigo personalizarOcasiao = Natal). Para cada
+      // pessoa, lê as últimas mensagens da conversa e o Gemini
+      // escreve a dela; contexto só em memória, nada
+      // gravado/logado. Sem a flag, os outros caminhos
+      // (leads/reativação e literal) ficam como estavam.
+      const occasion = resolveBroadcastOccasion(req.body);
+      if (occasion === undefined) return respond(res, 400, { error: 'Ocasião inválida para a mensagem personalizada.' });
+      const personalizarOcasiao = occasion !== null;
       // Destino de cada destinatário do modo WhatsApp: chatId válido
       // manda; sem ele, telefone plausível (8 dígitos/internacional)
       // vira telefone@c.us. Nada disso vale para leads/reativação.
-      const natalDest = personalizarNatal ? recipients.map(r => {
+      const occasionDest = personalizarOcasiao ? recipients.map(r => {
         const parsed = parseWahaIndividualChatId(r?.chatId || '');
         const phone = plausiblePhone(r?.telefone || '') || parsed?.telefone || '';
         const chatId = parsed?.chatId || (phone ? phone + '@c.us' : '');
         return { chatId, phone };
       }) : null;
-      let natalTexts = null;
-      if (personalizarNatal) {
-        natalTexts = await mapWithConcurrency(recipients, 4, async (r, i) => {
-          const dest = natalDest[i];
+      let occasionTexts = null;
+      if (personalizarOcasiao) {
+        occasionTexts = await mapWithConcurrency(recipients, 4, async (r, i) => {
+          const dest = occasionDest[i];
           if (!dest.chatId) return '';
           let historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, dest.chatId)
             .catch(() => '');
@@ -1989,29 +2033,30 @@ async function handler(req, res) {
             historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, dest.phone + '@c.us')
               .catch(() => '');
           }
-          return personalizeNatalText({
+          return personalizeOccasionText({
             geminiKey: process.env.GEMINI_API_KEY || '',
             nome: String(r?.nome || ''),
             baseText: message,
             historyText,
+            occasion,
           });
         });
       }
       const results = [];
       for (let i = 0; i < recipients.length; i++) {
         const r = recipients[i];
-        const phone = personalizarNatal ? natalDest[i].phone : validBrPhone(r?.telefone || '');
-        const destChatId = personalizarNatal ? natalDest[i].chatId : (phone ? phone + '@c.us' : '');
+        const phone = personalizarOcasiao ? occasionDest[i].phone : validBrPhone(r?.telefone || '');
+        const destChatId = personalizarOcasiao ? occasionDest[i].chatId : (phone ? phone + '@c.us' : '');
         const firstName = String(r?.nome || '').trim().split(/\s+/)[0] || '';
-        if (!destChatId) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), chatId: String(r?.chatId || ''), ok: false, error: personalizarNatal ? 'destino inválido' : 'telefone inválido' }); continue; }
-        let text = personalizarNatal
-          ? (natalTexts[i] || natalFallbackText(message, String(r?.nome || '')))
+        if (!destChatId) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), chatId: String(r?.chatId || ''), ok: false, error: personalizarOcasiao ? 'destino inválido' : 'telefone inválido' }); continue; }
+        let text = personalizarOcasiao
+          ? (occasionTexts[i] || occasionFallbackText(message, String(r?.nome || ''), occasion))
           : renderNamePlaceholder(message, firstName);
         // Personalização por conversa/contexto/qualificação: com contexto,
         // o Gemini escreve a mensagem daquele lead (instrução do Andre:
         // reativação; sem menção a datas festivas salvo ordem expressa do André). Falhou, vai o modelo.
         const contexto = String(r?.contexto || '').trim().slice(0, 1200);
-        if (!personalizarNatal && contexto && process.env.GEMINI_API_KEY) {
+        if (!personalizarOcasiao && contexto && process.env.GEMINI_API_KEY) {
           try {
             const raw = await askGemini({ geminiKey: process.env.GEMINI_API_KEY },
               'Você é o André, corretor de locação de temporada em Juquehy, escrevendo no WhatsApp como você mesmo (nunca diga que é IA). ' +
