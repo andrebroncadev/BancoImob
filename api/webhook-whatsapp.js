@@ -31,14 +31,22 @@ async function getRuntimeWahaUrl() {
   if (!base || !secret) return '';
   try {
     const response = await fetch(base + '/rest/v1/whatsapp_runtime_config?id=eq.primary&select=waha_api_url&limit=1', {
-      headers: { apikey: secret, Authorization: 'Bearer ' + secret }
+      headers: { apikey: secret, Authorization: 'Bearer ' + secret },
+      // Sem timeout, uma leitura pendurada segurava o broadcast
+      // inteiro até o limite de 60s da função.
+      signal: AbortSignal.timeout(3000)
     });
     const rows = response.ok ? await response.json() : [];
     const value = Array.isArray(rows) && rows[0] ? String(rows[0].waha_api_url || '') : '';
     return /^https:\/\/[a-z0-9.-]+\.trycloudflare\.com$/i.test(value) ? value.replace(/\/+$/, '') : '';
   } catch { return ''; }
 }
-async function askGemini(cfg, prompt) {
+/* opts.timeoutMs/allowFallbackModel: o broadcast de ocasião passa
+ * timeout curto e sem modelo reserva (22s + 22s de reserva por
+ * pessoa estourava a função); os outros caminhos mantêm o padrão. */
+async function askGemini(cfg, prompt, opts) {
+  const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts.timeoutMs) : 22000;
+  const allowFallbackModel = opts?.allowFallbackModel !== false;
   const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
   const requestModel = async modelName => {
@@ -49,7 +57,7 @@ async function askGemini(cfg, prompt) {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { maxOutputTokens: 900, responseMimeType: 'application/json' }
       }),
-      signal: AbortSignal.timeout(22000)
+      signal: AbortSignal.timeout(timeoutMs)
     });
     const result = await response.json().catch(() => ({}));
     return { response, result, model: modelName };
@@ -59,10 +67,10 @@ async function askGemini(cfg, prompt) {
     attempt = await requestModel(model);
   } catch (error) {
     const timedOut = error?.name === 'AbortError' || error?.name === 'TimeoutError' || /aborted|timeout/i.test(String(error?.message || ''));
-    if (!timedOut || !fallbackModel || fallbackModel === model) throw error;
+    if (!allowFallbackModel || !timedOut || !fallbackModel || fallbackModel === model) throw error;
     attempt = await requestModel(fallbackModel);
   }
-  if (!attempt.response.ok && [404, 429, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
+  if (allowFallbackModel && !attempt.response.ok && [404, 429, 500, 502, 503, 504].includes(attempt.response.status) && fallbackModel && fallbackModel !== attempt.model) {
     attempt = await requestModel(fallbackModel);
   }
   if (!attempt.response.ok) {
@@ -938,10 +946,10 @@ function wahaMessageBody(m) {
 /* Últimas mensagens da conversa para personalizar a ocasião. Só em
  * memória, durante o envio: nunca gravar nem logar esse contexto.
  * Falha/formato inesperado = '' e vale o texto base. */
-async function fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId) {
+async function fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId, timeoutMs = 10000) {
   const path = '/api/' + encodeURIComponent(session) + '/chats/' +
     encodeURIComponent(chatId) + '/messages?limit=30&downloadMedia=false';
-  const { ok, data } = await wahaGetJson(wahaUrl, path, wahaHeaders(wahaKey), 10000);
+  const { ok, data } = await wahaGetJson(wahaUrl, path, wahaHeaders(wahaKey), timeoutMs);
   if (!ok) return '';
   const rows = wahaListFrom(data) || (Array.isArray(data?.messages) ? data.messages : null);
   if (!rows) return '';
@@ -1008,6 +1016,113 @@ async function personalizeOccasionText({ geminiKey, nome, baseText, historyText,
   } catch {
     return fallback;
   }
+}
+
+/* Orçamento duro de tempo do broadcast de ocasião. Antes: histórico
+ * 10s + segunda tentativa 10s + Gemini 22s (+22s do modelo reserva)
+ * por pessoa, em ondas, tudo antes do primeiro envio — estourava os
+ * 60s da função e ninguém recebia. Agora o envio nunca é refém da
+ * personalização: prazo total bem abaixo de 60s, histórico e Gemini
+ * com teto curto, e quem não ficar pronto a tempo recebe o texto
+ * base com {nome}. */
+const BROADCAST_TIME_BUDGET = {
+  totalMs: 42000,        // prazo da requisição inteira de ocasião
+  historyMs: 4000,       // histórico por pessoa (as duas tentativas somadas)
+  geminiMs: 7000,        // Gemini por pessoa, sem modelo reserva
+  personalizeMs: 14000,  // espera máxima pela personalização do sub-lote
+  sendReservePerRecipientMs: 2200, // reserva por envio (envio + respiro)
+  respiroMs: 1200,
+};
+
+/* Corrida contra o relógio: se a promessa não resolver em ms,
+ * devolve o fallback e segue (a promessa continua em segundo plano
+ * com os timeouts próprios dela, mas ninguém espera por ela). */
+function withTimeout(promise, ms, fallback) {
+  if (!(ms > 0)) return Promise.resolve(fallback);
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise(resolve => { timer = setTimeout(() => resolve(fallback), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/* Timeout de um envio dividindo o tempo que resta igualmente entre
+ * quem ainda falta: um envio pendurado não come o prazo dos outros. */
+function broadcastSendTimeoutMs(deadlineAt, now, remainingCount, respiroMs) {
+  const remainingMs = deadlineAt - now;
+  if (remainingMs <= 0) return 500;
+  const fair = Math.floor(remainingMs / Math.max(1, remainingCount)) - respiroMs;
+  return Math.min(8000, Math.max(1200, fair));
+}
+
+/* Texto de uma pessoa dentro do orçamento: histórico com teto total
+ * (a segunda tentativa pelo telefone só usa o que sobrou do teto) e
+ * Gemini com teto curto. Qualquer estouro/falha = texto base.
+ * fetchHistory(chatId, timeoutMs) e personalize(historyText,
+ * geminiTimeoutMs) são injetáveis para teste. */
+async function occasionTextWithBudgets({ fallback, dest, fetchHistory, personalize, budget, personalizeDeadlineAt }) {
+  const historyDeadlineAt = Math.min(Date.now() + budget.historyMs, personalizeDeadlineAt);
+  let historyText = await withTimeout(
+    fetchHistory(dest.chatId, Math.max(1, historyDeadlineAt - Date.now())),
+    Math.max(0, historyDeadlineAt - Date.now()), '');
+  // @lid pode não devolver histórico em algum engine: tenta pelo
+  // telefone, se conhecido, diferente do chatId e ainda houver teto.
+  const historyLeftMs = historyDeadlineAt - Date.now();
+  if (!historyText && dest.phone && dest.chatId !== dest.phone + '@c.us' && historyLeftMs > Math.min(600, budget.historyMs * 0.15)) {
+    historyText = await withTimeout(
+      fetchHistory(dest.phone + '@c.us', historyLeftMs), historyLeftMs, '');
+  }
+  if (!historyText) return fallback;
+  const geminiMs = Math.min(budget.geminiMs, personalizeDeadlineAt - Date.now());
+  if (geminiMs < Math.min(800, budget.geminiMs * 0.25)) return fallback;
+  return withTimeout(personalize(historyText, geminiMs), geminiMs, fallback);
+}
+
+/* Orquestra o sub-lote de ocasião: personaliza todos em paralelo
+ * (concorrência limitada) e envia conforme cada um fica pronto, na
+ * ordem da lista, com respiro entre envios. Quem não personalizar
+ * até o prazo recebe o texto base — nunca timeout sem enviar.
+ * personalizeOne(r, i, personalizeDeadlineAt) -> texto;
+ * sendOne(r, i, text, timeoutMs) -> { ok, error? };
+ * fallbackTextFor(r, i) -> texto base. Injetáveis para teste. */
+async function runOccasionBroadcast({ recipients, message, occasion, personalizeOne, sendOne, fallbackTextFor, budget = BROADCAST_TIME_BUDGET, startedAt = Date.now() }) {
+  const deadlineAt = startedAt + budget.totalMs;
+  const personalizeDeadlineAt = Math.min(
+    Date.now() + budget.personalizeMs,
+    deadlineAt - recipients.length * budget.sendReservePerRecipientMs);
+  // Personalização de todos disparada já; cada promessa resolve com
+  // o texto pronto ou com o fallback, nunca rejeita.
+  const textPromises = recipients.map((r, i) => {
+    const fallback = fallbackTextFor(r, i);
+    return Promise.resolve()
+      .then(() => personalizeOne(r, i, personalizeDeadlineAt))
+      .then(text => (typeof text === 'string' && text.trim() ? text : fallback))
+      .catch(() => fallback);
+  });
+  const results = [];
+  for (let i = 0; i < recipients.length; i++) {
+    const r = recipients[i];
+    const remainingCount = recipients.length - i;
+    // Espera a personalização só até onde não rouba a reserva de
+    // envio de quem ainda falta; passou disso, vai o texto base.
+    const waitUntil = Math.min(personalizeDeadlineAt,
+      deadlineAt - remainingCount * budget.sendReservePerRecipientMs);
+    const text = await withTimeout(textPromises[i], waitUntil - Date.now(), fallbackTextFor(r, i));
+    const timeoutMs = broadcastSendTimeoutMs(deadlineAt, Date.now(), remainingCount, budget.respiroMs);
+    let outcome;
+    try {
+      outcome = await sendOne(r, i, text, timeoutMs);
+    } catch (e) {
+      outcome = { ok: false, error: String(e?.message || e).slice(0, 120) };
+    }
+    results.push(outcome);
+    if (i < recipients.length - 1) {
+      const respiro = Math.min(budget.respiroMs,
+        Math.max(0, deadlineAt - Date.now() - (remainingCount - 1) * Math.min(1000, budget.sendReservePerRecipientMs * 0.5)));
+      if (respiro > 0) await sleep(respiro);
+    }
+  }
+  return results;
 }
 
 /* Roda tarefas com concorrência limitada, preservando a ordem. */
@@ -1220,8 +1335,8 @@ function wahaSessionOwnChatId(entry) {
 /* Sessões do WAHA: [{ nome, status, ownPhone }]. Nunca devolve
  * telefone de contato — ownPhone é só para excluir o próprio número
  * da lista e não sai nas respostas. */
-async function fetchWahaSessions(wahaUrl, headers) {
-  const { ok, status, data } = await wahaGetJson(wahaUrl, '/api/sessions', headers, 10000);
+async function fetchWahaSessions(wahaUrl, headers, timeoutMs = 10000) {
+  const { ok, status, data } = await wahaGetJson(wahaUrl, '/api/sessions', headers, timeoutMs);
   const rows = ok ? wahaListFrom(data) : null;
   const sessions = (rows || []).map(entry => ({
     nome: String(entry?.name || entry?.session || (typeof entry?.id === 'string' ? entry.id : '') || '').trim(),
@@ -1237,10 +1352,13 @@ async function fetchWahaSessions(wahaUrl, headers) {
  * configurada consta parada/ausente e existe outra WORKING (ex.:
  * sessão criada com outro nome no notebook), usa a WORKING. Sem
  * informação confiável das sessões, mantém a configurada. */
-async function resolveWahaSession(wahaUrl, wahaKey, configuredSession) {
+async function resolveWahaSession(wahaUrl, wahaKey, configuredSession, opts) {
   const configured = String(configuredSession || 'default');
   const headers = wahaHeaders(wahaKey);
-  const { sessions } = await fetchWahaSessions(wahaUrl, headers);
+  // Broadcast passa timeout curto + skipDetail: sessão é pré-etapa,
+  // não pode comer o orçamento do envio (era 10s + 10s de detalhe).
+  const timeoutMs = Number(opts?.timeoutMs) > 0 ? Number(opts.timeoutMs) : 10000;
+  const { sessions } = await fetchWahaSessions(wahaUrl, headers, timeoutMs);
   const workingSessions = sessions.filter(s => s.status === 'WORKING').map(s => s.nome);
   const configuredEntry = sessions.find(s => s.nome === configured);
   if (configuredEntry?.status === 'WORKING') {
@@ -1255,8 +1373,8 @@ async function resolveWahaSession(wahaUrl, wahaKey, configuredSession) {
   let status = configuredEntry?.status || '';
   let ownPhone = configuredEntry?.ownPhone || '';
   let ownChatId = configuredEntry?.ownChatId || '';
-  if (!status || !ownPhone || !ownChatId) {
-    const detail = await wahaGetJson(wahaUrl, '/api/sessions/' + encodeURIComponent(configured), headers, 10000);
+  if (opts?.skipDetail !== true && (!status || !ownPhone || !ownChatId)) {
+    const detail = await wahaGetJson(wahaUrl, '/api/sessions/' + encodeURIComponent(configured), headers, timeoutMs);
     if (detail.ok && detail.data && typeof detail.data === 'object') {
       status = status || String(detail.data.status || detail.data.state || '').trim().toUpperCase();
       ownPhone = ownPhone || wahaSessionOwnPhone(detail.data);
@@ -1991,6 +2109,7 @@ async function handler(req, res) {
       // WhatsApp"): é o destino da verdade (@c.us ou @lid); o caminho
       // de leads continua só por telefone validado, como sempre.
       if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode enviar mensagem para todos.' });
+      const broadcastStartedAt = Date.now();
       const message = String(req.body?.message || '').trim().slice(0, 2000);
       const recipients = Array.isArray(req.body?.recipients) ? req.body.recipients.slice(0, 60) : [];
       if (!message || !recipients.length) return respond(res, 400, { error: 'Informe a mensagem e ao menos um destinatário.' });
@@ -2000,7 +2119,7 @@ async function handler(req, res) {
       // Mesma resolução da listagem: sessão da env se ela está
       // WORKING; se consta parada/ausente e outra está WORKING,
       // envia por ela (senão o disparo falharia igual à lista).
-      const { session } = await resolveWahaSession(wahaUrl, wahaKey, process.env.WAHA_SESSION || 'default');
+      const { session } = await resolveWahaSession(wahaUrl, wahaKey, process.env.WAHA_SESSION || 'default', { timeoutMs: 3500, skipDetail: true });
       // "Todo meu WhatsApp" personalizado por ocasião: só quando a
       // tela manda a flag explícita e uma ocasião da lista fechada
       // (payload antigo personalizarOcasiao = Natal). Para cada
@@ -2020,43 +2139,85 @@ async function handler(req, res) {
         const chatId = parsed?.chatId || (phone ? phone + '@c.us' : '');
         return { chatId, phone };
       }) : null;
-      let occasionTexts = null;
       if (personalizarOcasiao) {
-        occasionTexts = await mapWithConcurrency(recipients, 4, async (r, i) => {
-          const dest = occasionDest[i];
-          if (!dest.chatId) return '';
-          let historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, dest.chatId)
-            .catch(() => '');
-          // @lid pode não devolver histórico em algum engine: tenta
-          // pelo telefone, se conhecido e diferente do chatId.
-          if (!historyText && dest.phone && dest.chatId !== dest.phone + '@c.us') {
-            historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, dest.phone + '@c.us')
-              .catch(() => '');
-          }
-          return personalizeOccasionText({
-            geminiKey: process.env.GEMINI_API_KEY || '',
-            nome: String(r?.nome || ''),
-            baseText: message,
-            historyText,
-            occasion,
-          });
+        // Orçamento duro (BROADCAST_TIME_BUDGET): personaliza todos
+        // em paralelo com teto por etapa e envia conforme cada um
+        // fica pronto; quem estourar o prazo recebe o texto base.
+        // Semáforo de 5 para não martelar túnel/Gemini se vier um
+        // lote maior que o sub-lote de 5 da tela.
+        let personalizeActive = 0;
+        const personalizeQueue = [];
+        const acquirePersonalize = () => new Promise(resolve => {
+          if (personalizeActive < 5) { personalizeActive++; resolve(); }
+          else personalizeQueue.push(resolve);
         });
+        const releasePersonalize = () => {
+          const next = personalizeQueue.shift();
+          if (next) next(); else personalizeActive--;
+        };
+        const results = await runOccasionBroadcast({
+          recipients, message, occasion,
+          startedAt: broadcastStartedAt,
+          fallbackTextFor: r => occasionFallbackText(message, String(r?.nome || ''), occasion),
+          personalizeOne: async (r, i, personalizeDeadlineAt) => {
+            const dest = occasionDest[i];
+            if (!dest.chatId) return '';
+            await acquirePersonalize();
+            try {
+              return await occasionTextWithBudgets({
+                fallback: occasionFallbackText(message, String(r?.nome || ''), occasion),
+                dest,
+                budget: BROADCAST_TIME_BUDGET,
+                personalizeDeadlineAt,
+                fetchHistory: (chatId, timeoutMs) =>
+                  fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId, timeoutMs).catch(() => ''),
+                personalize: (historyText, geminiMs) => personalizeOccasionText({
+                  geminiKey: process.env.GEMINI_API_KEY || '',
+                  nome: String(r?.nome || ''),
+                  baseText: message,
+                  historyText,
+                  occasion,
+                  askFn: prompt => askGemini(
+                    { geminiKey: process.env.GEMINI_API_KEY || '' }, prompt,
+                    { timeoutMs: geminiMs, allowFallbackModel: false }),
+                }),
+              });
+            } finally { releasePersonalize(); }
+          },
+          sendOne: async (r, i, text, timeoutMs) => {
+            const dest = occasionDest[i];
+            if (!dest.chatId) {
+              return { nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), chatId: String(r?.chatId || ''), ok: false, error: 'destino inválido' };
+            }
+            try {
+              const resp = await fetch(wahaUrl + '/api/sendText', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(wahaKey ? { 'X-Api-Key': wahaKey } : {}) },
+                body: JSON.stringify({ session, chatId: dest.chatId, text }),
+                signal: AbortSignal.timeout(timeoutMs)
+              });
+              if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
+              return { nome: String(r?.nome || ''), telefone: dest.phone, chatId: dest.chatId, ok: true };
+            } catch (e) {
+              return { nome: String(r?.nome || ''), telefone: dest.phone, chatId: dest.chatId, ok: false, error: String(e?.message || e).slice(0, 120) };
+            }
+          },
+        });
+        return respond(res, 200, { success: true, sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, results });
       }
       const results = [];
       for (let i = 0; i < recipients.length; i++) {
         const r = recipients[i];
-        const phone = personalizarOcasiao ? occasionDest[i].phone : validBrPhone(r?.telefone || '');
-        const destChatId = personalizarOcasiao ? occasionDest[i].chatId : (phone ? phone + '@c.us' : '');
+        const phone = validBrPhone(r?.telefone || '');
+        const destChatId = phone ? phone + '@c.us' : '';
         const firstName = String(r?.nome || '').trim().split(/\s+/)[0] || '';
-        if (!destChatId) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), chatId: String(r?.chatId || ''), ok: false, error: personalizarOcasiao ? 'destino inválido' : 'telefone inválido' }); continue; }
-        let text = personalizarOcasiao
-          ? (occasionTexts[i] || occasionFallbackText(message, String(r?.nome || ''), occasion))
-          : renderNamePlaceholder(message, firstName);
+        if (!destChatId) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), chatId: String(r?.chatId || ''), ok: false, error: 'telefone inválido' }); continue; }
+        let text = renderNamePlaceholder(message, firstName);
         // Personalização por conversa/contexto/qualificação: com contexto,
         // o Gemini escreve a mensagem daquele lead (instrução do Andre:
         // reativação; sem menção a datas festivas salvo ordem expressa do André). Falhou, vai o modelo.
         const contexto = String(r?.contexto || '').trim().slice(0, 1200);
-        if (!personalizarOcasiao && contexto && process.env.GEMINI_API_KEY) {
+        if (contexto && process.env.GEMINI_API_KEY) {
           try {
             const raw = await askGemini({ geminiKey: process.env.GEMINI_API_KEY },
               'Você é o André, corretor de locação de temporada em Juquehy, escrevendo no WhatsApp como você mesmo (nunca diga que é IA). ' +
