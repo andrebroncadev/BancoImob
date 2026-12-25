@@ -912,9 +912,9 @@ function wahaMessageBody(m) {
 /* Últimas mensagens da conversa para personalizar o Natal. Só em
  * memória, durante o envio: nunca gravar nem logar esse contexto.
  * Falha/formato inesperado = '' e vale o texto base. */
-async function fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, phone) {
+async function fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, chatId) {
   const path = '/api/' + encodeURIComponent(session) + '/chats/' +
-    encodeURIComponent(phone + '@c.us') + '/messages?limit=30&downloadMedia=false';
+    encodeURIComponent(chatId) + '/messages?limit=30&downloadMedia=false';
   const { ok, data } = await wahaGetJson(wahaUrl, path, wahaHeaders(wahaKey), 10000);
   if (!ok) return '';
   const rows = wahaListFrom(data) || (Array.isArray(data?.messages) ? data.messages : null);
@@ -1021,6 +1021,73 @@ function wahaChatName(chat, phone) {
   return '';
 }
 
+/* Telefone plausível para a lista "Todo meu WhatsApp" — diferente do
+ * validBrPhone do bot (que exige celular de 9 dígitos para ativar):
+ * aqui quem já está nas conversas dele é destinatário legítimo,
+ * inclusive assinante de 8 dígitos (sem o nono dígito, celular antigo
+ * ou fixo) e número internacional. Aceita com/sem 55 e com DDD;
+ * assinante solto sem DDD não vira telefone (o chatId continua
+ * valendo como destino). Devolve só dígitos com código do país. */
+function plausiblePhone(value) {
+  let digits = String(value ?? '').split('@')[0].replace(/\D/g, '');
+  // Sem código do país: DDD+8 ou DDD+9 dígitos é BR. 11 dígitos sem
+  // o 9 na terceira casa não é celular BR — é internacional completo
+  // (ex.: 1 + EUA) e fica como está.
+  if (digits.length === 10 || (digits.length === 11 && digits[2] === '9')) digits = '55' + digits;
+  if (/^55[1-9][0-9](9[0-9]{8}|[2-9][0-9]{7})$/.test(digits)) return digits;
+  // Internacional: código do país + assinante, sem zero inicial.
+  // Mínimo de 9 dígitos para assinante solto de 8 não virar telefone.
+  if (!digits.startsWith('55') && /^[1-9][0-9]{8,14}$/.test(digits)) return digits;
+  return '';
+}
+
+/* Chave de dedupe/comparação de telefone: a mesma pessoa pode vir
+ * com e sem o nono dígito (ex.: @lid com pn de 9 dígitos e @c.us de
+ * 8); normaliza BR para 55+DDD+8 dígitos para não receber duas vezes
+ * nem o próprio número passar batido. */
+function phoneDedupeKey(phone) {
+  const digits = String(phone || '');
+  return /^55[1-9][0-9]9[0-9]{8}$/.test(digits)
+    ? digits.slice(0, 4) + digits.slice(5)
+    : digits;
+}
+
+/* ID de conversa individual do WAHA: a fonte da verdade para enviar
+ * e ler histórico. Aceita @c.us/@s.whatsapp.net (telefone, inclusive
+ * 8 dígitos e internacional) e @lid (identidade oculta, sem telefone
+ * necessariamente). Grupo/status/newsletter e ID malformado = null. */
+function parseWahaIndividualChatId(value) {
+  const raw = wahaIdValue(value) || String(value || '').trim();
+  const match = /^([0-9]+)@(c\.us|s\.whatsapp\.net|lid)$/.exec(raw);
+  if (!match) return null;
+  const [, user, server] = match;
+  if (server === 'lid') {
+    if (user.length < 5 || user.length > 20) return null;
+    return { chatId: user + '@lid', telefone: '', lid: true };
+  }
+  const telefone = plausiblePhone(user);
+  if (!telefone) return null;
+  // Destino normalizado para @c.us (o WAHA aceita; @s.whatsapp.net é
+  // o mesmo número em outra grafia).
+  return { chatId: telefone + '@c.us', telefone, lid: false };
+}
+
+/* Telefone real ao lado de um @lid, quando o WAHA expõe (pn e
+ * variantes, string ou objeto {user, server}). '' se não expuser. */
+function wahaLidPhone(item) {
+  const candidates = [
+    item?.pn, item?.pnId, item?.phoneNumber, item?.phone,
+    item?.contact?.pn, item?.contact?.pnId,
+    item?.contact?.phoneNumber, item?.contact?.phone,
+  ];
+  for (const candidate of candidates) {
+    const value = wahaIdValue(candidate) || (typeof candidate === 'string' ? candidate : '');
+    const phone = plausiblePhone(value);
+    if (phone) return phone;
+  }
+  return '';
+}
+
 function wahaHeaders(wahaKey) {
   return wahaKey ? { 'X-Api-Key': wahaKey } : {};
 }
@@ -1048,7 +1115,18 @@ function wahaListFrom(data) {
 function wahaSessionOwnPhone(entry) {
   const meId = wahaIdValue(entry?.me?.id) || (typeof entry?.me === 'string' ? entry.me : '')
     || wahaIdValue(entry?.me) || String(entry?.phoneNumber || '');
-  return validBrPhone(meId.split('@')[0]);
+  // Próprio número pode ser de 8 dígitos também: plausiblePhone, não
+  // o validBrPhone do bot. Se o me vier como @lid, telefone é '' e
+  // quem exclui é o ownChatId abaixo.
+  return plausiblePhone(meId);
+}
+
+/* ID da própria conta na sessão (pode ser @c.us ou @lid), só para
+ * excluir a si mesmo da lista. Nunca sai nas respostas. */
+function wahaSessionOwnChatId(entry) {
+  const meId = wahaIdValue(entry?.me?.id) || (typeof entry?.me === 'string' ? entry.me : '')
+    || wahaIdValue(entry?.me);
+  return parseWahaIndividualChatId(meId)?.chatId || '';
 }
 
 /* Sessões do WAHA: [{ nome, status, ownPhone }]. Nunca devolve
@@ -1061,6 +1139,7 @@ async function fetchWahaSessions(wahaUrl, headers) {
     nome: String(entry?.name || entry?.session || (typeof entry?.id === 'string' ? entry.id : '') || '').trim(),
     status: String(entry?.status || entry?.state || '').trim().toUpperCase(),
     ownPhone: wahaSessionOwnPhone(entry),
+    ownChatId: wahaSessionOwnChatId(entry),
   })).filter(entry => entry.nome);
   return { sessions, httpStatus: status };
 }
@@ -1077,38 +1156,48 @@ async function resolveWahaSession(wahaUrl, wahaKey, configuredSession) {
   const workingSessions = sessions.filter(s => s.status === 'WORKING').map(s => s.nome);
   const configuredEntry = sessions.find(s => s.nome === configured);
   if (configuredEntry?.status === 'WORKING') {
-    return { session: configured, status: 'WORKING', ownPhone: configuredEntry.ownPhone, configured, sessions, workingSessions, switched: false };
+    return { session: configured, status: 'WORKING', ownPhone: configuredEntry.ownPhone, ownChatId: configuredEntry.ownChatId, configured, sessions, workingSessions, switched: false };
   }
   if (workingSessions.length && sessions.length) {
     const chosen = sessions.find(s => s.nome === workingSessions[0]);
-    return { session: chosen.nome, status: 'WORKING', ownPhone: chosen.ownPhone, configured, sessions, workingSessions, switched: chosen.nome !== configured };
+    return { session: chosen.nome, status: 'WORKING', ownPhone: chosen.ownPhone, ownChatId: chosen.ownChatId, configured, sessions, workingSessions, switched: chosen.nome !== configured };
   }
   // Sem lista de sessões utilizável: tenta o detalhe da configurada
   // só para status/próprio número, mantendo a sessão da env.
   let status = configuredEntry?.status || '';
   let ownPhone = configuredEntry?.ownPhone || '';
-  if (!status || !ownPhone) {
+  let ownChatId = configuredEntry?.ownChatId || '';
+  if (!status || !ownPhone || !ownChatId) {
     const detail = await wahaGetJson(wahaUrl, '/api/sessions/' + encodeURIComponent(configured), headers, 10000);
     if (detail.ok && detail.data && typeof detail.data === 'object') {
       status = status || String(detail.data.status || detail.data.state || '').trim().toUpperCase();
       ownPhone = ownPhone || wahaSessionOwnPhone(detail.data);
+      ownChatId = ownChatId || wahaSessionOwnChatId(detail.data);
     }
   }
-  return { session: configured, status, ownPhone, configured, sessions, workingSessions, switched: false };
+  return { session: configured, status, ownPhone, ownChatId, configured, sessions, workingSessions, switched: false };
 }
 
 /* Lê uma fonte do WAHA (chats, chats/overview ou contacts/all) com
- * paginação defensiva e filtra só conversas individuais com telefone
- * BR válido: fora grupos, status/broadcast, newsletters, bloqueados
- * e o próprio número, com dedupe por telefone. Os contadores são só
- * números (diagnóstico seguro, sem nome/telefone). */
-async function collectWahaIndividuals(wahaUrl, headers, session, source, ownPhone) {
+ * paginação defensiva e filtra só conversas individuais: fora
+ * grupos, status/broadcast, newsletters, bloqueados, próprio número
+ * e ID malformado. O chatId (@c.us ou @lid) é o destino; telefone é
+ * só informação quando conhecido (8 dígitos e internacional entram,
+ * @lid sem pn entra sem telefone). Dedupe por chatId e por telefone
+ * (com/sem nono dígito é a mesma pessoa), preferindo o item com
+ * telefone/nome. Contadores são só números, sem nome/telefone/chatId. */
+async function collectWahaIndividuals(wahaUrl, headers, session, source, own) {
   const counters = {
     fonte: source, sessao: session, totalBruto: 0, gruposStatus: 0,
     semTelefone: 0, bloqueados: 0, proprio: 0, validos: 0, httpStatus: 200,
+    cus: 0, lid: 0, semTelefoneConhecido: 0, idInvalido: 0, duplicados: 0,
   };
-  const byPhone = new Map();
+  const ownPhoneKey = own?.phone ? phoneDedupeKey(own.phone) : '';
+  const ownChatId = own?.chatId || '';
+  const byChatId = new Map();
+  const byPhoneKey = new Map();
   const seenIds = new Set();
+  const score = c => (c.telefone ? 2 : 0) + (c.nome ? 1 : 0) + (c.chatId.endsWith('@c.us') ? 1 : 0);
   const pageLimit = 200;
   for (let page = 0; page < 25; page++) {
     const offset = page * pageLimit;
@@ -1121,43 +1210,64 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, ownPhon
     if (!items) { counters.httpStatus = status; counters.formatoInesperado = true; break; }
     let newIds = 0;
     for (const item of items) {
-      const chatId = wahaChatId(item);
-      if (!chatId) { counters.totalBruto++; counters.semTelefone++; continue; }
-      if (seenIds.has(chatId)) continue;
-      seenIds.add(chatId);
+      const rawId = wahaChatId(item);
+      if (!rawId) { counters.totalBruto++; counters.idInvalido++; continue; }
+      if (seenIds.has(rawId)) continue;
+      seenIds.add(rawId);
       newIds++;
       counters.totalBruto++;
-      if (chatId === 'status@broadcast' || chatId.endsWith('@broadcast')
-        || chatId.endsWith('@g.us') || chatId.endsWith('@newsletter')
+      if (rawId === 'status@broadcast' || rawId.endsWith('@broadcast')
+        || rawId.endsWith('@g.us') || rawId.endsWith('@newsletter')
         || item?.isGroup === true) {
         counters.gruposStatus++;
         continue;
       }
       if (item?.isBlocked === true || item?.blocked === true) { counters.bloqueados++; continue; }
-      let phoneRaw = '';
-      if (chatId.endsWith('@c.us') || chatId.endsWith('@s.whatsapp.net')) {
-        phoneRaw = chatId.split('@')[0];
-      } else if (chatId.endsWith('@lid')) {
-        // @lid só entra se o WAHA expuser o telefone real ao lado.
-        const pn = [item?.pn, item?.phoneNumber, item?.contact?.pn, item?.contact?.phoneNumber]
-          .find(v => typeof v === 'string' && v.trim());
-        phoneRaw = pn ? pn.split('@')[0] : '';
+      const parsed = parseWahaIndividualChatId(rawId);
+      if (!parsed) { counters.idInvalido++; continue; }
+      const telefone = parsed.telefone || (parsed.lid ? wahaLidPhone(item) : '');
+      if (item?.isMe === true || (ownChatId && parsed.chatId === ownChatId)
+        || (telefone && ownPhoneKey && phoneDedupeKey(telefone) === ownPhoneKey)) {
+        counters.proprio++;
+        continue;
       }
-      const phone = validBrPhone(phoneRaw);
-      if (!phone) { counters.semTelefone++; continue; }
-      if (phone === ownPhone || item?.isMe === true) { counters.proprio++; continue; }
-      const nome = wahaChatName(item, phone);
-      const existing = byPhone.get(phone);
-      if (!existing || (!existing.nome && nome)) byPhone.set(phone, { nome, telefone: phone });
+      const candidate = {
+        nome: wahaChatName(item, telefone),
+        telefone,
+        chatId: parsed.chatId,
+      };
+      const phoneKey = telefone ? phoneDedupeKey(telefone) : '';
+      const existing = byChatId.get(candidate.chatId) || (phoneKey ? byPhoneKey.get(phoneKey) : null);
+      if (existing) {
+        counters.duplicados++;
+        if (score(candidate) > score(existing)) {
+          candidate.nome = candidate.nome || existing.nome;
+          byChatId.delete(existing.chatId);
+          if (existing.telefone) byPhoneKey.delete(phoneDedupeKey(existing.telefone));
+          byChatId.set(candidate.chatId, candidate);
+          if (phoneKey) byPhoneKey.set(phoneKey, candidate);
+        } else if (!existing.nome && candidate.nome) {
+          existing.nome = candidate.nome;
+        }
+        continue;
+      }
+      byChatId.set(candidate.chatId, candidate);
+      if (phoneKey) byPhoneKey.set(phoneKey, candidate);
     }
     // Última página, ou WAHA ignorando limit/offset e repetindo tudo.
     if (items.length < pageLimit || newIds === 0) break;
   }
-  const chats = [...byPhone.values()].sort((a, b) =>
+  const chats = [...byChatId.values()].sort((a, b) =>
     (a.nome ? 0 : 1) - (b.nome ? 0 : 1)
     || a.nome.localeCompare(b.nome, 'pt-BR')
-    || a.telefone.localeCompare(b.telefone));
+    || a.chatId.localeCompare(b.chatId));
   counters.validos = chats.length;
+  counters.cus = chats.filter(c => c.chatId.endsWith('@c.us')).length;
+  counters.lid = chats.filter(c => c.chatId.endsWith('@lid')).length;
+  counters.semTelefoneConhecido = chats.filter(c => !c.telefone).length;
+  // Compat: semTelefone agora é "entrou sem telefone conhecido",
+  // não mais "barrado por telefone" (chatId válido basta).
+  counters.semTelefone = counters.semTelefoneConhecido;
   return { chats, counters };
 }
 
@@ -1166,7 +1276,8 @@ async function collectWahaIndividuals(wahaUrl, headers, session, source, ownPhon
  * ordem, /chats, /chats/overview e /contacts/all na sessão resolvida
  * (e numa outra sessão WORKING, se a primeira não trouxer ninguém);
  * usa a primeira fonte com conversas válidas, sem misturar fontes.
- * Só devolve nome + telefone e diagnóstico com contadores — chave,
+ * Só devolve nome + chatId (+ telefone quando conhecido) e
+ * diagnóstico com contadores — chave,
  * URL do túnel e a lista nunca são gravados nem logados. */
 async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
   const headers = wahaHeaders(wahaKey);
@@ -1177,12 +1288,16 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
     const entry = resolved.sessions.find(s => s.nome === session);
     const status = session === resolved.session ? resolved.status : (entry?.status || '');
     let ownPhone = session === resolved.session ? resolved.ownPhone : (entry?.ownPhone || '');
-    if (!ownPhone) {
+    let ownChatId = session === resolved.session ? resolved.ownChatId : (entry?.ownChatId || '');
+    if (!ownPhone || !ownChatId) {
       const detail = await wahaGetJson(wahaUrl, '/api/sessions/' + encodeURIComponent(session), headers, 10000);
-      if (detail.ok) ownPhone = wahaSessionOwnPhone(detail.data);
+      if (detail.ok) {
+        ownPhone = ownPhone || wahaSessionOwnPhone(detail.data);
+        ownChatId = ownChatId || wahaSessionOwnChatId(detail.data);
+      }
     }
     for (const source of ['chats', 'chats/overview', 'contacts/all']) {
-      const { chats, counters } = await collectWahaIndividuals(wahaUrl, headers, session, source, ownPhone);
+      const { chats, counters } = await collectWahaIndividuals(wahaUrl, headers, session, source, { phone: ownPhone, chatId: ownChatId });
       tentativas.push(counters);
       if (chats.length) {
         return {
@@ -1193,6 +1308,9 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
             fonte: source, totalBruto: counters.totalBruto,
             gruposStatus: counters.gruposStatus, semTelefone: counters.semTelefone,
             bloqueados: counters.bloqueados, proprio: counters.proprio,
+            cus: counters.cus, lid: counters.lid,
+            semTelefoneConhecido: counters.semTelefoneConhecido,
+            idInvalido: counters.idInvalido, duplicados: counters.duplicados,
             validos: chats.length, sessao: session, statusSessao: status,
             sessaoConfigurada: resolved.configured, sessaoTrocada: session !== resolved.configured,
             tentativas,
@@ -1213,6 +1331,9 @@ async function listWahaIndividualChats(wahaUrl, wahaKey, configuredSession) {
       fonte: 'nenhuma', totalBruto: best?.totalBruto || 0,
       gruposStatus: best?.gruposStatus || 0, semTelefone: best?.semTelefone || 0,
       bloqueados: best?.bloqueados || 0, proprio: best?.proprio || 0,
+      cus: best?.cus || 0, lid: best?.lid || 0,
+      semTelefoneConhecido: best?.semTelefoneConhecido || 0,
+      idInvalido: best?.idInvalido || 0, duplicados: best?.duplicados || 0,
       validos: 0, sessao: best?.sessao || resolved.session,
       statusSessao: best?.sessao === resolved.session ? resolved.status : (bestEntry?.status || ''),
       sessaoConfigurada: resolved.configured,
@@ -1548,8 +1669,11 @@ async function handler(req, res) {
 
     if (req.method === 'POST' && action === 'broadcast') {
       // Mensagem para vários leads (reativação/boas festas), só admin.
-      // { message, recipients: [{ telefone, nome }] } — {nome} vira o
-      // primeiro nome de cada um. Envia um a um pelo WAHA, com respiro.
+      // { message, recipients: [{ telefone, nome, chatId? }] } — {nome}
+      // vira o primeiro nome de cada um. Envia um a um pelo WAHA, com
+      // respiro. chatId só vale no modo personalizarNatal ("Todo meu
+      // WhatsApp"): é o destino da verdade (@c.us ou @lid); o caminho
+      // de leads continua só por telefone validado, como sempre.
       if (!isAdmin) return respond(res, 403, { error: 'Somente o administrador pode enviar mensagem para todos.' });
       const message = String(req.body?.message || '').trim().slice(0, 2000);
       const recipients = Array.isArray(req.body?.recipients) ? req.body.recipients.slice(0, 60) : [];
@@ -1567,13 +1691,28 @@ async function handler(req, res) {
       // só em memória, nada gravado/logado. Sem a flag, os outros
       // caminhos (leads/reativação e literal) ficam como estavam.
       const personalizarNatal = req.body?.personalizarNatal === true;
+      // Destino de cada destinatário do modo WhatsApp: chatId válido
+      // manda; sem ele, telefone plausível (8 dígitos/internacional)
+      // vira telefone@c.us. Nada disso vale para leads/reativação.
+      const natalDest = personalizarNatal ? recipients.map(r => {
+        const parsed = parseWahaIndividualChatId(r?.chatId || '');
+        const phone = plausiblePhone(r?.telefone || '') || parsed?.telefone || '';
+        const chatId = parsed?.chatId || (phone ? phone + '@c.us' : '');
+        return { chatId, phone };
+      }) : null;
       let natalTexts = null;
       if (personalizarNatal) {
-        natalTexts = await mapWithConcurrency(recipients, 4, async r => {
-          const phone = validBrPhone(r?.telefone || '');
-          if (!phone) return '';
-          const historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, phone)
+        natalTexts = await mapWithConcurrency(recipients, 4, async (r, i) => {
+          const dest = natalDest[i];
+          if (!dest.chatId) return '';
+          let historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, dest.chatId)
             .catch(() => '');
+          // @lid pode não devolver histórico em algum engine: tenta
+          // pelo telefone, se conhecido e diferente do chatId.
+          if (!historyText && dest.phone && dest.chatId !== dest.phone + '@c.us') {
+            historyText = await fetchWahaRecentHistoryText(wahaUrl, wahaKey, session, dest.phone + '@c.us')
+              .catch(() => '');
+          }
           return personalizeNatalText({
             geminiKey: process.env.GEMINI_API_KEY || '',
             nome: String(r?.nome || ''),
@@ -1585,9 +1724,10 @@ async function handler(req, res) {
       const results = [];
       for (let i = 0; i < recipients.length; i++) {
         const r = recipients[i];
-        const phone = validBrPhone(r?.telefone || '');
+        const phone = personalizarNatal ? natalDest[i].phone : validBrPhone(r?.telefone || '');
+        const destChatId = personalizarNatal ? natalDest[i].chatId : (phone ? phone + '@c.us' : '');
         const firstName = String(r?.nome || '').trim().split(/\s+/)[0] || '';
-        if (!phone) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), ok: false, error: 'telefone inválido' }); continue; }
+        if (!destChatId) { results.push({ nome: String(r?.nome || ''), telefone: String(r?.telefone || ''), chatId: String(r?.chatId || ''), ok: false, error: personalizarNatal ? 'destino inválido' : 'telefone inválido' }); continue; }
         let text = personalizarNatal
           ? (natalTexts[i] || natalFallbackText(message, String(r?.nome || '')))
           : renderNamePlaceholder(message, firstName);
@@ -1612,12 +1752,12 @@ async function handler(req, res) {
           const resp = await fetch(wahaUrl + '/api/sendText', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(wahaKey ? { 'X-Api-Key': wahaKey } : {}) },
-            body: JSON.stringify({ session, chatId: phone + '@c.us', text }),
+            body: JSON.stringify({ session, chatId: destChatId, text }),
             signal: AbortSignal.timeout(20000)
           });
           if (!resp.ok) throw new Error('WAHA HTTP ' + resp.status);
-          results.push({ nome: String(r?.nome || ''), telefone: phone, ok: true });
-        } catch (e) { results.push({ nome: String(r?.nome || ''), telefone: phone, ok: false, error: String(e?.message || e).slice(0, 120) }); }
+          results.push({ nome: String(r?.nome || ''), telefone: phone, chatId: destChatId, ok: true });
+        } catch (e) { results.push({ nome: String(r?.nome || ''), telefone: phone, chatId: destChatId, ok: false, error: String(e?.message || e).slice(0, 120) }); }
         await sleep(1200);
       }
       return respond(res, 200, { success: true, sent: results.filter(r => r.ok).length, failed: results.filter(r => !r.ok).length, results });
